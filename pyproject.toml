@@ -61,8 +61,11 @@ dev = [
 argus-iris = "argus_iris.cli:app"
 
 [project.urls]
-Homepage = "https://iris.dragonhound.dev"
+Homepage = "https://dragonhound.dev/packages/iris/"
+Documentation = "https://docs.dragonhound.dev/packages/iris/"
+Demo = "https://iris.dragonhound.dev/"
 Repository = "https://github.com/smk762/argus-iris"
+Issues = "https://github.com/smk762/argus-iris/issues"
 Changelog = "https://github.com/smk762/argus-iris/blob/dev/CHANGELOG.md"
 "Deploying with Octopus" = "https://dragonhound.dev/updates/2026-11-28-iris-octopus-deploy/"
 

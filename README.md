@@ -3,6 +3,9 @@
 [![CI](https://github.com/smk762/argus-iris/actions/workflows/ci.yml/badge.svg?branch=dev)](https://github.com/smk762/argus-iris/actions/workflows/ci.yml)
 [![PyPI](https://img.shields.io/pypi/v/argus-iris)](https://pypi.org/project/argus-iris/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](https://github.com/smk762/argus-iris/blob/main/LICENSE)
+[![dragonhound.dev](https://img.shields.io/badge/dragonhound.dev-argus--iris-1d5f74)](https://dragonhound.dev/packages/iris/)
+[![Docs](https://img.shields.io/badge/docs-docs.dragonhound.dev-2a4a7a)](https://docs.dragonhound.dev/packages/iris/)
+[![Live demo](https://img.shields.io/badge/live_demo-iris.dragonhound.dev-8f6210)](https://iris.dragonhound.dev/)
 
 **A GPU lease broker for a small fleet of mixed cards.** Image generation, LLMs, speech and training jobs share a few
 GPUs, each assuming it owns the card, until one of them runs out of memory. iris decides whether a job may start now,
@@ -73,5 +76,5 @@ make lint
 The version comes from git tags (`hatch-vcs`). CI and release use the shared
 [argus-ci](https://github.com/smk762/argus-ci) workflows; a `v*` tag publishes to PyPI and GHCR.
 
-iris is part of the [Argus suite](https://github.com/smk762?tab=repositories&q=argus). The client and wire models live in
+iris is part of the [Argus suite](https://dragonhound.dev/#suite). The client and wire models live in
 [argus-cortex](https://github.com/smk762/argus-cortex).
