@@ -4,6 +4,20 @@ Notable changes to `argus-iris`. Versions come from git tags via `hatch-vcs`.
 
 ## [Unreleased]
 
+### Changed
+
+- `deploy/broker.compose.yaml` mounts the suite file (argus-cortex ADR-0009): the directory `/etc/argus`, read-only,
+  with group 8120 (`argus`), replacing the commented-out file mount. The host file is `root:argus`, mode 640
+  (`python -m argus_cortex.settings --container`); a host without it still starts.
+- Requires argus-cortex 0.18.
+
+### Removed
+
+- `LENS_ADMIN_TOKEN` (`deploy/.env.example`, the broker compose file, the Octopus deploy step) and the example config's
+  `lens` service: argus-lens 0.16 registers itself and sends its own admin token. Its policy example matches the
+  registered resident, `lens-captioner`. A broker whose own config still lists lens with `token_env: LENS_ADMIN_TOKEN`
+  must take the token from the suite file, or drop the entry once lens 0.16 runs.
+
 ### Fixed
 
 - Octopus deploys no longer finish "with warnings" on a host where the broker and the agent share a compose project: compose reported each as the other's orphan.
