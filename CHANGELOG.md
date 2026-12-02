@@ -7,7 +7,7 @@ Notable changes to `argus-iris`. Versions come from git tags via `hatch-vcs`.
 ### Added
 
 - `docs/adr/`: architecture decision records (cortex ADR-0001's MADR format), with an index, cortex's template and ten
-  records backfilled from `CLAUDE.md`, `DESIGN.md` and merged PRs, proposed for acceptance (#83).
+  records backfilled from `CLAUDE.md`, `DESIGN.md` and merged PRs, accepted (#83).
 
 ### Changed
 

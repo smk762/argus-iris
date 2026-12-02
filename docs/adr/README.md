@@ -18,20 +18,19 @@ Start a new record from [`0000-template.md`](0000-template.md) with the next fre
 accepted ADR is never edited: a change of mind is a new ADR that supersedes it, and only the old one's `status` and
 `superseded-by` change.
 
-The records below were backfilled from `CLAUDE.md`, `DESIGN.md` and merged PRs (#83), and wait for smk762 to accept
-them.
+The records below were backfilled from `CLAUDE.md`, `DESIGN.md` and merged PRs (#83), and accepted by smk762.
 
 | ADR | Title | Status | Date |
 |---|---|---|---|
-| [0001](0001-decide-where-gpu-work-runs-never-run-it.md) | Decide whether, where and after what GPU work runs; never run it | proposed | 2026-11-15 |
-| [0002](0002-every-action-ships-report-only-first.md) | Every action iris can take ships report-only first, and is switched on per rule | proposed | 2026-11-15 |
-| [0003](0003-busy-is-queued-never-a-4xx.md) | A busy GPU is a `queued` lease, never a 4xx | proposed | 2026-11-16 |
-| [0004](0004-the-host-decides-which-containers-iris-may-touch.md) | The host decides which containers iris may touch; nothing sent to the broker widens it | proposed | 2026-11-15 |
-| [0005](0005-confirm-an-eviction-by-nvml-not-the-services-word.md) | Confirm an eviction by the GPU's free memory, not by the service's word | proposed | 2026-11-16 |
-| [0006](0006-a-heartbeat-proves-liveness-not-work.md) | A heartbeat proves the client is alive, not that it is working: flag stalls, ask to yield, reclaim only by opt-in | proposed | 2026-11-18 |
-| [0007](0007-judge-room-by-the-most-a-service-was-seen-to-hold.md) | Judge a service's room by the most it was seen to hold, and refuse a warm without it | proposed | 2026-11-16 |
-| [0008](0008-place-a-registered-service-from-the-agents-inventory.md) | Place a registered service from the agents' inventory, never from what the caller says | proposed | 2026-11-23 |
-| [0009](0009-build-the-suites-service-directory-from-container-labels.md) | Build the suite's service directory from `argus.peer` container labels, read-only | proposed | 2026-11-23 |
-| [0010](0010-deploy-through-octopus-with-a-report-only-staging-broker.md) | Deploy through Octopus Deploy, staged through a report-only broker that holds no secrets | proposed | 2026-11-27 |
+| [0001](0001-decide-where-gpu-work-runs-never-run-it.md) | Decide whether, where and after what GPU work runs; never run it | accepted | 2026-11-15 |
+| [0002](0002-every-action-ships-report-only-first.md) | Every action iris can take ships report-only first, and is switched on per rule | accepted | 2026-11-15 |
+| [0003](0003-busy-is-queued-never-a-4xx.md) | A busy GPU is a `queued` lease, never a 4xx | accepted | 2026-11-16 |
+| [0004](0004-the-host-decides-which-containers-iris-may-touch.md) | The host decides which containers iris may touch; nothing sent to the broker widens it | accepted | 2026-11-15 |
+| [0005](0005-confirm-an-eviction-by-nvml-not-the-services-word.md) | Confirm an eviction by the GPU's free memory, not by the service's word | accepted | 2026-11-16 |
+| [0006](0006-a-heartbeat-proves-liveness-not-work.md) | A heartbeat proves the client is alive, not that it is working: flag stalls, ask to yield, reclaim only by opt-in | accepted | 2026-11-18 |
+| [0007](0007-judge-room-by-the-most-a-service-was-seen-to-hold.md) | Judge a service's room by the most it was seen to hold, and refuse a warm without it | accepted | 2026-11-16 |
+| [0008](0008-place-a-registered-service-from-the-agents-inventory.md) | Place a registered service from the agents' inventory, never from what the caller says | accepted | 2026-11-23 |
+| [0009](0009-build-the-suites-service-directory-from-container-labels.md) | Build the suite's service directory from `argus.peer` container labels, read-only | accepted | 2026-11-23 |
+| [0010](0010-deploy-through-octopus-with-a-report-only-staging-broker.md) | Deploy through Octopus Deploy, staged through a report-only broker that holds no secrets | accepted | 2026-11-27 |
 
 `0000-template.md` is cortex's template, not a decision; its link to ADR-0001 points at cortex's record.
