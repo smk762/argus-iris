@@ -20,7 +20,7 @@ case "$env_name" in
   production)
     project=argus-iris file=broker.compose.yaml service=argus-iris
     # Only production gets tokens; compose passes these through to the container.
-    for t in ARGUS_GPU_BROKER_TOKEN IRIS_AGENT_TOKEN ARGUS_ADMIN_TOKEN RAG_CHAT_API_KEY LENS_ADMIN_TOKEN ECHO_ADMIN_TOKEN; do
+    for t in ARGUS_GPU_BROKER_TOKEN IRIS_AGENT_TOKEN ARGUS_ADMIN_TOKEN RAG_CHAT_API_KEY ECHO_ADMIN_TOKEN; do
       export "$t=$(var "$t" "")"
     done
     ;;
