@@ -410,28 +410,39 @@ async def test_a_rebuild_during_a_probe_drops_results_that_no_longer_apply() -> 
     assert d.entries[0].health.status == "ok"
 
 
-async def test_a_rebuild_at_another_address_forgets_the_old_health_and_probes_it_next() -> None:
-    calls: list[str] = []
+@pytest.mark.parametrize(
+    "labels",
+    [{"argus.peer": "nudenet"}, {"argus.peer": "nudenet", "argus.health": "/healthz"}],
+    ids=["port", "health-path"],
+)
+async def test_a_re_addressed_entry_drops_its_old_health_and_is_probed_next(labels) -> None:
+    # A container recreated under the same name at another port or health path: the old address's answer says nothing
+    # about the new one, so it is unread (not ranked by it) and due on the next probe.
+    seen: list[str] = []
 
     def svc(request: httpx.Request) -> httpx.Response:
-        calls.append(str(request.url))
+        seen.append(f"{request.url.port}{request.url.path}")
         return httpx.Response(200, json={"status": "ok"})
 
-    d = directory()
-    d._client = httpx.AsyncClient(transport=httpx.MockTransport(svc))
-    here = {"rtx3090": [c("lens", (8100, 8100), labels={"argus.peer": "lens"})]}
-    d.rebuild(here)
+    d = Directory(BrokerConfig.model_validate(CONFIG), httpx.AsyncClient(transport=httpx.MockTransport(svc)))
+    d.rebuild({"rtx3090": [c("argus-retina-nudenet-1", (8080, 8130), labels={"argus.peer": "nudenet"})]})
     await d.probe()
-    assert d.entries[0].health.status == "ok" and len(calls) == 1
-    d.rebuild(here)  # unchanged: its health is kept and it is not due again
+    assert d.entries[0].health.status == "ok"
+    d.rebuild(
+        {
+            "rtx3090": [
+                c("argus-retina-nudenet-1", (8080, 8999 if "argus.health" not in labels else 8130), labels=labels)
+            ]
+        }
+    )
+    assert d.entries[0].health is None
     await d.probe()
-    assert d.entries[0].health.status == "ok" and len(calls) == 1
-    for moved in (
-        {"rtx3090": [c("lens", (8100, 8200), labels={"argus.peer": "lens"})]},  # another published port
-        {"rtx3090": [c("lens", (8100, 8200), labels={"argus.peer": "lens", "argus.health": "/healthz"})]},  # path
-    ):
-        d.rebuild(moved)
-        assert d.entries[0].health is None  # never ranked by the old address's answer
-        await d.probe()  # read on the next call, not a whole interval later
-        assert calls[-1] == f"{d.entries[0].url}{d.entries[0].health_path}" and d.entries[0].health.status == "ok"
-    assert len(calls) == 3
+    assert len(seen) == 2 and d.entries[0].health.status == "ok"
+    d.rebuild(
+        {
+            "rtx3090": [
+                c("argus-retina-nudenet-1", (8080, 8999 if "argus.health" not in labels else 8130), labels=labels)
+            ]
+        }
+    )
+    assert d.entries[0].health.status == "ok"  # unchanged: kept

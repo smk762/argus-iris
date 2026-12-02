@@ -534,7 +534,7 @@ async function loadRegistry() {
   renderRegistry();
   renderSuite();
   renderAgents();
-  renderSummary(); // a forgotten last node leaves no renderNode below to clear its summary card and GPU count
+  renderSummary(); // even with no node left to render it through renderNode
   for (const s of nodes.values()) renderNode(s); // origins, warm buttons and colours follow the registry
 }
 function scheduleRegistry(ms = 1500) {
