@@ -121,7 +121,7 @@ step "deploy-broker" {
         properties = {
             Octopus.Action.Script.ScriptBody = <<-EOT
                 for v in IRIS_ENV IRIS_TAG IRIS_PORT HOST_IP IRIS_AGENT_TOKEN ARGUS_GPU_BROKER_TOKEN ARGUS_ADMIN_TOKEN \
-                         RAG_CHAT_API_KEY LENS_ADMIN_TOKEN ECHO_ADMIN_TOKEN; do
+                         RAG_CHAT_API_KEY ECHO_ADMIN_TOKEN; do
                   val=$(get_octopusvariable "$v"); [ -n "$val" ] && export "$v=$val"
                 done
                 src=$(get_octopusvariable "Octopus.Action.Package[iris-src].ExtractedPath")

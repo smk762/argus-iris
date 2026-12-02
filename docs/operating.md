@@ -128,6 +128,11 @@ answers 200. `GET /health?checks=0` skips the checks.
 container) when the environment leaves them unset or blank. The environment wins, nothing else is taken from the file,
 and only the names are printed. `ARGUS_ENV_FILE=off` disables it. The agent does not read the file.
 
+On the broker's host the file is `/etc/argus/suite.env`, owned by root with group `argus` (gid 8120) and mode 640
+(argus-cortex ADR-0009). `deploy/broker.compose.yaml` mounts the directory `/etc/argus` read-only and adds group 8120,
+so an edited file reaches the running broker; a host without the directory still starts.
+`python -m argus_cortex.settings --container` prints the host steps. The staging broker never reads it.
+
 ### Leases
 
 Callers take leases with the broker coordinator (above). A service target goes to the configured services that serve it, in config order (`ollama-rtx4060` before

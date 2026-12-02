@@ -49,7 +49,7 @@ script exports the variables and calls one of them (see [Steps](#steps)).
    | `HOST_IP` | the LAN address services bind to | per target |
    | `IRIS_BROKER_URL` | the production broker's URL | Production |
    | `IRIS_AGENT_CONTAINERS` | e.g. `comfyui` | per target |
-   | `IRIS_AGENT_TOKEN`, `ARGUS_GPU_BROKER_TOKEN`, `ARGUS_ADMIN_TOKEN`, `RAG_CHAT_API_KEY`, `LENS_ADMIN_TOKEN`, `ECHO_ADMIN_TOKEN` | | Production only |
+   | `IRIS_AGENT_TOKEN`, `ARGUS_GPU_BROKER_TOKEN`, `ARGUS_ADMIN_TOKEN`, `RAG_CHAT_API_KEY`, `ECHO_ADMIN_TOKEN` | | Production only |
 
    Staging gets no secrets on purpose: the staging broker runs with `IRIS_REPORT_ONLY=1` and no tokens, so it can
    read everything and change nothing.

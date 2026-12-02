@@ -34,9 +34,8 @@ services:
   - { id: echo-xtts, node: rtx3090, adapter: argus-http, base_url: "http://rtx3090:8141", container: argus-echo-xtts,
       serves: [xtts], warm_path: /admin/wake, evict_path: /admin/evict, warm_mb: 2000, token_env: ECHO_ADMIN_TOKEN }
 
-  # No evict or wake route: /admin/unload frees the model and the next request reloads it.
-  - { id: lens, node: rtx3090, adapter: argus-http, base_url: "http://rtx3090:8100", container: argus-lens,
-      token_env: LENS_ADMIN_TOKEN }
+  # argus-lens is not listed: it registers itself (resident `lens-captioner`) with its own admin token, and iris places
+  # it from the agent that sees its container. An entry here would win over that registration.
 
   # external: no resident contract, up/down from health_path only. evict_by: stop lets iris stop the container (its
   # clients must have a fallback) once a policy rule matching it is enforced. Its container must also be in that

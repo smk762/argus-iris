@@ -20,12 +20,14 @@ services:
       - ${IRIS_POLICY_FILE:-./policy.example.yaml}:/etc/argus-iris/policy.yaml:ro
       # Registrations (tenant manifests, the admin tokens they came with, announced nodes) across restarts.
       - iris-state:/var/lib/argus-iris
-      # The suite file (argus_cortex.settings): the broker takes the tokens its config names (ARGUS_GPU_BROKER_TOKEN,
-      # IRIS_AGENT_TOKEN, each token_env) from it when they are blank below. Commented out because compose has no
-      # optional bind mount: with no file on the host, Docker would create a directory there. This container runs as
-      # root, so the mounted file must be root-owned and not readable or writable by others (root:root, mode 600);
-      # a file owned by your own user is refused, with a warning.
-      # - /etc/argus/suite.env:/etc/argus/suite.env:ro
+      # The suite file (argus_cortex.settings, ADR-0009): the broker takes the tokens its config names
+      # (ARGUS_GPU_BROKER_TOKEN, IRIS_AGENT_TOKEN, each token_env) from /etc/argus/suite.env when they are blank below.
+      # The host file is root:argus (gid 8120), mode 640; `python -m argus_cortex.settings --container` prints the
+      # host steps. The directory is mounted, not the file, so a rotated file reaches the running broker, and a host
+      # without /etc/argus still starts (Docker creates an empty directory).
+      - /etc/argus:/etc/argus:ro
+    group_add:
+      - "8120"                    # the suite file's group, argus (this image runs as root, which reads it anyway)
     environment:
       IRIS_CONFIG: /etc/argus-iris/iris.yaml
       IRIS_POLICY: /etc/argus-iris/policy.yaml
@@ -35,10 +37,10 @@ services:
       ARGUS_GPU_BROKER_TOKEN: ${ARGUS_GPU_BROKER_TOKEN:-}
       # Sent to the agents for container actions; must match each agent's IRIS_AGENT_TOKEN.
       IRIS_AGENT_TOKEN: ${IRIS_AGENT_TOKEN:-}
-      # Tokens the example config's token_env entries name.
+      # Tokens the example config's token_env entries name. A service that registers itself (argus-lens) sends its own
+      # token with its manifest and needs none here; ECHO_ADMIN_TOKEN goes once argus-echo registers too.
       ARGUS_ADMIN_TOKEN: ${ARGUS_ADMIN_TOKEN:-}
       RAG_CHAT_API_KEY: ${RAG_CHAT_API_KEY:-}
-      LENS_ADMIN_TOKEN: ${LENS_ADMIN_TOKEN:-}
       ECHO_ADMIN_TOKEN: ${ECHO_ADMIN_TOKEN:-}   # argus-echo engines' ARGUS_ADMIN_TOKEN (the same on every host)
 
 volumes:
