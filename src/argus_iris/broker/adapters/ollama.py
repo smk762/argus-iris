@@ -69,6 +69,7 @@ class OllamaAdapter:
             resp = await client.get(f"{self.service.base_url}/api/tags", headers=self.service.headers())
             resp.raise_for_status()
             names = [m.get("name") or m.get("model") for m in resp.json().get("models") or []]
-        except (httpx.HTTPError, ValueError, AttributeError):
+            return sorted(n for n in names if isinstance(n, str) and n)
+        except (httpx.HTTPError, ValueError, AttributeError, TypeError):
+            # A body not shaped like /api/tags ({"models": 5}) is no list either: /api/ps already said the service is up.
             return None  # unknown: placement does not filter on it
-        return sorted(n for n in names if n)
