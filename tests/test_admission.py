@@ -196,9 +196,16 @@ def test_a_failed_eviction_is_not_retried_at_once():
     w.nodes = {"rtx4060": node("rtx4060", 0, [res("rtx4060", "xtts", 6000)]), "gtx1070": node("gtx1070", 0)}
     rec = w.ask(target="ollama:x", vram_mb=4000)
     w.book.evictions_done(rec.lease_id, failed=["rtx4060/xtts"])
+    failed_at = w.now
     assert len(w.evicted) == 1 and rec.reason.startswith("waiting for")
     assert w.book.evictions[("rtx4060", "failed")] == 1
-    w.now += timedelta(seconds=61)
+    # Held back while the backoff (EVICT_RETRY_S, 60 s) runs: on the next tick, and just before it ends.
+    for seconds in (0, 59):
+        w.now = failed_at + timedelta(seconds=seconds)
+        w.book.get(rec.lease_id)
+        w.book.tick()
+        assert len(w.evicted) == 1, f"retried {seconds} s after the failure"
+    w.now = failed_at + timedelta(seconds=61)
     w.book.get(rec.lease_id)
     w.book.tick()
     assert len(w.evicted) == 2

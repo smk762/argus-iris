@@ -10,7 +10,7 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from argus_iris.broker.actions import ActionError, evict_resident
+from argus_iris.broker.actions import ActionError, evict_resident, set_keep_alive
 from argus_iris.broker.config import BrokerConfig
 from argus_iris.broker.state import Broker
 from argus_iris.models import ContainerMemory, GpuInfo, GpuProcess, NodeSnapshot
@@ -19,6 +19,7 @@ from argus_iris.server.app import create_app
 T0 = datetime(2026, 11, 16, tzinfo=UTC)
 MIB = 1024**2
 SINGGUARD = "hf.co/inclusionAI/SingGuard-4b-GGUF:Q4_K_M"
+EMBEDDER = "nomic-embed-text:latest"
 
 CONFIG = {
     "nodes": {"rtx4060": {"agent_url": "http://rtx4060:9110"}, "rtx3090": {"agent_url": "http://rtx3090:9110"}},
@@ -65,6 +66,7 @@ class World:
         self.vram = {"ollama": 4000, "xtts": 2400, "whisper": 1500, "imagegen_comfyui": 6000, "nvr": 150}
         self.state = {"xtts": "gpu", "whisper": "gpu"}
         self.ollama_models = [SINGGUARD]
+        self.embedders = {EMBEDDER}  # embedding-only: Ollama refuses /api/generate for them, before loading anything
         self.expires: dict[str, str] = {}  # model -> RFC 3339 expiry, as /api/ps reports it
         self.context: dict[str, int] = {}  # model -> context_length it was loaded with, as /api/ps reports it
         self.generate_fails = False
@@ -118,8 +120,10 @@ class World:
                 for m in self.ollama_models
             ]
             return httpx.Response(200, json={"models": models})
-        if url == "http://rtx4060:11434/api/generate":
+        if url in ("http://rtx4060:11434/api/generate", "http://rtx4060:11434/api/embed"):
             body = json.loads(request.content)
+            if url.endswith("/api/generate") and body["model"] in self.embedders:
+                return httpx.Response(400, json={"error": f'"{body["model"]}" does not support generate'})
             if body["keep_alive"] != 0:  # -1 pins; "900s" extends; either loads a model that is not loaded
                 if self.generate_fails:
                     return httpx.Response(500, json={"error": "model failed to load"})
@@ -178,6 +182,33 @@ async def test_ollama_model_is_unloaded_by_keep_alive_zero(setup):
     assert world.calls == [f'POST http://rtx4060:11434/api/generate {{"model":"{SINGGUARD}","keep_alive":0}}']
     assert (result.action, result.before_mb, result.after_mb, result.confirmed) == ("unload", 4000, 0, True)
     assert not any(r.model == SINGGUARD for r in broker.residents())  # the node was re-polled and published
+
+
+async def test_an_embedding_model_is_unloaded_through_api_embed(setup):
+    """Ollama answers 400 "does not support generate" for an embedding-only model, so keep_alive 0 goes to /api/embed."""
+    world, broker = setup
+    world.ollama_models = [EMBEDDER]
+    await broker.poll_once()
+    result = await evict_resident(broker, f"rtx4060/ollama/{EMBEDDER}", poll_s=0)
+    assert world.calls == [
+        f'POST http://rtx4060:11434/api/generate {{"model":"{EMBEDDER}","keep_alive":0}}',
+        f'POST http://rtx4060:11434/api/embed {{"model":"{EMBEDDER}","keep_alive":0,"input":""}}',
+    ]
+    assert (result.action, result.route, result.confirmed) == ("unload", "/api/embed", True)
+
+
+async def test_an_embedding_model_is_pinned_through_api_embed(setup):
+    world, broker = setup
+    world.ollama_models = [EMBEDDER]
+    world.context[EMBEDDER] = 2048
+    await broker.poll_once()
+    (embedder,) = [r for r in broker.residents() if r.model == EMBEDDER]
+    await set_keep_alive(broker, embedder, -1)
+    assert world.calls[-1] == (
+        f"POST http://rtx4060:11434/api/embed "
+        f'{{"model":"{EMBEDDER}","keep_alive":-1,"options":{{"num_ctx":2048}},"input":""}}'
+    )
+    assert world.expires[EMBEDDER] == "2318-01-01T00:00:00Z"
 
 
 async def test_argus_http_prefers_evict_to_cpu(setup):

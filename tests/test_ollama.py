@@ -29,10 +29,10 @@ def test_parse_time_keeps_a_numeric_offset() -> None:
     ]
 
 
-def _client(ps_body) -> httpx.AsyncClient:
+def _client(ps_body, tags_body=None) -> httpx.AsyncClient:
     def handler(request: httpx.Request) -> httpx.Response:
         if request.url.path == "/api/tags":
-            return httpx.Response(200, json={"models": []})
+            return httpx.Response(200, json={"models": []} if tags_body is None else tags_body)
         return httpx.Response(200, json=ps_body)
 
     return httpx.AsyncClient(transport=httpx.MockTransport(handler))
@@ -62,3 +62,17 @@ async def test_a_well_formed_ps_body_still_reads() -> None:
     assert reading.up and [(m.name, m.vram_mb, m.detail["partial_offload"]) for m in reading.models] == [
         ("x:1", 1024, True)
     ]
+
+
+@pytest.mark.parametrize(
+    ("tags", "available"),
+    [({"models": 5}, None), ({"models": True}, None), ({"models": [{"name": 1}, {"name": "a:1"}]}, ["a:1"])],
+    ids=["number", "bool", "mixed-names"],
+)
+async def test_a_malformed_tags_body_leaves_the_reading_up(tags, available) -> None:
+    """/api/ps answered, so the service is up; a /api/tags body iris cannot read is "unknown" (None), not a crash, and
+    a name that is not a string is dropped."""
+    body = {"models": [{"name": "x:1", "size": 1 << 30, "size_vram": 1 << 30}]}
+    async with _client(body, tags) as client:
+        reading = await OllamaAdapter(SERVICE).read(client)
+    assert reading.up and [m.name for m in reading.models] == ["x:1"] and reading.available == available

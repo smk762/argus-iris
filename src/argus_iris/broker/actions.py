@@ -276,9 +276,12 @@ async def evict_resident(
         await container_action(broker, svc, "stop")
     else:
         try:
-            resp = await broker.client.post(
-                f"{svc.base_url}{route}", json=body, headers=svc.headers(), timeout=httpx.Timeout(120.0)
-            )
+            if resident.source == ResidentSource.OLLAMA:  # keep_alive 0, through /api/embed for an embedding model
+                route, resp = await _ollama_keep_alive(broker.client, svc, body or {}, 120.0)
+            else:
+                resp = await broker.client.post(
+                    f"{svc.base_url}{route}", json=body, headers=svc.headers(), timeout=httpx.Timeout(120.0)
+                )
         except httpx.HTTPError as exc:
             raise ActionError(f"{svc.id} {route} failed: {exc}") from exc
         if resp.status_code == 409:
@@ -339,6 +342,25 @@ async def evict_resident(
     return result
 
 
+async def _ollama_keep_alive(
+    client: httpx.AsyncClient, svc: ServiceConfig, body: dict, timeout_s: float
+) -> tuple[str, httpx.Response]:
+    """POST a promptless *body* (model, keep_alive) to *svc*'s Ollama: (route, response).
+
+    ``/api/generate`` serves completion models. Ollama checks a model's capabilities before it schedules the runner, so
+    an embedding-only model (nomic-embed-text) answers 400 "does not support generate" there and its keep_alive never
+    changes; that model gets the same call through ``/api/embed`` with an empty input, which loads or keeps it and
+    embeds nothing."""
+    timeout = httpx.Timeout(timeout_s)
+    resp = await client.post(f"{svc.base_url}/api/generate", json=body, headers=svc.headers(), timeout=timeout)
+    if resp.status_code == 400 and "does not support generate" in resp.text:
+        embed = {**body, "input": ""}
+        return "/api/embed", await client.post(
+            f"{svc.base_url}/api/embed", json=embed, headers=svc.headers(), timeout=timeout
+        )
+    return "/api/generate", resp
+
+
 async def set_keep_alive(broker: Broker, resident: Resident, keep_alive: str | int, *, timeout_s: float = 60.0) -> None:
     """Set a loaded Ollama model's keep_alive (``-1`` pins it). Ollama resets the model's timer to this.
 
@@ -354,12 +376,7 @@ async def set_keep_alive(broker: Broker, resident: Resident, keep_alive: str | i
     if ctx := resident.detail.get("context_length"):
         body["options"] = {"num_ctx": ctx}
     try:
-        resp = await broker.client.post(
-            f"{svc.base_url}/api/generate",
-            json=body,
-            headers=svc.headers(),
-            timeout=httpx.Timeout(timeout_s),
-        )
+        _, resp = await _ollama_keep_alive(broker.client, svc, body, timeout_s)
     except httpx.HTTPError as exc:
         raise ActionError(f"{svc.id} keep_alive for {resident.model} failed: {exc}") from exc
     if resp.status_code >= 400:

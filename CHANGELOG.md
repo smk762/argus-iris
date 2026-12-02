@@ -33,6 +33,11 @@ Notable changes to `argus-iris`. Versions come from git tags via `hatch-vcs`.
 - Octopus deploys no longer finish "with warnings" on a host where the broker and the agent share a compose project: compose reported each as the other's orphan.
 - A directory entry recreated at another address (published port or `argus.health` path) no longer keeps the old address's health: it is ranked as unread and probed on the next round instead of a whole `directory_health_s` later.
 - The dashboard clears the summary card and GPU count when the registry forgets the last node.
+- iris can pin, extend and unload an embedding-only Ollama model: Ollama refuses `/api/generate` for one with 400, so
+  its keep_alive now goes through `/api/embed` with an empty input.
+- A malformed `/api/tags` body no longer drops an Ollama service whose `/api/ps` answered: its model list reads as
+  unknown.
+- The service directory reads a 503 as `starting` even when its body says `ok`.
 
 ## [0.2.4] - 2026-11-28
 
