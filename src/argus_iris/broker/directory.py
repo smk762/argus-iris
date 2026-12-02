@@ -226,10 +226,14 @@ class Directory:
                     probe_base[self._key(entry)] = f"http://127.0.0.1:{private}"
         self._refused = refused
         self._probe_base = probe_base
-        entries = [self._with_health(e) for e in entries]
-        keys = {self._key(e) for e in entries}
+        # Health belongs to an address: an entry re-addressed under the same key (a recreated container with another
+        # port or health path) starts unread, so the next probe reads it rather than ranking it by the old address.
+        before = {self._key(e): (e.url, e.health_path) for e in self.entries}
+        keys = {
+            self._key(e) for e in entries if before.get(self._key(e), (e.url, e.health_path)) == (e.url, e.health_path)
+        }
         self._health = {k: h for k, h in self._health.items() if k in keys}
-        self.entries = entries
+        self.entries = [self._with_health(e) for e in entries]
 
     def _is_self(self, c: ContainerEntry) -> bool:
         sid = self._self_id

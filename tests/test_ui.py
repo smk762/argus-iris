@@ -152,6 +152,28 @@ def test_a_stale_registry_read_neither_drops_a_new_node_nor_overwrites_newer_dat
     assert out["last"] == out["services"] == out["nodes"] == ["a", "new"]
 
 
+@pytest.mark.skipif(shutil.which("node") is None, reason="needs node to run app.js's registry reads")
+def test_forgetting_the_last_node_clears_the_summary() -> None:
+    # The summary was refreshed only through renderNode, so with no node left the forgotten one's card stayed.
+    src = (resources.files("argus_iris") / "ui" / "app.js").read_text()
+    body = src[src.index("let registryTimer") : src.index("function scheduleRegistry")]
+    script = "\n".join(
+        [
+            "const api = (p) => p, $ = () => null, fill = () => {}, noRows = () => {};",
+            "let services = null, registry = null, directory = null, summaries = [];",
+            "const nodes = new Map([['gone', {}]]), order = ['gone'], document = { getElementById: () => null };",
+            "const renderRegistry = () => {}, renderSuite = renderRegistry, renderAgents = renderRegistry;",
+            "const renderNode = () => summaries.push([...nodes.keys()]);",
+            "const renderSummary = () => summaries.push([...nodes.keys()]);",
+            "const fetch = async (p) => ({ ok: true, json: async () => (p === 'registry' ? { nodes: [] } : []) });",
+            body,
+            "loadRegistry().then(() => console.log(JSON.stringify({ nodes: [...nodes.keys()], summaries })));",
+        ]
+    )
+    out = json.loads(subprocess.run(["node", "-e", script], capture_output=True, text=True, check=True).stdout)
+    assert out["nodes"] == [] and out["summaries"] == [[]]
+
+
 @pytest.mark.skipif(shutil.which("node") is None, reason="needs node to run app.js's snippets")
 @pytest.mark.parametrize(
     ("page", "broker"),
