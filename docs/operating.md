@@ -137,8 +137,9 @@ so an edited file reaches the running broker; a host without the directory still
 
 Callers take leases with the broker coordinator (above). A service target goes to the configured services that serve it, in config order (`ollama-rtx4060` before
 `ollama-gtx1070`), preferring a node where the model is already loaded and skipping services that are down; the grant
-carries that node and its `base_url`. A service also answers the names in its `serves` list (rtx3090's argus-echo
-XTTS has `serves: [xtts]`, so an `xtts` lease that does not fit on rtx4060 goes there). When `ARGUS_GPU_BROKER_TOKEN` is set on the broker, the lease routes require it
+carries that node and its `base_url`. A service also answers the names in its `serves` list, and a registered resident
+answers its own name: argus-echo's XTTS registers on rtx4060 and rtx3090 as `xtts-rtx4060` and `xtts-rtx3090`, so an
+`xtts` lease that does not fit on one goes to the other. When `ARGUS_GPU_BROKER_TOKEN` is set on the broker, the lease routes require it
 as a bearer token; unset, they are open. `GET /leases` lists what is queued or granted (`?all=true` adds the last ten
 minutes' finished leases).
 
@@ -159,7 +160,7 @@ reports what the resident still holds (a CUDA context, say, which only a restart
 
 ```bash
 curl -X POST -H "Authorization: Bearer $ARGUS_GPU_BROKER_TOKEN" \
-  "http://rtx3090:8120/residents/rtx4060/xtts/evict?mode=auto"   # mode: auto | evict | unload
+  "http://rtx3090:8120/residents/rtx4060/xtts-rtx4060/evict?mode=auto"   # mode: auto | evict | unload
 ```
 
 The broker also serves a dashboard at `http://<broker>:8120/ui/` (`/` redirects there). **GPUs** has a card per node

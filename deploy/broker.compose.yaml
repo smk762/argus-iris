@@ -37,11 +37,10 @@ services:
       ARGUS_GPU_BROKER_TOKEN: ${ARGUS_GPU_BROKER_TOKEN:-}
       # Sent to the agents for container actions; must match each agent's IRIS_AGENT_TOKEN.
       IRIS_AGENT_TOKEN: ${IRIS_AGENT_TOKEN:-}
-      # Tokens the example config's token_env entries name. A service that registers itself (argus-lens) sends its own
-      # token with its manifest and needs none here; ECHO_ADMIN_TOKEN goes once argus-echo registers too.
+      # Tokens the example config's token_env entries name. A service that registers itself (argus-lens, argus-echo)
+      # sends its own token with its manifest and needs none here.
       ARGUS_ADMIN_TOKEN: ${ARGUS_ADMIN_TOKEN:-}
       RAG_CHAT_API_KEY: ${RAG_CHAT_API_KEY:-}
-      ECHO_ADMIN_TOKEN: ${ECHO_ADMIN_TOKEN:-}   # argus-echo engines' ARGUS_ADMIN_TOKEN (the same on every host)
 
 volumes:
   iris-state: {}

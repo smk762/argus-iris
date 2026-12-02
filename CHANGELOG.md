@@ -17,6 +17,11 @@ Notable changes to `argus-iris`. Versions come from git tags via `hatch-vcs`.
   `lens` service: argus-lens 0.16 registers itself and sends its own admin token. Its policy example matches the
   registered resident, `lens-captioner`. A broker whose own config still lists lens with `token_env: LENS_ADMIN_TOKEN`
   must take the token from the suite file, or drop the entry once lens 0.16 runs.
+- `ECHO_ADMIN_TOKEN` (`deploy/.env.example`, the broker compose file, the Octopus deploy step) and the example config's
+  argus-echo services (#80): echo's engines register themselves with their own admin token, XTTS on two nodes as
+  `xtts-<node>`, both answering target `xtts`. The example policy matches `rtx4060/xtts-rtx4060`. A broker whose own
+  config still lists echo with `token_env: ECHO_ADMIN_TOKEN` needs the token in the suite file, or the entries dropped
+  once its engines register (`ARGUS_GPU_BROKER_URL` set on them). `ARGUS_ADMIN_TOKEN` stays for configured services.
 
 ### Fixed
 

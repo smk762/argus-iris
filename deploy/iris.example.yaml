@@ -25,14 +25,14 @@ services:
   - { id: ollama-gtx1070, node: gtx1070, adapter: ollama, base_url: "http://gtx1070:11434", container: ollama }
 
   # argus-http: any service with the resident contract. /health carries model_state, busy and idle_s; the paths below
-  # are its lifecycle routes; token_env names the variable holding its admin token (reads stay open).
-  - { id: xtts, node: rtx4060, adapter: argus-http, base_url: "http://rtx4060:8141", container: argus-echo-xtts,
-      warm_path: /admin/wake, evict_path: /admin/evict, warm_mb: 2000, token_env: ECHO_ADMIN_TOKEN }
+  # are its lifecycle routes; token_env names the variable holding its admin token (reads stay open). `serves` adds
+  # lease target names: a lease for `guard` may then be placed here, or on any other service that serves it, and the
+  # grant's base_url tells the caller which one to call.
+  - { id: singguard, node: rtx4060, adapter: argus-http, base_url: "http://rtx4060:8134", container: singguard,
+      serves: [guard], warm_path: /admin/wake, warm_mb: 5300, token_env: ARGUS_ADMIN_TOKEN }
 
-  # A second home for target `xtts`: `serves` lets a lease spill here when the first is down or, under
-  # admission: enforce, has no room. The grant's base_url tells the caller which one to call.
-  - { id: echo-xtts, node: rtx3090, adapter: argus-http, base_url: "http://rtx3090:8141", container: argus-echo-xtts,
-      serves: [xtts], warm_path: /admin/wake, evict_path: /admin/evict, warm_mb: 2000, token_env: ECHO_ADMIN_TOKEN }
+  # argus-echo is not listed: its engines register themselves with their own admin token. XTTS on rtx4060 and rtx3090
+  # registers as `xtts-rtx4060` and `xtts-rtx3090`, and both answer lease target `xtts`.
 
   # argus-lens is not listed: it registers itself (resident `lens-captioner`) with its own admin token, and iris places
   # it from the agent that sees its container. An entry here would win over that registration.
