@@ -89,6 +89,30 @@ def test_config_peers_win_and_are_validated() -> None:
         BrokerConfig.model_validate({**CONFIG, "peers": {"x": "http://u:p@h"}})
 
 
+@pytest.mark.parametrize("said", ["ok", "degraded", "starting"])
+@pytest.mark.parametrize("contract", [True, False], ids=["contract", "tolerant"])
+def test_a_503_is_starting_whatever_its_body_says(said, contract) -> None:
+    """cortex answers 503 for "starting" only, so a 503 claiming "ok" is refusing requests and is never read as up."""
+    body = {"status": said}
+    if contract:
+        body |= {"service_version": "1.0", "service": "s", "version": "1", "started_at": "2026-11-23T00:00:00Z"}
+    health = read_health(503, body)
+    assert (health.status, health.contract, health.error) == ("starting", contract, None)
+
+
+def test_down_comes_only_from_the_http_status_so_its_error_names_it() -> None:
+    """No body makes a 2xx answer down (neither ServiceHealth nor the tolerant read has a "down" status), so the error
+    "HTTP n" is always the code that caused it."""
+    assert read_health(200, {"status": "down"}).model_dump(include={"status", "error"}) == {
+        "status": "ok",
+        "error": None,
+    }
+    assert read_health(502, {"status": "ok"}).model_dump(include={"status", "error"}) == {
+        "status": "down",
+        "error": "HTTP 502",
+    }
+
+
 def test_read_health_takes_the_contract_and_tolerates_anything_else() -> None:
     # A body that is argus-cortex's ServiceHealth is read through that model.
     full = read_health(

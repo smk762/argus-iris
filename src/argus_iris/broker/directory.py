@@ -133,7 +133,9 @@ def read_health(
             "checks": _tolerant_checks(data.get("checks")),
         }
     if status_code == 503:
-        status = said or "starting"
+        # cortex's contract answers 503 for "starting" only (ok and degraded are 200), so a 503 whose body claims "ok"
+        # is refusing requests whatever it says: the HTTP status wins, and it is never read as up.
+        status = "starting"
     elif 200 <= status_code < 300:
         status = said or "ok"
     else:
