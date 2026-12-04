@@ -42,10 +42,11 @@ from datetime import datetime, timedelta
 from typing import TYPE_CHECKING
 
 import structlog
+from argus_cortex import utc_now
 
 from argus_iris.broker.config import ServiceConfig
 from argus_iris.broker.policy import Policy, ResidentRule
-from argus_iris.models import NodeState, Resident, ResidentPolicy, ResidentSource, utcnow
+from argus_iris.models import NodeState, Resident, ResidentPolicy, ResidentSource
 
 if TYPE_CHECKING:
     from argus_iris.broker.state import Broker
@@ -80,7 +81,7 @@ def on_gpu(r: Resident) -> bool:
 
 
 class Residency:
-    def __init__(self, broker: Broker, policy: Policy, *, clock=utcnow) -> None:
+    def __init__(self, broker: Broker, policy: Policy, *, clock=utc_now) -> None:
         self.broker = broker
         self.policy = policy
         self._clock = clock

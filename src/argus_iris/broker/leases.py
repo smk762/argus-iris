@@ -53,6 +53,7 @@ from datetime import datetime, timedelta
 from typing import Literal
 
 import structlog
+from argus_cortex import utc_now
 from argus_cortex.gpu_wire import (
     IN_PROCESS,
     PRIORITY_CLASSES,
@@ -73,7 +74,7 @@ from pydantic import BaseModel
 
 from argus_iris.broker.config import BrokerConfig
 from argus_iris.broker.policy import Policy
-from argus_iris.models import NodeState, Resident, ResidentSource, ServiceState, utcnow
+from argus_iris.models import NodeState, Resident, ResidentSource, ServiceState
 
 log = structlog.get_logger("argus_iris.leases")
 
@@ -319,7 +320,7 @@ class LeaseBook:
         config: BrokerConfig,
         nodes: Callable[[], dict[str, NodeState]],
         *,
-        clock: Callable[[], datetime] = utcnow,
+        clock: Callable[[], datetime] = utc_now,
         on_change: Callable[[LeaseRecord], None] | None = None,
         evict: Callable[[str, list[str]], None] | None = None,
         pinned: Callable[[Resident], bool] | None = None,

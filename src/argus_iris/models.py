@@ -8,7 +8,7 @@ Every memory figure is MiB (bytes / 2**20), named ``*_mb``. Every timestamp is t
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import datetime
 from enum import StrEnum
 
 from pydantic import BaseModel, Field
@@ -16,10 +16,6 @@ from pydantic import BaseModel, Field
 SNAPSHOT_VERSION = "1"
 
 MIB = 1024 * 1024
-
-
-def utcnow() -> datetime:
-    return datetime.now(UTC)
 
 
 # ── agent snapshot ────────────────────────────────────────────────────────────

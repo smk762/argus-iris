@@ -34,11 +34,12 @@ from typing import Any
 from urllib.parse import urlsplit
 
 import structlog
+from argus_cortex import utc_now
 from argus_cortex.gpu_wire import IN_PROCESS, TenantManifest, TenantResident, target_service
 from pydantic import ValidationError
 
 from argus_iris.broker.config import BrokerConfig, NodeConfig, RegisteredService, ServiceConfig
-from argus_iris.models import ContainerEntry, PortMap, utcnow
+from argus_iris.models import ContainerEntry, PortMap
 
 log = structlog.get_logger("argus_iris.registry")
 
@@ -117,7 +118,7 @@ class Placement:
 class Registry:
     config: BrokerConfig
     state_dir: Path | None = None
-    clock: Callable[[], datetime] = utcnow
+    clock: Callable[[], datetime] = utc_now
     tenants: dict[str, Registration] = field(default_factory=dict)
     announced: dict[str, AnnouncedNode] = field(default_factory=dict)
     inventory: dict[str, list[ContainerEntry]] = field(default_factory=dict)  # node -> last inventory it reported
