@@ -16,6 +16,7 @@ from pathlib import Path
 
 import httpx
 import structlog
+from argus_cortex import utc_now
 
 from argus_iris.broker.adapters import ServiceReading, build_adapter
 from argus_iris.broker.config import BrokerConfig, NodeConfig, ServiceConfig, report_only
@@ -32,7 +33,6 @@ from argus_iris.models import (
     Resident,
     ResidentSource,
     ServiceState,
-    utcnow,
 )
 
 log = structlog.get_logger("argus_iris.broker")
@@ -305,7 +305,7 @@ class Broker:
         )
         snapshot, error = snap_result
         if snapshot is not None and name in self.config.nodes:  # it may have been forgotten during the await
-            self._last_seen[name] = utcnow()
+            self._last_seen[name] = utc_now()
             self.registry.observe(name, snapshot.inventory)
         return compose_node(
             name,

@@ -14,7 +14,8 @@ Notable changes to `argus-iris`. Versions come from git tags via `hatch-vcs`.
 - `deploy/broker.compose.yaml` mounts the suite file (argus-cortex ADR-0009): the directory `/etc/argus`, read-only,
   with group 8120 (`argus`), replacing the commented-out file mount. The host file is `root:argus`, mode 640
   (`python -m argus_cortex.settings --container`); a host without it still starts.
-- Requires argus-cortex 0.18.
+- Requires argus-cortex 0.19 (`>=0.19,<0.20`).
+- The local `models.utcnow()` is gone: iris uses argus-cortex's `utc_now()`, the same aware-UTC `datetime` (#86).
 
 ### Removed
 

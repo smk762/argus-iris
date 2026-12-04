@@ -14,6 +14,7 @@ from pathlib import Path
 
 import httpx
 import structlog
+from argus_cortex import utc_now
 from argus_cortex.service import DependencyCheck, install_health
 from fastapi import FastAPI, Header, HTTPException
 from fastapi.responses import Response
@@ -33,7 +34,6 @@ from argus_iris.models import (
     ContainerMemory,
     GpuProcess,
     NodeSnapshot,
-    utcnow,
 )
 
 log = structlog.get_logger("argus_iris.agent")
@@ -147,7 +147,7 @@ class Agent:
     async def poll_once(self) -> NodeSnapshot:
         self._poll_docker_error = None
         sample = await asyncio.to_thread(self._sample)
-        now, wall = self._clock(), utcnow()
+        now, wall = self._clock(), utc_now()
         if sample.error:
             # Keep the trackers as they were: an NVML hiccup should not reset every process's idle time.
             tracked = []

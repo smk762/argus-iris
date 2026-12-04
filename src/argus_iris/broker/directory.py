@@ -36,12 +36,13 @@ from urllib.parse import urlsplit
 
 import httpx
 import structlog
+from argus_cortex import utc_now
 from argus_cortex.service import DependencyCheck, DirectoryEntry, EntryHealth, PeerLookup, ServiceHealth
 from pydantic import ValidationError
 
 from argus_iris.broker.config import BrokerConfig
 from argus_iris.broker.registry import container_port, host_of
-from argus_iris.models import ContainerEntry, utcnow
+from argus_iris.models import ContainerEntry
 
 log = structlog.get_logger("argus_iris.directory")
 
@@ -106,7 +107,7 @@ def read_health(
     A body that validates as cortex's ``ServiceHealth`` is read through that model (``contract``). Anything else is
     read field by field, best-effort, and is up or down by its HTTP status. Either way only the directory's own
     fields are kept, bounded in number and length, never the body."""
-    now = now or utcnow()
+    now = now or utc_now()
     if status_code is None:
         return EntryHealth(checked_at=now, status="down", error=error[:200] if error else None)
     data = body if isinstance(body, dict) else {}
@@ -155,7 +156,7 @@ class Directory:
         self,
         config: BrokerConfig,
         client: httpx.AsyncClient,
-        clock: Callable[[], datetime] = utcnow,
+        clock: Callable[[], datetime] = utc_now,
         self_id: str | None = None,
     ) -> None:
         self.config = config
