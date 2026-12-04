@@ -20,7 +20,8 @@ whose compose file labels it ``argus.peer: <name>`` (argus-cortex#210, #212) is 
   changed in place. A container whose labels cortex's model refuses (a peer name outside ``PEER_NAME_PATTERN``, a
   health path with a space) is left out and logged once: one bad label never takes the directory down.
 
-Read-only: nothing here starts, stops or changes a service.
+Read-only: nothing here starts, stops or changes a service. Routes: ``/directory``, ``/directory/sd`` (Prometheus
+http_sd) and ``/directory/{peer}``, which needs the caller token because it decides where work goes.
 """
 
 from __future__ import annotations

@@ -1,7 +1,9 @@
 """Wire types between iris-agent and the broker, and the broker's read API.
 
 The lease and tenant-manifest models are not here: they live in argus-cortex's ``gpu`` module so callers and broker
-share one definition. These are iris-internal (agent snapshot) or iris's own read surface (nodes, residents).
+share one definition. Nor are the service directory's (``PeerLookup``, ``DirectoryEntry``, ``EntryHealth``): they
+are argus-cortex's ``service`` models (#50). These are iris-internal (agent snapshot) or iris's own read surface
+(nodes, residents).
 
 Every memory figure is MiB (bytes / 2**20), named ``*_mb``. Every timestamp is timezone-aware UTC.
 """

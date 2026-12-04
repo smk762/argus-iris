@@ -1,10 +1,14 @@
 """The broker's FastAPI app: node state, residents, leases, an SSE change stream and Prometheus metrics.
 
 Serve with ``argus-iris serve`` or ``uvicorn --factory argus_iris.server.app:create_app``. The lease routes are
-DESIGN.md's "API (v1)" with argus-cortex's wire models; they grant without admission for now (observe-only, see
-:mod:`argus_iris.broker.leases`). Every write passes the shared WriteGuard. The lease routes take
+DESIGN.md's "API (v1)" with argus-cortex's wire models; admission is :mod:`argus_iris.broker.leases`' (``observe``
+or ``enforce``). Every write passes the shared WriteGuard. The lease routes take
 ``Authorization: Bearer $ARGUS_GPU_BROKER_TOKEN`` when the broker has that token set, and are open when it does not;
-manual actions (warm) are disabled until it is set.
+manual actions (warm, evict) are disabled until it is set. Test the lease routes with argus-cortex's own
+``BrokerCoordinator`` over ``httpx.ASGITransport``.
+
+``/health`` is argus-cortex's ``install_health``: ``ServiceHealth`` plus the broker's own fields through ``extra`` (the
+agent's is the same). Add a field there, never rename one.
 """
 
 from __future__ import annotations

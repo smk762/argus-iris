@@ -1,4 +1,8 @@
-"""``argus-iris``: run the broker or a node agent."""
+"""``argus-iris``: run the broker or a node agent.
+
+``serve`` calls ``argus_cortex.settings.apply()`` for the token names the config gives, and no others; the agent never
+reads the suite file.
+"""
 
 from __future__ import annotations
 

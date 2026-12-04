@@ -1,4 +1,10 @@
-"""iris-agent's FastAPI app: a polled snapshot, Prometheus metrics, and allow-listed container actions."""
+"""iris-agent's FastAPI app: a polled snapshot, Prometheus metrics, and allow-listed container actions.
+
+Serves :9110: ``/snapshot``, ``/metrics``, ``/health`` and ``POST /containers/{name}/{start|stop|restart}``, gated by
+``IRIS_AGENT_TOKEN`` and the agent's own ``IRIS_AGENT_CONTAINERS`` allowlist. ``IRIS_AGENT_MANAGE_LABEL`` opts this
+host in to also allowing containers labelled ``argus.iris.manage=true``. The snapshot's ``inventory`` lists every
+container (ports, ``argus.*`` labels, ``managed``). With ``IRIS_BROKER_URL`` set the agent announces its node.
+"""
 
 from __future__ import annotations
 
