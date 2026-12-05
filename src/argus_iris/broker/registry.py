@@ -16,7 +16,9 @@ caller never supplies a host the broker will send a token to.
 - **Nodes.** An agent with ``IRIS_BROKER_URL`` announces itself, authenticated with the agent token, so it proves it
   already holds the secret the broker would send it. Configured nodes win on name.
 
-Everything is in memory, and written to ``<state_dir>/registrations.json`` when a state directory is set.
+Registered services are kept in ``config.services`` after the configured ones, changed in place: the lease book and
+residency share that list, and ``Broker.reconcile`` rebuilds the adapters. Everything is in memory, and written to
+``<state_dir>/registrations.json`` (mode 0600) when a state directory is set.
 """
 
 from __future__ import annotations

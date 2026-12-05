@@ -37,7 +37,8 @@ dropped; and across candidate nodes the cheapest plan wins (fewest same-class vi
 Within a class the queue serves the tenant holding fewest grants first.
 
 :class:`LeaseBook` is synchronous and takes its clock, node view and an eviction callback as arguments, so it can be
-tested without a server; the broker runs the evictions and the HTTP layer adds long-polling.
+tested without a server (move the clock and call ``tick()``); the broker runs the evictions and the HTTP layer adds
+long-polling.
 """
 
 from __future__ import annotations
