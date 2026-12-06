@@ -16,3 +16,4 @@ this when one does, or when deciding where a new check belongs. CLAUDE.md keeps 
 | A pin restore that evicts to make room, or runs while a lease is active or queued on the node | `tests/test_restore.py::test_waits_for_room_and_never_evicts_for_it`, `tests/test_restore.py::test_waits_while_a_lease_is_active_or_queued_on_the_node` |
 | A report-only broker (`IRIS_REPORT_ONLY`) acting: an enforced rule, enforced admission, or a manual warm or evict | `tests/test_policy.py::test_report_only_unenforces_every_rule`, `tests/test_broker.py::test_report_only_forces_observe`, `tests/test_actions.py::test_report_only_refuses_manual_actions` |
 | An external service freed without `evict_by: stop` | `tests/test_external.py::test_evict_is_refused_without_evict_by`, `tests/test_external.py::test_admission_stops_it_only_when_allowed` |
+| An edit to `src/argus_iris/ui/vendor/dh/` | CI `dh-shared` (`sync-shared.mjs --check`) |

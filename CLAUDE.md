@@ -35,7 +35,8 @@ evicts). Step 4's residency policy (`policy.py`, `residency.py`) is report-only 
 - `ui/` — the dashboard at `/ui/`: plain HTML and ES modules, no build step, shipped in the wheel. It is a thin
   client over the broker's routes and never computes what the broker decides. `brand/` (from argus-cortex
   `brand/packages/iris`) and `vendor/dh/` (`dh-tokens.css`, `dh-theme.js` from dh-shared 1.2.8 via argus-sightline)
-  are copies: **never edit them**, re-copy from a newer sync. Colours come from `--dh-*` tokens only.
+  are copies: **never edit them**, re-copy from a newer sync; CI job `dh-shared` runs `sync-shared.mjs --check`.
+  Colours come from `--dh-*` tokens only.
 - `cli.py` — `argus-iris` (`serve`, `agent`, `check`, `version`).
 - `.octopus/` — Octopus Deploy (#65): `scripts/` and `runbooks/` read plain env only (the step's inline prelude
   exports them), `terraform/` (the Octopus space), `project/` (Config as Code OCL, written by Octopus).
@@ -52,6 +53,7 @@ make install   # uv venv + editable install with the "dev" extras
 make test      # pytest --tb=short -q
 make lint      # ruff check + format --check (pinned ruff 0.15.16)
 make format    # ruff format + --fix
+make dh-shared # sync-shared.mjs --check: vendor/dh must match .dh-shared.json
 ```
 
 Run one test: `uv run --no-sync pytest tests/test_x.py::test_name -q`.

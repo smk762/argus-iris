@@ -38,3 +38,5 @@ one by one; its brief says how to record the guard.
 World-model constraints (ownership, boundaries, scan branch `dev`) win over guesswork.
 Full flow: ai-code-auditor `AGENTS.md`.
 <!-- ai-audit:agent-packs:end -->
+
+Never edit `src/argus_iris/ui/vendor/dh/`; re-copy it from dh-shared, and CI job `dh-shared` runs `sync-shared.mjs --check`.
