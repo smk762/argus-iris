@@ -471,3 +471,15 @@ def test_a_queued_request_under_a_long_poll_is_not_dropped(world):
 
     asyncio.run(run())
     assert not book._polling
+
+
+def test_a_long_poll_that_times_out_leaves_no_waiter(world):
+    book, _, clock = world
+    rec = ask(book, not_before=clock.now + timedelta(hours=1), wait_s=0)
+
+    async def run() -> None:
+        got = await book.wait(rec.lease_id, 0.01)
+        assert got is rec and rec.state == "queued"
+
+    asyncio.run(run())
+    assert rec.lease_id not in book._waiters and not book._polling

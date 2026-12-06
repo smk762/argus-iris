@@ -143,6 +143,19 @@ async def test_poll_resolves_containers_and_memory(host) -> None:
     assert docker.calls.count(f"GET /containers/{COMFY_ID}/json") == 1
 
 
+async def test_a_failed_cgroup_read_is_retried_next_poll(host) -> None:
+    proc, _ = host
+    cgroup_file = proc / "100" / "cgroup"
+    line = cgroup_file.read_text()
+    cgroup_file.unlink()  # /proc not readable for that PID yet
+    agent = make_agent(host, FakeDocker())
+    snap = await agent.poll_once()
+    assert next(p for p in snap.processes if p.pid == 100).container is None
+    cgroup_file.write_text(line)
+    snap = await agent.poll_once()
+    assert next(p for p in snap.processes if p.pid == 100).container == "imagegen_comfyui"
+
+
 async def test_nvml_failure_keeps_idle_tracking(host) -> None:
     agent = make_agent(host, FakeDocker())
     await agent.poll_once()

@@ -14,7 +14,8 @@ caller never supplies a host the broker will send a token to.
 - **Admin token.** Sent with the registration (``X-Argus-Admin-Token``), kept with it (file mode 0600), and used only
   for that tenant's services with ``admin_auth``.
 - **Nodes.** An agent with ``IRIS_BROKER_URL`` announces itself, authenticated with the agent token, so it proves it
-  already holds the secret the broker would send it. Configured nodes win on name.
+  already holds the secret the broker would send it. Configured nodes win on name. An announced node not renewed
+  within ``registration_ttl_s`` is lapsed: its services get no admin token until its agent announces again.
 
 Registered services are kept in ``config.services`` after the configured ones, changed in place: the lease book and
 residency share that list, and ``Broker.reconcile`` rebuilds the adapters. Everything is in memory, and written to
@@ -139,15 +140,16 @@ class Registry:
         container_id = container_id.strip().lower() if container_id else None
         if container_id and not CONTAINER_ID.fullmatch(container_id):
             container_id = None  # not a Docker id: ignore it rather than refuse the registration
-        token = token or None
         key = container_id or ""
         reg = self.tenants.get(manifest.tenant)
+        prev = reg.instances.get(key) if reg else None
+        # A renewal without a token keeps the one stored (a client restarted without its env var): only a purge clears it.
+        token = token or (prev.token if prev else None)
         if reg is None or reg.manifest != manifest:
             reg = self.tenants[manifest.tenant] = Registration(manifest, now, dict(reg.instances) if reg else {})
             changed = True
         else:
-            inst = reg.instances.get(key)
-            changed = inst is None or not _same_secret(inst.token, token)
+            changed = prev is None or not _same_secret(prev.token, token)
         reg.instances[key] = Instance(token, now)
         # Instances gone well past the lapse (containers recreated under new ids) are dropped, so the map stays small.
         stale = now - timedelta(seconds=4 * self.config.registration_ttl_s)
@@ -187,6 +189,11 @@ class Registry:
     def lapsed(self, reg: Registration) -> bool:
         """Every instance has gone without renewing for registration_ttl_s (or signed off)."""
         return self.clock() - reg.seen_at > timedelta(seconds=self.config.registration_ttl_s)
+
+    def node_lapsed(self, name: str) -> bool:
+        """An announced node whose agent has not renewed within registration_ttl_s. Configured nodes never lapse."""
+        a = self.announced.get(name) if name not in self.configured_nodes else None
+        return a is not None and self.clock() - a.seen_at > timedelta(seconds=self.config.registration_ttl_s)
 
     # ── nodes ────────────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -258,7 +265,9 @@ class Registry:
             reg = self.tenants[svc.tenant]
             res = next(r for r in reg.manifest.residents if r.name == svc.resident)
             entry = next((e for e in self.inventory.get(svc.node, []) if e.name == svc.container), None)
-            svc.with_token(reg.token_for(entry.id if entry else None) if res.admin_auth else None)
+            # An announced node whose agent stopped renewing gets no admin token until it announces again.
+            send = res.admin_auth and not self.node_lapsed(svc.node)
+            svc.with_token(reg.token_for(entry.id if entry else None) if send else None)
         self.services, self.placements = services, placements
         self.config.services[:] = [*self.configured, *services]
         if changed:
@@ -408,6 +417,7 @@ class Registry:
                     "origin": "agent" if a else "config",
                     "announced_at": a.announced_at if a else None,
                     "seen_at": a.seen_at if a else None,
+                    "lapsed": self.node_lapsed(name),
                     "containers": len(self.inventory[name]) if name in self.inventory else None,
                 }
             )

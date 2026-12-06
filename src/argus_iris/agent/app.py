@@ -145,9 +145,9 @@ class Agent:
     def _cgroup_of(self, pid: int) -> tuple[str | None, str | None]:
         if pid not in self._pid_cgroup:
             text = procfs.read_cgroup(self.settings.proc_root, pid)
-            self._pid_cgroup[pid] = (
-                (procfs.container_id_from_cgroup(text), procfs.cgroup_v2_path(text)) if text else (None, None)
-            )
+            if not text:
+                return None, None  # not cached: a read that raced the process's start is retried next poll
+            self._pid_cgroup[pid] = (procfs.container_id_from_cgroup(text), procfs.cgroup_v2_path(text))
         return self._pid_cgroup[pid]
 
     async def poll_once(self) -> NodeSnapshot:

@@ -409,7 +409,43 @@ def test_a_changed_admin_token_is_a_change() -> None:
     assert reg.register(ECHO)
     assert not reg.register(ECHO)
     assert reg.register(ECHO, token="t\u00f6ken") and not reg.register(ECHO, token="t\u00f6ken")
-    assert reg.register(ECHO, token="other") and reg.register(ECHO)
+    assert reg.register(ECHO, token="other")
+    # A renewal that carries no token keeps the stored one: only a purge clears it.
+    assert not reg.register(ECHO)
+    assert reg.tenants["argus-echo"].token_for() == "other"
+
+
+def test_a_token_less_renewal_keeps_admin_auth() -> None:
+    reg, clock = registry(services=[])
+    reg.register(ECHO, token="echo-admin")
+    reg.observe("rtx4060", [entry("argus-echo-xtts", (8141, 8141))])
+    reg.reconcile()
+    clock.now += timedelta(seconds=60)
+    reg.register(ECHO)  # the client restarted without its admin token in the environment
+    reg.reconcile()
+    xtts = next(s for s in reg.services if s.id == "xtts")
+    assert xtts.headers() == {"Authorization": "Bearer echo-admin"}
+
+
+def test_a_lapsed_announced_node_gets_no_admin_token() -> None:
+    reg, clock = registry(services=[], registration_ttl_s=300)
+    assert reg.announce("gtx1070", "http://192.0.2.12:9110") == "added"
+    reg.register(ECHO, token="echo-admin")
+    reg.observe("gtx1070", [entry("argus-echo-xtts", (8141, 8141))])
+    reg.reconcile()
+    xtts = next(s for s in reg.services if s.id == "xtts")
+    assert xtts.node == "gtx1070" and xtts.headers() == {"Authorization": "Bearer echo-admin"}
+    # The agent stops renewing; the tenant keeps renewing. The token is withheld from that host.
+    clock.now += timedelta(seconds=301)
+    reg.register(ECHO, token="echo-admin")
+    reg.reconcile()
+    assert reg.node_lapsed("gtx1070") and xtts.headers() == {}
+    assert next(n for n in reg.describe_nodes() if n["name"] == "gtx1070")["lapsed"]
+    assert not reg.node_lapsed("rtx4060")  # configured nodes never lapse
+    # It announces again: the token comes back.
+    assert reg.announce("gtx1070", "http://192.0.2.12:9110") == "renewed"
+    reg.reconcile()
+    assert xtts.headers() == {"Authorization": "Bearer echo-admin"}
 
 
 @pytest.mark.parametrize("agent_up", [True, False])
@@ -444,3 +480,17 @@ async def test_a_forgotten_nodes_state_is_not_inherited() -> None:
     broker.registry.forget_node("gtx1070")
     broker.reconcile()
     assert "gtx1070" not in broker._crowded and "gtx1070" not in broker._last_seen
+
+
+async def test_refreshing_a_forgotten_node_is_a_clean_not_found() -> None:
+    broker = Broker(
+        BrokerConfig.model_validate(CONFIG), client=httpx.AsyncClient(transport=httpx.MockTransport(agents))
+    )
+    broker.registry.announce("gtx1070", "http://192.0.2.12:9110")
+    broker.reconcile()
+    await broker.refresh("gtx1070")
+    broker.registry.forget_node("gtx1070")  # between the action resolving the node and its refresh
+    broker.reconcile()
+    with pytest.raises(LookupError, match="no node 'gtx1070': it was forgotten"):
+        await broker.refresh("gtx1070")
+    assert "gtx1070" not in broker.nodes

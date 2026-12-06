@@ -521,6 +521,8 @@ class LeaseBook:
     def _serve_queue(self, now: datetime) -> None:
         reserved: Counter[str] = Counter()  # node -> MB claimed by queued leases ahead
         for rec in self._queue(now):
+            if rec.state != "queued":
+                continue  # served already, by a pass an evictor that finished at once started inside this one
             if rec.lease_id in self._evicting:
                 if rec.node:
                     reserved[rec.node] += rec.vram_mb
@@ -920,6 +922,8 @@ class LeaseBook:
             self._polling[lease_id] -= 1
             if self._polling[lease_id] <= 0:
                 del self._polling[lease_id]
+                if self._waiters.get(lease_id) is event and not event.is_set():
+                    del self._waiters[lease_id]  # the last poll timed out: _changed would never pop it
         return self.get(lease_id)
 
     # --- views ---------------------------------------------------------------------------------------------------
