@@ -21,7 +21,7 @@ from __future__ import annotations
 import asyncio
 import os
 import time
-from typing import Literal, TypeVar
+from typing import TYPE_CHECKING, Literal, TypeVar
 
 import httpx
 import structlog
@@ -29,9 +29,11 @@ from argus_cortex.gpu_wire import ResidentActionReply, ResidentBusyReply
 from pydantic import BaseModel, ValidationError
 
 from argus_iris.broker.config import ServiceConfig
-from argus_iris.broker.residency import RESIDUAL_SLACK_MB, on_gpu
-from argus_iris.broker.state import Broker
+from argus_iris.broker.resident_facts import RESIDUAL_SLACK_MB, on_gpu
 from argus_iris.models import NodeState, Resident, ResidentSource
+
+if TYPE_CHECKING:
+    from argus_iris.broker.state import Broker
 
 log = structlog.get_logger("argus_iris.actions")
 
