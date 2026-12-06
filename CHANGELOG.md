@@ -11,6 +11,7 @@ Notable changes to `argus-iris`. Versions come from git tags via `hatch-vcs`.
 
 ### Changed
 
+- CI calls argus-ci at its `v1.0.0` release, pinned by commit SHA, instead of the moving `@v1` tag; Dependabot proposes each later argus-ci release as a PR.
 - The image runs as `iris` (uid 8120, group `argus`, gid 8120) instead of root. The broker's state directory
   `/var/lib/argus-iris` belongs to it, so a new `iris-state` volume is writable; an existing one is root-owned and needs
   `docker run --rm -v argus-iris_iris-state:/s busybox chown -R 8120:8120 /s` once (the staging broker's
