@@ -23,13 +23,18 @@ jobs:
   # edited. Iris vendors dh-tokens.css and dh-theme.js at 1.2.8 and leaves the
   # rest of that release in .dh-shared.json "omitted". A newer published release
   # is a warning (--allow-outdated), not a failure; re-sync is its own change.
+  # The checker runs from the published copy, not this checkout's vendored one,
+  # so a change to vendor/dh cannot edit the checker that judges it; the lock
+  # pins the vendored copy's sha256 like any other file.
   dh-shared:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: "22"
-      - run: node src/argus_iris/ui/vendor/dh/sync-shared.mjs --check . --against https://dragonhound.dev/brand/v1/manifest.json --allow-outdated
+      - run: |
+          curl -fsSL https://dragonhound.dev/brand/v1/sync-shared.mjs -o "$RUNNER_TEMP/sync-shared.mjs"
+          node "$RUNNER_TEMP/sync-shared.mjs" --check . --against https://dragonhound.dev/brand/v1/manifest.json --allow-outdated
 
