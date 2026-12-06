@@ -1,6 +1,6 @@
 UV ?= uv
 
-.PHONY: help install lint format test build clean
+.PHONY: help install lint format test build clean dh-shared
 
 help:  ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-12s\033[0m %s\n", $$1, $$2}'
@@ -19,6 +19,9 @@ format:  ## Ruff autoformat + autofix
 
 test:  ## Run the test suite
 	$(UV) run --no-sync pytest --tb=short -q
+
+dh-shared:  ## Fail if vendor/dh no longer matches .dh-shared.json
+	node src/argus_iris/ui/vendor/dh/sync-shared.mjs --check . --against https://dragonhound.dev/brand/v1/manifest.json --allow-outdated
 
 build:  ## Build sdist + wheel
 	$(UV) build

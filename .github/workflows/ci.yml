@@ -17,3 +17,19 @@ jobs:
       ruff-version: "0.15.16"
       test-extras: "dev"
 
+  # src/argus_iris/ui/vendor/dh is dh-shared, copied from dragonhound-site/shared
+  # (scripts/sync-shared.mjs is the checker; the same file is published at
+  # https://dragonhound.dev/brand/v1/sync-shared.mjs). Fails if a pinned file was
+  # edited. Iris vendors dh-tokens.css and dh-theme.js at 1.2.8 and leaves the
+  # rest of that release in .dh-shared.json "omitted". A newer published release
+  # is a warning (--allow-outdated), not a failure; re-sync is its own change.
+  dh-shared:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: node src/argus_iris/ui/vendor/dh/sync-shared.mjs --check . --against https://dragonhound.dev/brand/v1/manifest.json --allow-outdated
+
