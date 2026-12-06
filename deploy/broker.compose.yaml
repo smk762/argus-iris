@@ -27,7 +27,7 @@ services:
       # without /etc/argus still starts (Docker creates an empty directory).
       - /etc/argus:/etc/argus:ro
     group_add:
-      - "8120"                    # the suite file's group, argus (this image runs as root, which reads it anyway)
+      - "8120"                    # the suite file's group, argus (the image's own user is already in it)
     environment:
       IRIS_CONFIG: /etc/argus-iris/iris.yaml
       IRIS_POLICY: /etc/argus-iris/policy.yaml
