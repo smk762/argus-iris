@@ -599,3 +599,29 @@ def test_concurrent_leases_of_one_tenant_each_show_the_process_total():
     b = w.ask(tenant="argus-curator", vram_mb=512)
     w.book.tick()
     assert (a.peak_vram_mb, b.peak_vram_mb) == (3000, 3000)  # the whole, not a share: said so in peak_source's doc
+
+
+def test_an_evictor_that_finishes_at_once_does_not_grant_twice():
+    """evictions_done called from inside the evict callback serves the queue re-entrantly: the outer pass must not
+    grant again what the inner pass already granted."""
+    w = World()
+    w.book._evict = None
+    w.nodes["rtx4060"] = node("rtx4060", 1000, [res("rtx4060", "ollama-rtx4060", 3000, model="old:7b", idle=900)])
+    w.nodes["gtx1070"] = node("gtx1070", 0)
+    first = w.ask(target="ollama:qwen3:8b", vram_mb=4000)
+    second = w.ask(target="ollama:qwen3:4b", vram_mb=1000, priority="batch")
+    assert first.state == second.state == "queued"
+
+    def evict(lid: str, ids: list[str]) -> None:
+        w.nodes["rtx4060"] = node("rtx4060", 6000)  # freed before the callback returns
+        w.book.evictions_done(lid, failed=[])
+
+    grants: list[str] = []
+    grant = w.book._grant
+    w.book._grant = lambda rec, *a, **kw: (grants.append(rec.lease_id), grant(rec, *a, **kw))[1]
+    w.book._evict = evict
+    w.book.tick()
+    assert first.state == second.state == "granted"
+    assert sorted(grants) == sorted([first.lease_id, second.lease_id])
+    # Re-admitting a granted lease would re-plan it and stamp a "waiting for ..." reason on a running grant.
+    assert first.reason is None and second.reason is None
