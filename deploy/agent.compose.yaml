@@ -5,6 +5,9 @@ services:
     build: ..                     # `docker compose build`: the repo root (hatch-vcs needs its .git)
     container_name: iris-agent
     command: ["argus-iris", "agent"]
+    # The image runs as uid 8120; the agent needs the Docker socket, whose group differs from host to host. Holding the
+    # socket makes it root-equivalent anyway (CLAUDE.md), so it runs as root rather than asking each host for a gid.
+    user: root
     restart: unless-stopped
     # Listed in the broker's service directory under its own name, with the health it serves (argus-cortex#212).
     labels:

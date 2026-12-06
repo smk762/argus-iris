@@ -11,6 +11,11 @@ Notable changes to `argus-iris`. Versions come from git tags via `hatch-vcs`.
 
 ### Changed
 
+- The image runs as `iris` (uid 8120, group `argus`, gid 8120) instead of root. The broker's state directory
+  `/var/lib/argus-iris` belongs to it, so a new `iris-state` volume is writable; an existing one is root-owned and needs
+  `docker run --rm -v argus-iris_iris-state:/s busybox chown -R 8120:8120 /s` once (the staging broker's
+  `argus-iris-staging_iris-staging-state` likewise), or the broker logs `registrations_not_saved`. The agent keeps root
+  (`user: root` in `deploy/agent.compose.yaml`): it needs the Docker socket.
 - `deploy/broker.compose.yaml` mounts the suite file (argus-cortex ADR-0009): the directory `/etc/argus`, read-only,
   with group 8120 (`argus`), replacing the commented-out file mount. The host file is `root:argus`, mode 640
   (`python -m argus_cortex.settings --container`); a host without it still starts.
