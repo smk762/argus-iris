@@ -37,6 +37,15 @@ from argus_iris.models import (
 
 log = structlog.get_logger("argus_iris.broker")
 
+
+class UnknownNode(LookupError):
+    """A node the broker does not (or no longer) know: forgotten through the registry while an action ran."""
+
+    def __init__(self, name: str) -> None:
+        super().__init__(f"no node {name!r}: it was forgotten")
+        self.node = name
+
+
 TICK_S = 1.0
 Event = tuple[str, NodeState | LeaseRecord]  # ("node", state) or ("lease", record), as the SSE stream names them
 
@@ -453,8 +462,12 @@ class Broker:
         return changed
 
     async def refresh(self, name: str) -> NodeState:
-        """Poll one node now (after an action, to see its effect) and publish the change."""
-        state = await self._poll_node(name, self.config.nodes[name])
+        """Poll one node now (after an action, to see its effect) and publish the change. Raises
+        :class:`UnknownNode` for a node not (or no longer) in the config: forgotten while the action ran."""
+        cfg = self.config.nodes.get(name)
+        if cfg is None:
+            raise UnknownNode(name)
+        state = await self._poll_node(name, cfg)
         self._apply(name, state)
         return state
 

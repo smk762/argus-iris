@@ -480,3 +480,17 @@ async def test_a_forgotten_nodes_state_is_not_inherited() -> None:
     broker.registry.forget_node("gtx1070")
     broker.reconcile()
     assert "gtx1070" not in broker._crowded and "gtx1070" not in broker._last_seen
+
+
+async def test_refreshing_a_forgotten_node_is_a_clean_not_found() -> None:
+    broker = Broker(
+        BrokerConfig.model_validate(CONFIG), client=httpx.AsyncClient(transport=httpx.MockTransport(agents))
+    )
+    broker.registry.announce("gtx1070", "http://192.0.2.12:9110")
+    broker.reconcile()
+    await broker.refresh("gtx1070")
+    broker.registry.forget_node("gtx1070")  # between the action resolving the node and its refresh
+    broker.reconcile()
+    with pytest.raises(LookupError, match="no node 'gtx1070': it was forgotten"):
+        await broker.refresh("gtx1070")
+    assert "gtx1070" not in broker.nodes
