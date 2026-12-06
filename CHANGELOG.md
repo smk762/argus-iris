@@ -21,6 +21,19 @@ Notable changes to `argus-iris`. Versions come from git tags via `hatch-vcs`.
   (`python -m argus_cortex.settings --container`); a host without it still starts.
 - Requires argus-cortex 0.19 (`>=0.19,<0.20`).
 - The local `models.utcnow()` is gone: iris uses argus-cortex's `utc_now()`, the same aware-UTC `datetime` (#86).
+- An announced node whose agent has not renewed within `registration_ttl_s` is lapsed: its registered services get no
+  tenant admin token until the agent announces again. `/registry` nodes carry `lapsed`.
+- The image pins `python:3.11-slim` and uv (0.13.9) by digest (`PYTHON_IMAGE`, `UV_IMAGE` build args), and the
+  workflows pin every third-party action to a commit SHA. CI's `dh-shared` job runs the published checker rather than
+  the vendored copy.
+
+### Fixed
+
+- A tenant renewal without `X-Argus-Admin-Token` no longer erases the admin token an earlier registration stored.
+- An evictor that finishes at once no longer makes the queue re-admit leases it just granted (a running grant was
+  stamped "waiting for ... MB"); a long poll that times out no longer leaves its waiter behind.
+- The agent retries a `/proc/<pid>/cgroup` read that failed instead of leaving that process unattributed for good.
+- Evicting on a node forgotten mid-action answers 404 (`Broker.refresh` raises `UnknownNode`) instead of a `KeyError`.
 
 ### Removed
 
