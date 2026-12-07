@@ -25,8 +25,15 @@ Notable changes to `argus-iris`. Versions come from git tags via `hatch-vcs`.
 - An announced node whose agent has not renewed within `registration_ttl_s` is lapsed: its registered services get no
   tenant admin token until the agent announces again. `/registry` nodes carry `lapsed`.
 - The image pins `python:3.11-slim` and uv (0.13.9) by digest (`PYTHON_IMAGE`, `UV_IMAGE` build args), and the
-  workflows pin every third-party action to a commit SHA. CI's `dh-shared` job runs the published checker rather than
-  the vendored copy.
+  workflows pin every third-party action to a commit SHA. CI's `dh-shared` job runs the vendored checker only if its
+  sha256 matches `DH_SHARED_CHECKER_SHA256` in `ci.yml`; nothing fetched at run time is executed.
+- CI's token is read-only (`contents: read`) and `dh-shared` keeps no checkout credentials. In the release workflow
+  only the two PyPI publish jobs get `id-token: write`, and a pre-release tag (`v1.5.0-rc1`) no longer moves the
+  image's `latest`.
+- The agent checks its allowlist inside `Agent.act`, next to the Docker call, not only in the HTTP route.
+- A tenant's resident can no longer be placed on a container another tenant registered from (its
+  `X-Argus-Container-Id`); the placement says whose it is. `DELETE /tenants/{t}` with an unknown container id is a
+  404 and changes nothing.
 
 ### Fixed
 
@@ -35,6 +42,12 @@ Notable changes to `argus-iris`. Versions come from git tags via `hatch-vcs`.
   stamped "waiting for ... MB"); a long poll that times out no longer leaves its waiter behind.
 - The agent retries a `/proc/<pid>/cgroup` read that failed instead of leaving that process unattributed for good.
 - Evicting on a node forgotten mid-action answers 404 (`Broker.refresh` raises `UnknownNode`) instead of a `KeyError`.
+- A ComfyUI body of the wrong shape, or an external service URL httpx rejects (`InvalidURL`), is read as unreachable
+  instead of failing the whole poll round for every node.
+- An eviction of a resident with no measured footprint (0 MB) is never "confirmed" on free memory merely holding.
+- An NVML sampling failure no longer empties the agent's container and cgroup caches.
+- `tests/test_image.py` reads continued Dockerfile lines, `FROM --platform=...`, `$VAR` args and `COPY --chown ...
+  --from=`, treats a service with no `user` as its image's user, and sees a socket exposed through `/run` or `/var/run`.
 
 ### Removed
 

@@ -10,10 +10,10 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from argus_iris.broker.actions import ActionError, evict_resident, set_keep_alive
+from argus_iris.broker.actions import ActionError, _freed, evict_resident, set_keep_alive
 from argus_iris.broker.config import BrokerConfig
 from argus_iris.broker.state import Broker
-from argus_iris.models import ContainerMemory, GpuInfo, GpuProcess, NodeSnapshot
+from argus_iris.models import ContainerMemory, GpuInfo, GpuProcess, NodeSnapshot, NodeState, Resident, ResidentSource
 from argus_iris.server.app import create_app
 
 T0 = datetime(2026, 11, 16, tzinfo=UTC)
@@ -289,3 +289,15 @@ def test_route_needs_the_token_and_takes_ids_with_slashes(monkeypatch):
     asyncio.run(broker.poll_once())  # fill the node view, then evict over HTTP
     body = client.post(path, headers={"Authorization": "Bearer tok"}).json()
     assert (body["resident"], body["action"], body["reason"]) == (f"rtx4060/ollama/{SINGGUARD}", "unload", "manual")
+
+
+def _node(free_mb: int) -> NodeState:
+    gpu = GpuInfo(index=0, name="RTX 4060", uuid="GPU-y", total_mb=8188, free_mb=free_mb, used_mb=8188 - free_mb)
+    return NodeState(name="rtx4060", agent_url="", reachable=True, gpu=gpu)
+
+
+@pytest.mark.parametrize(("vram_mb", "freed"), [(0, False), (-1, False), (2000, False), (1000, True)])
+def test_an_unknown_footprint_never_confirms_a_free(vram_mb: int, freed: bool) -> None:
+    """Free memory that merely held steady is not evidence: with no footprint, half of it is nothing."""
+    r = Resident(id="rtx4060/xtts", node="rtx4060", service="xtts", source=ResidentSource.ARGUS_HTTP, vram_mb=vram_mb)
+    assert _freed(_node(4000), _node(4500), r) is freed

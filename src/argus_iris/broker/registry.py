@@ -179,6 +179,8 @@ class Registry:
         else:
             gone = self.clock() - timedelta(seconds=self.config.registration_ttl_s + 1)
             cid = (container_id or "").strip().lower()
+            if cid and cid not in reg.instances:
+                return False  # no such instance: nothing signed off
             for key, inst in reg.instances.items():
                 if not cid or key == cid:
                     inst.seen_at = min(inst.seen_at, gone)
@@ -293,8 +295,16 @@ class Registry:
                 # No container to look for (a host process): trust the manifest's node and port, never its host.
                 found = {node: None}
             else:
+                claimed = {
+                    t
+                    for inv in self.inventory.values()
+                    for e in inv
+                    if r.container and r.container in (e.name, e.service) and (t := self._claimant(e, reg))
+                }
                 why = (
-                    f"no agent reports container {r.container!r}"
+                    f"container {r.container!r} belongs to tenant {', '.join(sorted(claimed))}"
+                    if claimed
+                    else f"no agent reports container {r.container!r}"
                     if r.container
                     else "the manifest names no container, and the client did not say which container it runs in"
                 )
@@ -347,7 +357,9 @@ class Registry:
         resident that names none, the container the registering process runs in."""
         found: dict[str, ContainerEntry | None] = {}
         for node in self.config.nodes:
-            inv = self.inventory.get(node) or []
+            # Another tenant's own container (its client registered from inside it) is never this tenant's, whatever
+            # the manifest names: else B could have iris send B's token and lifecycle calls to A's container.
+            inv = [e for e in self.inventory.get(node) or [] if self._claimant(e, reg) is None]
             if r.container:
                 hits = [e for e in inv if e.name == r.container] or [e for e in inv if e.service == r.container]
             else:
@@ -359,6 +371,13 @@ class Registry:
             running = [e for e in hits if e.running]
             found[node] = (mine or running or sorted(hits, key=lambda e: e.name))[0]
         return found
+
+    def _claimant(self, entry: ContainerEntry, reg: Registration) -> str | None:
+        """The other tenant whose client registered from inside *entry*, if any."""
+        for tenant, other in self.tenants.items():
+            if other is not reg and any(_same_id(entry.id, cid) for cid in other.container_ids):
+                return tenant
+        return None
 
     # ── reads ────────────────────────────────────────────────────────────────────────────────────────────────────
 
