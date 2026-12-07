@@ -24,6 +24,6 @@ class ExternalAdapter:
                 f"{self.service.base_url}{self.service.health_path}", headers=self.service.headers()
             )
             resp.raise_for_status()
-        except httpx.HTTPError as exc:
+        except (httpx.HTTPError, httpx.InvalidURL) as exc:  # InvalidURL (a port of 'ml', say) is no HTTPError
             return unreachable(exc)
         return ServiceReading(up=True)

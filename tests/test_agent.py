@@ -165,6 +165,28 @@ async def test_nvml_failure_keeps_idle_tracking(host) -> None:
     assert len(agent.tracker._records) == 2
 
 
+async def test_nvml_failure_keeps_the_container_and_cgroup_caches(host) -> None:
+    docker = FakeDocker()
+    agent = make_agent(host, docker)
+    await agent.poll_once()
+    good = agent._sample
+    agent._sample = lambda: Sample(error="NVMLError: GPU is lost")
+    await agent.poll_once()
+    assert agent._containers and agent._pid_cgroup
+    agent._sample = good
+    await agent.poll_once()
+    assert docker.calls.count(f"GET /containers/{COMFY_ID}/json") == 1  # not inspected again after the hiccup
+
+
+async def test_act_refuses_a_container_off_the_allowlist_whoever_calls_it(host) -> None:
+    docker = FakeDocker()
+    agent = make_agent(host, docker)
+    with pytest.raises(PermissionError, match="allowlist"):  # ContainerNotAllowed
+        await agent.act("postgres", ContainerAction.STOP)
+    assert "POST /containers/postgres/stop" not in docker.calls
+    assert (await agent.act("imagegen_comfyui", ContainerAction.RESTART)).ok
+
+
 def test_snapshot_health_and_metrics(host) -> None:
     agent = make_agent(host, FakeDocker())
     with TestClient(create_app(agent=agent, poll=False)) as client:

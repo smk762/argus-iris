@@ -373,7 +373,8 @@ def create_app(
         if purge:
             known = leases.tenants.pop(tenant, None) is not None or known
         if not known:
-            raise HTTPException(404, f"no tenant {tenant!r}")
+            instance = f" instance {x_argus_container_id[:12]!r}" if x_argus_container_id and not purge else ""
+            raise HTTPException(404, f"no tenant {tenant!r}{instance}")
         broker.reconcile()
         return {"tenant": tenant, "forgotten": purge, "lapsed": not purge}
 

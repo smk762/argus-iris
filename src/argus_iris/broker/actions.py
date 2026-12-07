@@ -246,8 +246,9 @@ async def _refresh(broker: Broker, node: str) -> NodeState:
 
 def _freed(before: NodeState, now: NodeState, resident: Resident) -> bool:
     """NVML confirms it: the GPU's free memory rose by at least half of what the resident held. A service's own word
-    (Ollama dropping the model from /api/ps, a model_state of unloaded) is not enough: its runner may still hold it."""
-    if not (now.reachable and before.gpu and now.gpu):
+    (Ollama dropping the model from /api/ps, a model_state of unloaded) is not enough: its runner may still hold it.
+    No footprint to measure against (0 MB) confirms nothing: half of nothing is met by free memory merely holding."""
+    if not (now.reachable and before.gpu and now.gpu) or resident.vram_mb <= 0:
         return False
     return now.gpu.free_mb - before.gpu.free_mb >= resident.vram_mb / 2
 

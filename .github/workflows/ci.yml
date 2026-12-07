@@ -10,6 +10,9 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+permissions:
+  contents: read
+
 jobs:
   ci:
     uses: smk762/argus-ci/.github/workflows/python-ci.yml@9e68932e22d7dcaba7c0536e2385d20e6abcfdc0 # v1.0.0
@@ -18,23 +21,29 @@ jobs:
       test-extras: "dev"
 
   # src/argus_iris/ui/vendor/dh is dh-shared, copied from dragonhound-site/shared
-  # (scripts/sync-shared.mjs is the checker; the same file is published at
-  # https://dragonhound.dev/brand/v1/sync-shared.mjs). Fails if a pinned file was
-  # edited. Iris vendors dh-tokens.css and dh-theme.js at 1.2.8 and leaves the
-  # rest of that release in .dh-shared.json "omitted". A newer published release
-  # is a warning (--allow-outdated), not a failure; re-sync is its own change.
-  # The checker runs from the published copy, not this checkout's vendored one,
-  # so a change to vendor/dh cannot edit the checker that judges it; the lock
-  # pins the vendored copy's sha256 like any other file.
+  # (scripts/sync-shared.mjs is the checker). Fails if a pinned file was edited.
+  # Iris vendors dh-tokens.css and dh-theme.js at 1.2.8 and leaves the rest of
+  # that release in .dh-shared.json "omitted". A newer published release is a
+  # warning (--allow-outdated), not a failure; re-sync is its own change.
+  # The checker is the vendored copy, run only if its sha256 matches the one
+  # pinned here, in the workflow: a change to vendor/dh cannot edit the checker
+  # that judges it without also changing this file, and nothing fetched at run
+  # time is executed. A re-sync updates DH_SHARED_CHECKER_SHA256 with it. The
+  # upstream manifest is data, not code: it only says whether a newer release
+  # exists; the vendored files are checked against the lock in this repo.
   dh-shared:
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    env:
+      DH_SHARED_CHECKER_SHA256: 97332d1cc1936ddbeff665a2799a8aff29827c3ef49873cdd2203a72abe1a1c5
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: "22"
       - run: |
-          curl -fsSL https://dragonhound.dev/brand/v1/sync-shared.mjs -o "$RUNNER_TEMP/sync-shared.mjs"
-          node "$RUNNER_TEMP/sync-shared.mjs" --check . --against https://dragonhound.dev/brand/v1/manifest.json --allow-outdated
-
+          checker=src/argus_iris/ui/vendor/dh/sync-shared.mjs
+          echo "$DH_SHARED_CHECKER_SHA256  $checker" | sha256sum --check --strict -
+          node "$checker" --check . --against https://dragonhound.dev/brand/v1/manifest.json --allow-outdated

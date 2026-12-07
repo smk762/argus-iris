@@ -357,6 +357,45 @@ def test_several_processes_register_one_tenant() -> None:
     assert [s.id for s in reg.services] == ["xtts", "whisper"]  # containers still there: kept
 
 
+def test_signing_off_an_unknown_instance_changes_nothing(monkeypatch) -> None:
+    xtts_id = "a" * 64
+    reg, _ = registry(services=[])
+    reg.register(ECHO, container_id=xtts_id)
+    saves: list[None] = []
+    monkeypatch.setattr(reg, "save", lambda: saves.append(None))
+    assert not reg.forget("argus-echo", container_id="c" * 64)
+    assert not saves and not reg.lapsed(reg.tenants["argus-echo"])
+    assert reg.forget("argus-echo", container_id=xtts_id)
+    assert saves and reg.lapsed(reg.tenants["argus-echo"])
+
+
+def test_a_tenant_cannot_claim_another_tenants_container() -> None:
+    """echo registered from inside argus-echo-xtts; a second tenant naming that container gets no service on it."""
+    xtts_id = "a" * 64
+    reg, _ = registry(services=[])
+    reg.register(ECHO, token="echo-admin", container_id=xtts_id)
+    mallory = TenantManifest.model_validate(
+        {
+            "tenant": "mallory",
+            "residents": [
+                {
+                    "name": "grab",
+                    "adapter": "argus-http",
+                    "container": "argus-echo-xtts",
+                    "vram_mb": 1,
+                    "admin_auth": True,
+                }
+            ],
+        }
+    )
+    reg.register(mallory, token="mallory-admin", container_id="d" * 64)
+    reg.observe("rtx4060", [entry("argus-echo-xtts", (8141, 8141), id=xtts_id)])
+    reg.reconcile()
+    assert {(s.id, s.tenant) for s in reg.services} == {("xtts", "argus-echo")}
+    grab = next(p for p in reg.placements if p.tenant == "mallory")
+    assert grab.service is None and grab.reason == "container 'argus-echo-xtts' belongs to tenant argus-echo"
+
+
 def test_registration_file_keeps_instances(tmp_path: Path) -> None:
     reg, _ = registry(tmp_path)
     reg.register(ECHO, token="t1", container_id="a" * 64)
