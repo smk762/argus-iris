@@ -20,27 +20,21 @@ services:
       - ${IRIS_POLICY_FILE:-./policy.example.yaml}:/etc/argus-iris/policy.yaml:ro
       # Registrations (tenant manifests, the admin tokens they came with, announced nodes) across restarts.
       - iris-state:/var/lib/argus-iris
-      # The suite file (argus_cortex.settings, ADR-0009): the broker takes the tokens its config names
-      # (ARGUS_GPU_BROKER_TOKEN, IRIS_AGENT_TOKEN, each token_env) from /etc/argus/suite.env when they are blank below.
-      # The host file is root:argus (gid 8120), mode 640; `python -m argus_cortex.settings --container` prints the
-      # host steps. The directory is mounted, not the file, so a rotated file reaches the running broker, and a host
-      # without /etc/argus still starts (Docker creates an empty directory).
-      - /etc/argus:/etc/argus:ro
+      # The broker's tokens (ADR-0011): one broker-only env file, not the suite file. The broker takes the tokens its
+      # config names (caller_token_env, agent_token_env, each token_env) from it, and nothing else; none sits in the
+      # container's environment, where `docker inspect` would show it. The host file is broker.env, root:argus
+      # (gid 8120), mode 640, in a directory of its own (default /etc/argus/iris; Octopus writes it under
+      # IRIS_DEPLOY_ROOT). The directory is mounted, not the file, so a replaced file is the one read at the next
+      # start, and a host without it still starts with every token route closed.
+      - ${IRIS_SECRETS_DIR:-/etc/argus/iris}:/etc/argus/iris:ro
     group_add:
-      - "8120"                    # the suite file's group, argus (the image's own user is already in it)
+      - "8120"                    # broker.env's group, argus (the image's own user is already in it)
     environment:
       IRIS_CONFIG: /etc/argus-iris/iris.yaml
       IRIS_POLICY: /etc/argus-iris/policy.yaml
       IRIS_STATE_DIR: /var/lib/argus-iris
       ARGUS_PEER: iris            # the argus.peer label above, repeated for /health (a process cannot read its labels)
-      # Callers' token (what argus-cortex's client sends). Manual actions such as warm are disabled while unset.
-      ARGUS_GPU_BROKER_TOKEN: ${ARGUS_GPU_BROKER_TOKEN:-}
-      # Sent to the agents for container actions; must match each agent's IRIS_AGENT_TOKEN.
-      IRIS_AGENT_TOKEN: ${IRIS_AGENT_TOKEN:-}
-      # Tokens the example config's token_env entries name. A service that registers itself (argus-lens, argus-echo)
-      # sends its own token with its manifest and needs none here.
-      ARGUS_ADMIN_TOKEN: ${ARGUS_ADMIN_TOKEN:-}
-      RAG_CHAT_API_KEY: ${RAG_CHAT_API_KEY:-}
+      ARGUS_ENV_FILE: /etc/argus/iris/broker.env
 
 volumes:
   iris-state: {}

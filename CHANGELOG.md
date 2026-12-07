@@ -11,6 +11,14 @@ Notable changes to `argus-iris`. Versions come from git tags via `hatch-vcs`.
 
 ### Changed
 
+- **Breaking for hand-run brokers.** The broker's tokens no longer reach it through its container environment or the
+  suite file (ADR-0011, audit packs `pack-argus-iris-197a605726`, `pack-argus-iris-615931fc82`).
+  `deploy/broker.compose.yaml` passes no `ARGUS_GPU_BROKER_TOKEN`, `IRIS_AGENT_TOKEN`, `ARGUS_ADMIN_TOKEN` or
+  `RAG_CHAT_API_KEY` (`docker inspect` showed them), and mounts `${IRIS_SECRETS_DIR:-/etc/argus/iris}` instead of all of
+  `/etc/argus`, with `ARGUS_ENV_FILE=/etc/argus/iris/broker.env`. Before upgrading a hand-run broker, move its tokens
+  from `deploy/.env` or the suite file into that file (root, group 8120, mode 640; `docs/operating.md` "Tokens"), or it
+  starts with every token route closed. Octopus's deploy step writes the file from the same variables, and a changed
+  token now restarts the broker.
 - CI calls argus-ci at its `v1.0.0` release, pinned by commit SHA, instead of the moving `@v1` tag; Dependabot proposes each later argus-ci release as a PR.
 - The image runs as `iris` (uid 8120, group `argus`, gid 8120) instead of root. The broker's state directory
   `/var/lib/argus-iris` belongs to it, so a new `iris-state` volume is writable; an existing one is root-owned and needs

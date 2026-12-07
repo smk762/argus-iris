@@ -51,6 +51,9 @@ script exports the variables and calls one of them (see [Steps](#steps)).
    | `IRIS_AGENT_CONTAINERS` | e.g. `comfyui` | per target |
    | `IRIS_AGENT_TOKEN`, `ARGUS_GPU_BROKER_TOKEN`, `ARGUS_ADMIN_TOKEN`, `RAG_CHAT_API_KEY` | | Production only |
 
+   The deploy step writes the production tokens to `$IRIS_DEPLOY_ROOT/secrets/broker.env` (root, group 8120, mode
+   640) and the broker reads them from there, not from its container environment
+   ([ADR-0011](../docs/adr/0011-the-broker-reads-its-tokens-from-a-broker-only-file.md)); a changed token restarts it.
    Staging gets no secrets on purpose: the staging broker runs with `IRIS_REPORT_ONLY=1` and no tokens, so it can
    read everything and change nothing.
 

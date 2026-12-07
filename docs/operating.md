@@ -121,17 +121,27 @@ iris is in its own directory: its compose files label the broker `argus.peer: ir
 while the agent has no NVML sample (check `nvml`); both read the last poll, so they are never stale, and the route always
 answers 200. `GET /health?checks=0` skips the checks.
 
-### Suite settings
+### Tokens
 
 `argus-iris serve` reads the tokens its config names (`caller_token_env`, `agent_token_env`, each service's
-`token_env`) from the suite file (`argus_cortex.settings`: `~/.config/argus/suite.env`, or `/etc/argus/suite.env` in a
-container) when the environment leaves them unset or blank. The environment wins, nothing else is taken from the file,
-and only the names are printed. `ARGUS_ENV_FILE=off` disables it. The agent does not read the file.
+`token_env`) from an env file (`argus_cortex.settings`) when the environment leaves them unset or blank. The
+environment wins, nothing else is taken from the file, and only the names are printed. `ARGUS_ENV_FILE` names the file
+(`off` disables it); unset, it is the suite file (`~/.config/argus/suite.env`, or `/etc/argus/suite.env`). The agent
+does not read either.
 
-On the broker's host the file is `/etc/argus/suite.env`, owned by root with group `argus` (gid 8120) and mode 640
-(argus-cortex ADR-0009). `deploy/broker.compose.yaml` mounts the directory `/etc/argus` read-only and adds group 8120,
-so an edited file reaches the running broker; a host without the directory still starts.
-`python -m argus_cortex.settings --container` prints the host steps. The staging broker never reads it.
+In a container the broker reads a file of its own, never the suite file ([ADR-0011](adr/0011-the-broker-reads-its-tokens-from-a-broker-only-file.md)):
+`deploy/broker.compose.yaml` mounts `${IRIS_SECRETS_DIR:-/etc/argus/iris}` read-only at `/etc/argus/iris`, sets
+`ARGUS_ENV_FILE=/etc/argus/iris/broker.env`, adds group 8120 and passes no token in its environment. On the host:
+
+```bash
+sudo install -d -m 0750 -g 8120 /etc/argus/iris
+sudo install -m 0640 -g 8120 /dev/null /etc/argus/iris/broker.env   # then add NAME=value lines as root
+```
+
+The file must be root-owned, group `argus` (gid 8120), mode 640, or the broker ignores it (and logs why). The broker
+copies the tokens in at start, so restart it after editing the file. A host without the directory still starts, with
+every token route closed. Octopus writes the file itself ([.octopus/README.md](../.octopus/README.md)). The staging
+broker reads no file.
 
 ### Leases
 
