@@ -19,10 +19,9 @@ export IRIS_CONFIG_FILE="$root/iris.yaml" IRIS_POLICY_FILE="$root/policy.yaml"
 case "$env_name" in
   production)
     project=argus-iris file=broker.compose.yaml service=argus-iris
-    # Only production gets tokens; compose passes these through to the container.
-    for t in ARGUS_GPU_BROKER_TOKEN IRIS_AGENT_TOKEN ARGUS_ADMIN_TOKEN RAG_CHAT_API_KEY; do
-      export "$t=$(var "$t" "")"
-    done
+    # Only production gets tokens, in a file of its own that the broker reads at start (ADR-0011): never compose's
+    # environment, which `docker inspect` shows, and never the suite file, which holds every service's secrets.
+    secrets=$(var IRIS_SECRETS_DIR "$root/secrets"); export IRIS_SECRETS_DIR=$secrets
     ;;
   staging)
     project=argus-iris-staging file=broker.staging.compose.yaml service=argus-iris-staging
@@ -31,12 +30,40 @@ case "$env_name" in
   *) echo "unknown environment: $env_name" >&2; exit 2 ;;
 esac
 
+# The Octopus step exports the tokens to this script; production keeps them for broker.env, and no environment gets
+# them past here, so no docker or compose call sees one.
+declare -A token=()
+for t in ARGUS_GPU_BROKER_TOKEN IRIS_AGENT_TOKEN ARGUS_ADMIN_TOKEN RAG_CHAT_API_KEY; do
+  if [ -n "${secrets:-}" ] && [ -n "${!t:-}" ]; then token[$t]=${!t}; fi
+  unset "$t"
+done
+
 docker compose --progress quiet -p "$project" -f "$repo/deploy/$file" pull "$service"
+
+# broker.env: root-owned, group argus (gid 8120, the image user's group), mode 640, the one shape argus_cortex.settings
+# reads from a group-readable file. Written beside itself and renamed, so the broker never sees half a file. Only the
+# names are printed. The broker copies its tokens in at start, so a changed file counts as a change below.
+tokens_changed=0
+if [ -n "${secrets:-}" ]; then
+  install -d -m 0750 -g "$(var IRIS_SECRETS_GID 8120)" "$secrets"
+  next=$(mktemp "$secrets/.broker.env.XXXXXX")
+  chmod 0640 "$next"; chgrp "$(var IRIS_SECRETS_GID 8120)" "$next"
+  names=()
+  for t in ARGUS_GPU_BROKER_TOKEN IRIS_AGENT_TOKEN ARGUS_ADMIN_TOKEN RAG_CHAT_API_KEY; do
+    if [ -n "${token[$t]:-}" ]; then printf '%s=%s\n' "$t" "${token[$t]}" >>"$next"; names+=("$t"); fi
+  done
+  if [ -f "$secrets/broker.env" ] && cmp -s "$secrets/broker.env" "$next"; then
+    rm -f "$next"
+  else
+    mv -f "$next" "$secrets/broker.env"; tokens_changed=1
+  fi
+  echo "broker.env: ${names[*]:-no tokens}"
+fi
 
 # Swap only once the image is here, and file by file, so a retry of this step (a failed pull or up) picks up where it
 # stopped: a file with no .next was already swapped in. `changed` stays 0 only when both files were rendered and are
 # byte for byte the deployed ones; a retry cannot tell, so it counts as changed.
-changed=0
+changed=$tokens_changed
 for f in iris.yaml policy.yaml; do
   if [ -f "$root/$f.next" ]; then
     if [ -f "$root/$f" ] && cmp -s "$root/$f" "$root/$f.next"; then
@@ -57,5 +84,5 @@ done
 # unchanged, leave it to compose, which recreates only for a new image or environment, so a release that changes
 # nothing does not restart the broker.
 recreate=()
-if [ "$changed" = 1 ]; then recreate=(--force-recreate); else echo "config and policy unchanged: no forced restart"; fi
+if [ "$changed" = 1 ]; then recreate=(--force-recreate); else echo "config, policy and tokens unchanged: no forced restart"; fi
 docker compose --progress quiet -p "$project" -f "$repo/deploy/$file" up -d "${recreate[@]}" "$service"
