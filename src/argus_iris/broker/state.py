@@ -517,7 +517,7 @@ class Broker:
 
         failed: list[str] = []
         try:
-            for rid in resident_ids:
+            for i, rid in enumerate(resident_ids):
                 rec = self.leases.leases.get(lease_id)
                 if rec is None or rec.state != "queued":
                     break  # released, expired or refused meanwhile: evicting more would free memory for nobody
@@ -526,6 +526,12 @@ class Broker:
                 except ActionError as exc:
                     log.warning("admission_evict_failed", lease=lease_id, resident=rid, error=str(exc))
                     failed.append(rid)
+                except Exception:
+                    # Not a refusal but a fault (transport, a bug): nothing says this resident or the rest of the
+                    # plan was freed, so none of them may count as room. Nobody awaits this task: end it here.
+                    log.exception("admission_evict_crashed", lease=lease_id, resident=rid)
+                    failed.extend(resident_ids[i:])
+                    break
                 else:
                     if not result.confirmed:
                         failed.append(rid)
