@@ -20,12 +20,69 @@ def _runs(job: dict) -> str:
     return "\n".join(step.get("run", "") for step in job.get("steps", []))
 
 
+def _token_grants(workflow: dict) -> dict[str, object]:
+    """Every ``permissions`` in *workflow* that is not ``contents: read`` or less, by where it is declared. A job's
+    block replaces the workflow's, so each one is read; ``read-all`` and ``write-all`` are strings, not mappings."""
+    declared = {"workflow": workflow.get("permissions")}
+    declared |= {f"jobs.{name}": job["permissions"] for name, job in workflow["jobs"].items() if "permissions" in job}
+    read_only = ({}, {"contents": "read"}, {"contents": "none"})
+    return {where: perms for where, perms in declared.items() if perms not in read_only}
+
+
+def _checkouts(workflow: dict) -> list[dict]:
+    """Every ``actions/checkout`` step of every job in *workflow*."""
+    return [
+        step
+        for job in workflow["jobs"].values()
+        for step in job.get("steps", [])
+        if step.get("uses", "").startswith("actions/checkout@")
+    ]
+
+
+def _keeps_credentials(step: dict) -> bool:
+    return (step.get("with") or {}).get("persist-credentials") is not False
+
+
+def _minting(workflow: dict) -> set[str]:
+    """Where *workflow* grants ``id-token: write``: ``workflow`` (every job that declares nothing inherits it) and
+    the jobs that declare it. ``write-all`` grants it too, and is a string that a key lookup would not see."""
+
+    def mints(perms: object) -> bool:
+        if isinstance(perms, dict):
+            return perms.get("id-token", "none") != "none"
+        return perms != "read-all"  # write-all, or anything this test does not know: assume it mints
+
+    declared = {"workflow": workflow.get("permissions", "write-all")}  # no block at all is the repository default
+    declared |= {name: job["permissions"] for name, job in workflow["jobs"].items() if "permissions" in job}
+    return {where for where, perms in declared.items() if mints(perms)}
+
+
 def test_ci_token_is_read_only_and_checkout_keeps_no_credentials() -> None:
     ci = _load(WORKFLOWS / "ci.yml")
-    assert ci["permissions"] == {"contents": "read"}
-    for step in ci["jobs"]["dh-shared"]["steps"]:
-        if step.get("uses", "").startswith("actions/checkout@"):
-            assert step["with"]["persist-credentials"] is False
+    assert _token_grants(ci) == {}
+    checkouts = _checkouts(ci)
+    assert checkouts, "no checkout step found: this test would check nothing"
+    assert not [step for step in checkouts if _keeps_credentials(step)]
+
+
+def test_a_job_level_grant_is_not_read_only() -> None:
+    quiet = {"permissions": {"contents": "read"}, "jobs": {"a": {}, "b": {"permissions": {"contents": "read"}}}}
+    assert _token_grants(quiet) == {}
+    assert _token_grants({"jobs": {"a": {}}}) == {"workflow": None}  # no block: the repository default
+    for perms in ("write-all", "read-all", {"contents": "write"}, {"contents": "read", "packages": "write"}):
+        assert _token_grants(quiet | {"permissions": perms}) == {"workflow": perms}
+        assert _token_grants(quiet | {"jobs": {"a": {}, "b": {"permissions": perms}}}) == {"jobs.b": perms}
+
+
+def test_a_checkout_in_any_job_is_found_and_must_drop_its_credentials() -> None:
+    kept = {"uses": "actions/checkout@abc"}
+    dropped = kept | {"with": {"persist-credentials": False}}
+    workflow = {"jobs": {"reusable": {"uses": "o/r/.github/workflows/x.yml@abc"}, "a": {"steps": [{"run": "true"}]}}}
+    assert _checkouts(workflow) == []
+    workflow["jobs"]["b"] = {"steps": [{"run": "true"}, kept, dropped]}
+    assert _checkouts(workflow) == [kept, dropped]
+    assert _keeps_credentials(kept) and _keeps_credentials(kept | {"with": {"persist-credentials": True}})
+    assert not _keeps_credentials(dropped)
 
 
 def test_dh_shared_runs_only_the_pinned_vendored_checker() -> None:
@@ -40,9 +97,17 @@ def test_dh_shared_runs_only_the_pinned_vendored_checker() -> None:
 
 def test_only_the_publish_jobs_can_mint_an_oidc_token() -> None:
     release = _load(WORKFLOWS / "release.yml")
-    assert "id-token" not in release["permissions"]
-    minting = {name for name, job in release["jobs"].items() if (job.get("permissions") or {}).get("id-token")}
-    assert minting == {"publish-testpypi", "publish-pypi"}
+    assert _minting(release) == {"publish-testpypi", "publish-pypi"}
+
+
+def test_write_all_counts_as_minting_wherever_it_is_declared() -> None:
+    jobs = {"build": {}, "publish": {"permissions": {"contents": "read", "id-token": "write"}}}
+    assert _minting({"permissions": {"contents": "read"}, "jobs": jobs}) == {"publish"}
+    assert _minting({"permissions": "read-all", "jobs": jobs}) == {"publish"}
+    assert _minting({"permissions": "write-all", "jobs": jobs}) == {"workflow", "publish"}
+    assert _minting({"jobs": jobs}) == {"workflow", "publish"}
+    assert _minting({"permissions": {"id-token": "write"}, "jobs": jobs}) == {"workflow", "publish"}
+    assert _minting({"permissions": {}, "jobs": jobs | {"build": {"permissions": "write-all"}}}) == {"build", "publish"}
 
 
 def test_a_pre_release_never_moves_latest() -> None:
