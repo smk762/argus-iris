@@ -625,3 +625,22 @@ def test_an_evictor_that_finishes_at_once_does_not_grant_twice():
     assert sorted(grants) == sorted([first.lease_id, second.lease_id])
     # Re-admitting a granted lease would re-plan it and stamp a "waiting for ..." reason on a running grant.
     assert first.reason is None and second.reason is None
+
+
+async def test_an_eviction_that_crashes_is_reported_failed_with_the_rest_of_its_plan(monkeypatch):
+    """Anything but a confirmed eviction is a failure: a fault must not read as freed memory (the job would start
+    beside what was never unloaded), and the task nobody awaits must not die with it."""
+    from argus_iris.broker import actions  # noqa: PLC0415
+
+    async def evict_resident(broker, rid, **kw):
+        raise RuntimeError("connection reset")
+
+    monkeypatch.setattr(actions, "evict_resident", evict_resident)
+    broker = Broker(config(), client=httpx.AsyncClient())
+    done: list[tuple[str, list[str]]] = []
+    monkeypatch.setattr(broker.leases, "evictions_done", lambda lid, failed: done.append((lid, list(failed))))
+    broker.leases.leases["L1"] = type("Queued", (), {"state": "queued"})()
+    plan = ["rtx4060/xtts", "rtx4060/ollama-rtx4060/qwen3:8b"]
+    await broker._evict_for("L1", plan)
+    assert done == [("L1", plan)]
+    await broker.client.aclose()
