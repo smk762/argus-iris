@@ -487,6 +487,47 @@ def test_a_lapsed_announced_node_gets_no_admin_token() -> None:
     assert xtts.headers() == {"Authorization": "Bearer echo-admin"}
 
 
+def test_a_live_announced_node_cannot_be_moved_to_another_agent_url() -> None:
+    """The agent token is shared, so a second announcement under a live node's name is not proof it is the same
+    agent: taking it would send that node's services, and their admin tokens, to the new address."""
+    reg, clock = registry(services=[], registration_ttl_s=300)
+    assert reg.announce("gtx1070", "http://192.0.2.12:9110") == "added"
+    reg.register(ECHO, token="echo-admin")
+    reg.observe("gtx1070", [entry("argus-echo-xtts", (8141, 8141))])
+    reg.reconcile()
+    xtts = next(s for s in reg.services if s.id == "xtts")
+
+    clock.now += timedelta(seconds=200)
+    with pytest.raises(RegistrationError, match="still renewing"):
+        reg.announce("gtx1070", "http://198.51.100.7:9110")
+    reg.reconcile()
+    assert reg.config.nodes["gtx1070"].agent_url == "http://192.0.2.12:9110"
+    assert xtts.base_url == "http://192.0.2.12:8141" and xtts.headers() == {"Authorization": "Bearer echo-admin"}
+    # The refused announcement renewed nothing: the node still lapses on its own agent's clock.
+    clock.now += timedelta(seconds=101)
+    assert reg.node_lapsed("gtx1070")
+    # Lapsed, the name is free again (a host that moved), and so is a forgotten one.
+    assert reg.announce("gtx1070", "http://198.51.100.7:9110") == "changed"
+    with pytest.raises(RegistrationError, match="still renewing"):
+        reg.announce("gtx1070", "http://192.0.2.12:9110")
+    assert reg.forget_node("gtx1070")
+    assert reg.announce("gtx1070", "http://192.0.2.12:9110") == "added"
+    # The same agent may still say its GPU index changed.
+    assert reg.announce("gtx1070", "http://192.0.2.12:9110", gpu=1) == "changed"
+
+
+def test_moving_a_live_node_is_a_409_on_the_route(api) -> None:
+    client, broker = api
+    agent = {"Authorization": f"Bearer {AGENT}"}
+    assert client.post("/nodes", json={"name": "gtx1070", "agent_url": "http://192.0.2.12:9110"}, headers=agent)
+    r = client.post("/nodes", json={"name": "gtx1070", "agent_url": "http://198.51.100.7:9110"}, headers=agent)
+    assert r.status_code == 409 and "192.0.2.12" in r.json()["detail"]
+    assert broker.config.nodes["gtx1070"].agent_url == "http://192.0.2.12:9110"
+    assert client.delete("/nodes/gtx1070", headers={"Authorization": f"Bearer {CALLER}"}).status_code == 200
+    r = client.post("/nodes", json={"name": "gtx1070", "agent_url": "http://198.51.100.7:9110"}, headers=agent)
+    assert r.status_code == 200 and r.json()["status"] == "added"
+
+
 @pytest.mark.parametrize("agent_up", [True, False])
 async def test_a_node_forgotten_mid_poll_stays_forgotten(agent_up: bool) -> None:
     def handler(request: httpx.Request) -> httpx.Response:

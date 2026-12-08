@@ -15,7 +15,10 @@ caller never supplies a host the broker will send a token to.
   for that tenant's services with ``admin_auth``.
 - **Nodes.** An agent with ``IRIS_BROKER_URL`` announces itself, authenticated with the agent token, so it proves it
   already holds the secret the broker would send it. Configured nodes win on name. An announced node not renewed
-  within ``registration_ttl_s`` is lapsed: its services get no admin token until its agent announces again.
+  within ``registration_ttl_s`` is lapsed: its services get no admin token until its agent announces again. A node
+  that is not lapsed keeps its agent URL: an announcement naming another is refused (:class:`NodeConflict`), since
+  that node's services, and their admin tokens, would follow it. A host that really moved lapses first, or is
+  forgotten with ``DELETE /nodes/{name}``.
 
 Registered services are kept in ``config.services`` after the configured ones, changed in place: the lease book and
 residency share that list, and ``Broker.reconcile`` rebuilds the adapters. Everything is in memory, and written to
@@ -62,6 +65,10 @@ ADAPTERS = {
 
 class RegistrationError(ValueError):
     """A registration iris refuses: a bad node name or agent URL."""
+
+
+class NodeConflict(RegistrationError):
+    """An announcement that would move a node whose agent is still renewing to another agent URL."""
 
 
 @dataclass
@@ -201,7 +208,8 @@ class Registry:
 
     def announce(self, name: str, agent_url: str, gpu: int = 0) -> str:
         """An agent says it runs node *name* at *agent_url*. Returns ``configured``, ``added``, ``changed`` or
-        ``renewed``; raises :class:`RegistrationError` for a bad name or URL."""
+        ``renewed``; raises :class:`RegistrationError` for a bad name or URL, and :class:`NodeConflict` when *name* is
+        held by a live agent at another URL."""
         if not NODE_NAME.fullmatch(name):
             raise RegistrationError(f"node name {name!r} is not a slug")
         agent_url = _agent_url(agent_url)
@@ -215,6 +223,14 @@ class Registry:
             was.seen_at = now
             self._touch()
             return "renewed"
+        if was and was.agent_url != agent_url and not self.node_lapsed(name):
+            # The agent token is shared by every agent, so it does not say this is the same one. Moving the node
+            # would send its services' lifecycle calls and admin tokens to the new address at the next reconcile.
+            log.warning("node_announce_refused", node=name, agent_url=agent_url, held_by=was.agent_url)
+            raise NodeConflict(
+                f"node {name!r} is announced at {was.agent_url} and still renewing: "
+                f"let it lapse or DELETE /nodes/{name} before announcing it elsewhere"
+            )
         self.announced[name] = AnnouncedNode(agent_url, gpu, was.announced_at if was else now, now)
         self._apply_nodes()
         log.info("node_announced", node=name, agent_url=agent_url, gpu=gpu, was=was.agent_url if was else None)
