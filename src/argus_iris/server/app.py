@@ -47,7 +47,7 @@ from argus_iris.broker.actions import ActionError, EvictMode, EvictResult, WarmR
 from argus_iris.broker.config import BrokerConfig, load_config, report_only
 from argus_iris.broker.leases import LeaseConflict, LeaseRecord
 from argus_iris.broker.policy import Policy, load_policy
-from argus_iris.broker.registry import RegistrationError
+from argus_iris.broker.registry import NodeConflict, RegistrationError
 from argus_iris.broker.state import Broker
 from argus_iris.models import NodeState, Resident
 
@@ -418,7 +418,7 @@ def create_app(
         body: NodeAnnouncement, request: Request, authorization: str | None = Header(default=None)
     ) -> dict:
         """An agent announces its node. Authenticated with the agent token, so only an agent that already holds the
-        secret the broker sends to agents can add one."""
+        secret the broker sends to agents can add one. 409 when the name is held by a live agent at another URL."""
         token = os.environ.get(config.agent_token_env, "")
         if not token:
             raise HTTPException(403, f"node announcements are disabled: {config.agent_token_env} is not set")
@@ -433,6 +433,8 @@ def create_app(
             url = f"http://[{host}]:{body.port}" if ":" in host else f"http://{host}:{body.port}"
         try:
             status = broker.registry.announce(body.name, url, body.gpu)
+        except NodeConflict as exc:
+            raise HTTPException(409, str(exc)) from exc
         except RegistrationError as exc:
             raise HTTPException(422, str(exc)) from exc
         if status in ("added", "changed"):
