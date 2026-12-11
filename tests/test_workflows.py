@@ -20,13 +20,22 @@ def _runs(job: dict) -> str:
     return "\n".join(step.get("run", "") for step in job.get("steps", []))
 
 
+def _over_read(perms: object) -> bool:
+    """A mapping is within ``contents: read`` or less when every scope is ``none`` or ``read``. ``read-all`` and
+    ``write-all`` are strings, and a missing block is the repository default: neither is that mapping."""
+    if not isinstance(perms, dict):
+        return True
+    if any(level not in {"none", "read"} for level in perms.values()):
+        return True
+    return perms.get("contents", "none") not in {"none", "read"}
+
+
 def _token_grants(workflow: dict) -> dict[str, object]:
     """Every ``permissions`` in *workflow* that is not ``contents: read`` or less, by where it is declared. A job's
-    block replaces the workflow's, so each one is read; ``read-all`` and ``write-all`` are strings, not mappings."""
+    block replaces the workflow's, so each one is read."""
     declared = {"workflow": workflow.get("permissions")}
     declared |= {f"jobs.{name}": job["permissions"] for name, job in workflow["jobs"].items() if "permissions" in job}
-    read_only = ({}, {"contents": "read"}, {"contents": "none"})
-    return {where: perms for where, perms in declared.items() if perms not in read_only}
+    return {where: perms for where, perms in declared.items() if _over_read(perms)}
 
 
 def _checkouts(workflow: dict) -> list[dict]:
@@ -40,7 +49,11 @@ def _checkouts(workflow: dict) -> list[dict]:
 
 
 def _keeps_credentials(step: dict) -> bool:
-    return (step.get("with") or {}).get("persist-credentials") is not False
+    """actions/checkout treats the string ``false`` the same as the boolean, via getBooleanInput."""
+    value = (step.get("with") or {}).get("persist-credentials", True)
+    if isinstance(value, str) and value.strip().lower() == "false":
+        return False
+    return value is not False
 
 
 def _minting(workflow: dict) -> set[str]:
@@ -48,8 +61,10 @@ def _minting(workflow: dict) -> set[str]:
     the jobs that declare it. ``write-all`` grants it too, and is a string that a key lookup would not see."""
 
     def mints(perms: object) -> bool:
+        if perms is None:
+            return False  # an empty ``permissions:`` key, not a grant
         if isinstance(perms, dict):
-            return perms.get("id-token", "none") != "none"
+            return perms.get("id-token") == "write"  # ``read`` cannot mint; only an explicit write can
         return perms != "read-all"  # write-all, or anything this test does not know: assume it mints
 
     declared = {"workflow": workflow.get("permissions", "write-all")}  # no block at all is the repository default
@@ -63,6 +78,11 @@ def test_ci_token_is_read_only_and_checkout_keeps_no_credentials() -> None:
     checkouts = _checkouts(ci)
     assert checkouts, "no checkout step found: this test would check nothing"
     assert not [step for step in checkouts if _keeps_credentials(step)]
+
+
+def test_a_narrower_read_mapping_is_still_read_only() -> None:
+    extra_none = {"contents": "read", "issues": "none"}
+    assert _token_grants({"permissions": extra_none, "jobs": {"a": {"permissions": extra_none}}}) == {}
 
 
 def test_a_job_level_grant_is_not_read_only() -> None:
@@ -83,6 +103,8 @@ def test_a_checkout_in_any_job_is_found_and_must_drop_its_credentials() -> None:
     assert _checkouts(workflow) == [kept, dropped]
     assert _keeps_credentials(kept) and _keeps_credentials(kept | {"with": {"persist-credentials": True}})
     assert not _keeps_credentials(dropped)
+    assert not _keeps_credentials(kept | {"with": {"persist-credentials": "false"}})
+    assert not _keeps_credentials(kept | {"with": {"persist-credentials": "False"}})
 
 
 def test_dh_shared_runs_only_the_pinned_vendored_checker() -> None:
@@ -93,6 +115,13 @@ def test_dh_shared_runs_only_the_pinned_vendored_checker() -> None:
     pinned = job["env"]["DH_SHARED_CHECKER_SHA256"]
     assert hashlib.sha256(checker.read_bytes()).hexdigest() == pinned, "re-sync: update DH_SHARED_CHECKER_SHA256"
     assert run.index("sha256sum --check") < run.index('node "$checker"')
+    step = next(s for s in job["steps"] if "sha256sum --check" in s.get("run", ""))
+    assert step.get("continue-on-error") in (None, False)
+    code = [ln for ln in step["run"].splitlines() if ln.strip() and not ln.strip().startswith("#")]
+    body = "\n".join(code)
+    check, _, after = body.partition("sha256sum --check")
+    assert check and "set +e" not in check
+    assert "|| true" not in check.splitlines()[-1] and "|| true" not in after.splitlines()[0]
 
 
 def test_only_the_publish_jobs_can_mint_an_oidc_token() -> None:
@@ -108,6 +137,10 @@ def test_write_all_counts_as_minting_wherever_it_is_declared() -> None:
     assert _minting({"jobs": jobs}) == {"workflow", "publish"}
     assert _minting({"permissions": {"id-token": "write"}, "jobs": jobs}) == {"workflow", "publish"}
     assert _minting({"permissions": {}, "jobs": jobs | {"build": {"permissions": "write-all"}}}) == {"build", "publish"}
+    assert _minting({"permissions": {"id-token": "read"}, "jobs": jobs}) == {"publish"}
+    assert _minting({"permissions": {"contents": "read"}, "jobs": jobs | {"build": {"permissions": None}}}) == {
+        "publish"
+    }
 
 
 def test_a_pre_release_never_moves_latest() -> None:

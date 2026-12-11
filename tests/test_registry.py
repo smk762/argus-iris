@@ -357,6 +357,21 @@ def test_several_processes_register_one_tenant() -> None:
     assert [s.id for s in reg.services] == ["xtts", "whisper"]  # containers still there: kept
 
 
+def test_sign_off_uses_the_id_register_stored() -> None:
+    """A container id register() discarded, or only the short form, still finds that instance."""
+    full = "ab" * 32
+    reg, _ = registry(services=[])
+    reg.register(ECHO, token="echo-admin", container_id="not-a-docker-id")
+    assert "" in reg.tenants["argus-echo"].instances
+    assert reg.forget("argus-echo", container_id="not-a-docker-id")
+    assert reg.lapsed(reg.tenants["argus-echo"])
+
+    reg, _ = registry(services=[])
+    reg.register(ECHO, container_id=full)
+    assert reg.forget("argus-echo", container_id=full[:12])
+    assert reg.lapsed(reg.tenants["argus-echo"])
+
+
 def test_signing_off_an_unknown_instance_changes_nothing(monkeypatch) -> None:
     xtts_id = "a" * 64
     reg, _ = registry(services=[])

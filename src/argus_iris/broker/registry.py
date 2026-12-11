@@ -185,11 +185,19 @@ class Registry:
             del self.tenants[tenant]
         else:
             gone = self.clock() - timedelta(seconds=self.config.registration_ttl_s + 1)
-            cid = (container_id or "").strip().lower()
-            if cid and cid not in reg.instances:
-                return False  # no such instance: nothing signed off
-            for key, inst in reg.instances.items():
-                if not cid or key == cid:
+            if container_id:
+                # Same id register() stored: a non-Docker id was dropped to "", and a short id matches the full one.
+                raw = container_id.strip().lower()
+                cid = raw if CONTAINER_ID.fullmatch(raw) else ""
+                if cid == "":
+                    match: str | None = "" if "" in reg.instances else None
+                else:
+                    match = next((key for key in reg.instances if _same_id(key, cid)), None)
+                if match is None:
+                    return False  # no such instance: nothing signed off
+                reg.instances[match].seen_at = min(reg.instances[match].seen_at, gone)
+            else:
+                for inst in reg.instances.values():
                     inst.seen_at = min(inst.seen_at, gone)
         log.info("tenant_forgotten" if purge else "tenant_signed_off", tenant=tenant, container_id=container_id)
         self.save()
