@@ -283,6 +283,7 @@ class Broker:
         self._crowded: dict[str, set[str]] = {}  # node -> services flagged crowded out
         self._fingerprints: dict[str, dict] = {}
         self._subscribers: set[asyncio.Queue[Event]] = set()
+        self.dropped_events = 0  # events a slow subscriber did not have room for; the newest is kept
         self.polls = 0
         self.leases = LeaseBook(
             config,
@@ -542,6 +543,12 @@ class Broker:
 
     def _publish(self, event: Event) -> None:
         for queue in list(self._subscribers):
+            if queue.full():
+                # Drop the oldest so a slow subscriber still sees the latest lease or node event.
+                with contextlib.suppress(asyncio.QueueEmpty):
+                    queue.get_nowait()
+                self.dropped_events += 1
+                log.warning("subscriber_event_dropped", dropped=self.dropped_events)
             with contextlib.suppress(asyncio.QueueFull):
                 queue.put_nowait(event)
 

@@ -169,6 +169,21 @@ async def test_unreachable_agent_keeps_ollama_residents() -> None:
     assert [r.model for r in d.residents] == ["hf.co/inclusionAI/SingGuard-4b-GGUF:Q4_K_M"]
 
 
+async def test_a_full_subscriber_keeps_the_newest_event() -> None:
+    broker = Broker(BrokerConfig.model_validate(CONFIG), client=network())
+    async with broker.subscribe() as queue:
+        node = broker.nodes["rtx3090"]
+        for _ in range(queue.maxsize):
+            broker._publish(("node", node))
+        assert queue.full()
+        newest = broker.nodes["rtx4060"]
+        broker._publish(("node", newest))
+        last = None
+        while not queue.empty():
+            last = queue.get_nowait()
+        assert last == ("node", newest)
+
+
 async def test_events_published_only_on_change() -> None:
     broker = Broker(BrokerConfig.model_validate(CONFIG), client=network())
     async with broker.subscribe() as queue:
