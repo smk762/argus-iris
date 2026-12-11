@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import hashlib
-import re
+import os
+import subprocess
 from pathlib import Path
 
 import yaml
@@ -144,10 +145,23 @@ def test_write_all_counts_as_minting_wherever_it_is_declared() -> None:
 
 
 def test_a_pre_release_never_moves_latest() -> None:
-    job = _load(WORKFLOWS / "release.yml")["jobs"]["publish-image"]
+    release = _load(WORKFLOWS / "release.yml")
+    job = release["jobs"]["publish-image"]
     meta = next(s for s in job["steps"] if s.get("id") == "meta")
-    latest = [t for t in meta["with"]["tags"].splitlines() if "value=latest" in t]
-    assert latest and all(re.search(r"enable=\$\{\{ !contains\([^)]*tag, '-'\) \}\}", t) for t in latest)
+    latest = [t.strip() for t in meta["with"]["tags"].splitlines() if "value=latest" in t]
+    assert latest == ["type=raw,value=latest,enable=${{ needs.release-tag.outputs.final == 'true' }}"], latest
+    # A dash check lets PEP 440 ``v0.2.0rc1`` through. Run the workflow's own check.
+    script = next(s["run"] for s in release["jobs"]["release-tag"]["steps"] if s.get("id") == "tag")
+    [check] = [line.strip() for line in script.splitlines() if "final=true; else final=false" in line]
+    for tag, final in (("v1.2.0", "true"), ("v0.2.0-rc1", "false"), ("v0.2.0rc1", "false")):
+        out = subprocess.run(
+            ["bash", "-c", f"{check}; echo $final"],
+            env={"GITHUB_REF_NAME": tag, "PATH": os.environ.get("PATH", "/usr/bin:/bin")},
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        assert out.stdout.strip() == final, tag
 
 
 def test_dependabot_waits_a_week_for_new_releases() -> None:
