@@ -10,6 +10,19 @@ readme = "README.md"
 license = "MIT"
 requires-python = ">=3.11"
 authors = [{ name = "smk762" }]
+keywords = [
+    "gpu-lease-broker",
+    "vram",
+    "vram-scheduling",
+    "multi-gpu",
+    "homelab-gpu",
+    "gpu-orchestration",
+    "ml-infrastructure",
+    "argus-suite",
+    "gpu-scheduling",
+    "idle-kill",
+    "keepalive",
+]
 classifiers = [
     "Development Status :: 3 - Alpha",
     "Intended Audience :: Developers",
@@ -68,6 +81,7 @@ Repository = "https://github.com/smk762/argus-iris"
 Issues = "https://github.com/smk762/argus-iris/issues"
 Changelog = "https://github.com/smk762/argus-iris/blob/dev/CHANGELOG.md"
 "Deploying with Octopus" = "https://dragonhound.dev/updates/2026-11-28-iris-octopus-deploy/"
+"Argus suite" = "https://dragonhound.dev/#suite"
 
 [tool.hatch.version]
 source = "vcs"
