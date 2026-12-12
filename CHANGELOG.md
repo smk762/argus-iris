@@ -42,6 +42,7 @@ Notable changes to `argus-iris`. Versions come from git tags via `hatch-vcs`.
 - A tenant's resident can no longer be placed on a container another tenant registered from (its
   `X-Argus-Container-Id`); the placement says whose it is. `DELETE /tenants/{t}` with an unknown container id is a
   404 and changes nothing.
+- Package metadata: Trove `Topic ::` classifiers, so PyPI lists the package under its subject. They reach PyPI with the next release.
 
 ### Fixed
 
