@@ -20,9 +20,14 @@ _CONTAINER_ID = re.compile(r"(?:^|[/-])([0-9a-f]{64})(?:\.scope)?(?:/|$)")
 
 def _ascii_int(raw: str) -> int | None:
     """*raw* as a count the kernel wrote: ASCII digits only. ``str.isdigit`` alone is also true for digits ``int``
-    refuses (a superscript two)."""
+    refuses (a superscript two), and ``int`` refuses a run of digits past its conversion limit."""
     raw = raw.strip()
-    return int(raw) if raw.isascii() and raw.isdigit() else None
+    if not (raw.isascii() and raw.isdigit()):
+        return None
+    try:
+        return int(raw)
+    except ValueError:  # more digits than int() converts (4300 by default): no counter the kernel writes
+        return None
 
 
 def _has_parent_step(path: str) -> bool:

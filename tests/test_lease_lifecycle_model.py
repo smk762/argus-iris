@@ -109,6 +109,7 @@ class LeaseLifecycle(RuleBasedStateMachine):
         self.pins: set[str] = set()
         self.blind: set[str] = set()  # nodes whose agent reports no ledger just now
         self.evicting: dict[str, list[str]] = {}  # lease id -> residents the evictor was asked for
+        self.dropped: set[str] = set()  # plans the book dropped with their lease; the evictor may still finish them
         # Lease ids are random, so leases are always drawn in the order the model met them, never sorted by id.
         self.known: dict[str, Known] = {}
         self.gone: dict[str, Known] = {}  # forgotten by the book; a client may still resume one
@@ -155,8 +156,10 @@ class LeaseLifecycle(RuleBasedStateMachine):
         """The evictor: record the plan, and refuse one admission must never make."""
         rec = self.book.leases[lease_id]
         assert rec.state == "queued" and lease_id not in self.evicting and ids
-        in_use = {
-            (o.node, o.target.partition(":")[2]) for o in self.book.leases.values() if o.state == "granted" and o.node
+        in_use = {  # (node, the model a granted lease runs, or the service of a target with no model)
+            (o.node, o.target.partition(":")[2] or o.target)
+            for o in self.book.leases.values()
+            if o.state == "granted" and o.node
         }
         for rid in ids:
             r = self.residents.get(rid)
@@ -165,10 +168,11 @@ class LeaseLifecycle(RuleBasedStateMachine):
             assert rid not in self.pins, f"asked to evict {rid}, which is pinned"
             assert r.idle_s is not None and r.idle_s >= MIN_IDLE_S, f"asked to evict {rid}, idle only {r.idle_s} s"
             assert r.tenant is None or r.tenant != rec.tenant, f"asked to evict {rid} for its own tenant's lease"
-            assert not (r.model and (r.node, r.model) in in_use), f"asked to evict {rid} under a granted lease"
-            # ... nor one an eviction is already running for (the book drops a plan with its lease, RETAIN_S on).
-            running = [ids for other, ids in self.evicting.items() if other in self.book.leases]
-            assert all(rid not in ids for ids in running), f"{rid} is already being evicted"
+            assert (r.node, r.model or r.service) not in in_use, f"asked to evict {rid} under a granted lease"
+            # ... nor one an eviction is already running for. The book drops a plan when it forgets the plan's lease,
+            # RETAIN_S on, and a resume of that lease does not bring the plan back.
+            running = [plan for other, plan in self.evicting.items() if other not in self.dropped]
+            assert all(rid not in plan for plan in running), f"{rid} is already being evicted"
         self.evicting[lease_id] = list(ids)
 
     # --- what the model expects ----------------------------------------------------------------------------------
@@ -374,6 +378,7 @@ class LeaseLifecycle(RuleBasedStateMachine):
         """The broker finished a plan: the residents are gone and their memory is back, or none of it was confirmed."""
         lease_id = data.draw(st.sampled_from(list(self.evicting)))
         ids = self.evicting.pop(lease_id)
+        self.dropped.discard(lease_id)
         if confirmed:
             for rid in ids:
                 self.residents.pop(rid, None)
@@ -403,6 +408,8 @@ class LeaseLifecycle(RuleBasedStateMachine):
         self.book.tick()
         for lease_id in forget:
             k = self.gone[lease_id] = self.known.pop(lease_id)
+            if lease_id in self.evicting:
+                self.dropped.add(lease_id)
             rid = k.ask.get("request_id")
             if rid and self.by_request.get((k.tenant, rid)) == lease_id:
                 del self.by_request[(k.tenant, rid)]
@@ -414,11 +421,22 @@ class LeaseLifecycle(RuleBasedStateMachine):
         idle_s=st.sampled_from([0.0, 59.0, 60.0, 900.0, 900.0]),
         pin=st.sampled_from([False, False, False, True]),
         agent=st.sampled_from([None, None, None, None, *sorted(CAPACITY)]),
+        owner=st.sampled_from([None, None, None, *TENANTS]),
     )
-    def the_world_changes(self, rid: str, busy: bool, idle_s: float, pin: bool = False, agent: str | None = None):
-        """A resident starts or stops work, a pin is set or lifted, an agent stops or resumes reporting its ledger."""
+    def the_world_changes(
+        self,
+        rid: str,
+        busy: bool,
+        idle_s: float,
+        pin: bool = False,
+        agent: str | None = None,
+        owner: str | None = None,
+    ) -> None:
+        """A resident starts or stops work and is some tenant's own or nobody's, a pin is set or lifted, an agent
+        stops or resumes reporting its ledger."""
         if rid in self.residents:
-            self.residents[rid] = self.residents[rid].model_copy(update={"busy": busy, "idle_s": idle_s})
+            update = {"busy": busy, "idle_s": idle_s, "tenant": owner}
+            self.residents[rid] = self.residents[rid].model_copy(update=update)
         if pin:
             self.pins ^= {rid}
         if agent:
@@ -518,6 +536,31 @@ def test_a_retried_request_keeps_its_lease_when_another_with_its_id_is_forgotten
     assert first not in m.book.leases and m.book.leases[second].state == "granted"
     m.request(**ask)  # the retry is answered with the second lease (the model checks it is not a third)
     assert set(m.book.leases) == {second}
+    check(m)
+    m.teardown()
+
+
+def test_a_plan_dropped_with_its_lease_does_not_come_back_when_the_lease_is_resumed() -> None:
+    """One path through the model, pinned: the book drops an eviction plan when it forgets the plan's lease, so a
+    ``resume`` of that lease does not bring the plan back, and its resident may be asked for again."""
+    m = LeaseLifecycle()
+    ask = {"wants": "ollama:new:7b", "vram_mb": 3000, "weights": None, "priority": "interactive", "request_id": None}
+    ask |= {"ttl_s": 60.0, "wait_s": 0.0, "not_before": None, "deadline": None}
+    m.request(tenant="a", **ask)  # fits on neither node: an eviction is asked for
+    (first,) = m.known
+    plan = m.evicting[first]
+    m.tick(61)  # nobody polled it: dropped from the queue, its eviction still running
+    m.tick(601)  # ... and forgotten, the plan with it
+    assert first not in m.book.leases and first not in m.book._evicting
+
+    class Draw:  # stands in for hypothesis's data: always the first lease
+        def draw(self, strategy):
+            return first
+
+    m.resume(Draw(), as_owner=True)
+    m.request(tenant="b", **ask)  # the same shortfall, so the same resident: nothing the book knows is evicting it
+    second = next(i for i in m.known if i != first)
+    assert m.evicting[second] == plan
     check(m)
     m.teardown()
 

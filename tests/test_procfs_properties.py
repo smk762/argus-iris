@@ -20,7 +20,6 @@ text = st.text(max_size=200)
 hex64 = st.text("0123456789abcdef", min_size=64, max_size=64)
 # A cgroup name as systemd, Docker and Kubernetes write them. Never 64 hex characters, never "..".
 segment = st.from_regex(r"[A-Za-z0-9_.@-]{1,20}", fullmatch=True).filter(lambda s: s not in (".", ".."))
-host_segment = segment.filter(lambda s: "-" not in s or len(s) < 64)
 prefix = st.lists(segment, max_size=3).map(lambda parts: "".join(f"/{p}" for p in parts))
 v1_lines = st.lists(
     st.sampled_from(["12:memory:/", "5:cpu,cpuacct:/user.slice", "1:name=systemd:/init.scope"]), max_size=2
@@ -65,7 +64,7 @@ def test_a_container_line_gives_its_id(template: str, cid: str, before: str, und
     assert procfs.cgroup_v2_path(f"{before}0::{under}{path}\n") == f"{under}{path}"
 
 
-@given(parts=st.lists(host_segment, max_size=5), before=v1_lines)
+@given(parts=st.lists(segment, max_size=5), before=v1_lines)
 @example(parts=["user.slice", "user-1000.slice", "session-784.scope"], before="")
 @example(parts=[], before="")
 def test_a_host_line_gives_no_container(parts: list[str], before: str) -> None:
@@ -92,7 +91,8 @@ def test_a_path_with_a_parent_step_is_unusable(head: str, tail: str, ups: int) -
 
 @given(root=prefix, path=st.one_of(text, st.lists(st.sampled_from(["..", "a", "", "."]), max_size=6).map("/".join)))
 @example(root="", path="/a\x00b")  # found by this test (#110): a path the OS refuses to open raised ValueError
-@example(root="/cg", path="/../outside")
+@example(root="", path="/../outside")  # one step up from the root is the directory holding the 7 MiB figure
+@example(root="/cg", path="/../../outside")
 def test_anon_memory_is_only_read_under_the_cgroup_root(scratch: Path, root: str, path: str) -> None:
     (scratch / "outside").mkdir(exist_ok=True)
     (scratch / "outside" / "memory.stat").write_text(f"anon {7 * MIB}\n")
@@ -107,6 +107,7 @@ def test_anon_memory_is_only_read_under_the_cgroup_root(scratch: Path, root: str
 # Found by this test (#110): str.isdigit() is true for digits int() refuses, and a file that is not UTF-8 raised.
 @example("MemTotal: ² kB\nMemAvailable: 1 kB\n".encode())
 @example(b"MemTotal: \xff kB\n")
+@example(b"MemTotal: " + b"9" * 5000 + b" kB\nMemAvailable: 1 kB\n")  # ASCII digits, and more than int() converts
 def test_host_memory_never_raises(scratch: Path, raw: bytes) -> None:
     meminfo = scratch / "meminfo"
     meminfo.write_bytes(raw)
@@ -118,6 +119,7 @@ def test_host_memory_never_raises(scratch: Path, raw: bytes) -> None:
 @example("anon ²\n".encode())  # found by this test (#110), as above
 @example(b"anon \xff\n")
 @example(b"anon 1 2\n")
+@example(b"anon " + b"9" * 5000 + b"\n")
 def test_anon_memory_never_raises(scratch: Path, raw: bytes) -> None:
     cg = scratch / "anon"
     cg.mkdir(exist_ok=True)
