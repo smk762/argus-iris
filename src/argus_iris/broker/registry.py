@@ -178,6 +178,9 @@ class Registry:
         # these, the config file's and announced nodes are sent the agent token (ADR-0015: an entry must not send an
         # existing secret to a new host). Not saved: agents announce again within their renewal interval.
         self.verified_operator_nodes: set[str] = set()
+        # Nodes forgotten since the broker last reconciled: node -> the service ids it had. Not saved; the broker drops
+        # their ledger on its next reconcile, even when the name is announced again before that.
+        self.forgotten: dict[str, set[str]] = {}
         self._configured_fp: list[str] = []
         self._combine()
 
@@ -415,6 +418,7 @@ class Registry:
         using = sorted(s.id for s in self.operator_services.values() if s.node == name)
         if using:
             raise OperatorConflict(f"node {name!r} still has operator services: {', '.join(using)}")
+        self.forgotten[name] = {s.id for s in self.config.services if s.node == name}
         del self.announced[name]
         self.config.nodes.pop(name, None)
         self.inventory.pop(name, None)

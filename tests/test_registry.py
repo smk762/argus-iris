@@ -859,6 +859,25 @@ async def test_a_forgotten_nodes_residents_leave_no_ledger_behind() -> None:
     assert broker._over_warm == {"rtx3090/echo-xtts"}
     assert broker.stopped == {"echo-xtts": "L2"}  # the other node's service keeps its rewarm
 
+    # Announced again under the forgotten name before the next reconcile, with a resident of its own: the new host
+    # inherits none of the old ledger, and residency has no stop of its own to rewarm.
+    broker.registry.announce("gtx1070", "http://192.0.2.12:9110")
+    broker.registry.observe("gtx1070", [entry("argus-echo-xtts", (8141, 8141))])
+    broker.reconcile()
+    broker.peaks |= {"gtx1070/xtts": 7000}
+    broker.residuals |= {"gtx1070/ollama/qwen3:8b": 300}
+    broker._over_warm |= {"gtx1070/xtts"}
+    broker.stopped |= {"xtts": "L3"}
+    broker.registry.forget_node("gtx1070")
+    broker.registry.announce("gtx1070", "http://192.0.2.12:9110")
+    broker.registry.observe("gtx1070", [entry("argus-echo-xtts", (8141, 8141))])
+    broker.reconcile()
+    assert any(s.id == "xtts" and s.node == "gtx1070" for s in broker.config.services)
+    assert broker.peaks == {"rtx3090/echo-xtts": 2000}
+    assert broker.residuals == {"rtx3090/echo-xtts": 200}
+    assert broker._over_warm == {"rtx3090/echo-xtts"}
+    assert broker.stopped == {"echo-xtts": "L2"}
+
 
 async def test_refreshing_a_forgotten_node_is_a_clean_not_found() -> None:
     broker = Broker(

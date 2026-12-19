@@ -476,29 +476,32 @@ class Broker:
         moved = {
             n for n, cfg in self.config.nodes.items() if n in self.nodes and self.nodes[n].agent_url != cfg.agent_url
         }
-        for name in [*(set(self.nodes) - set(self.config.nodes)), *moved]:
-            del self.nodes[name]
+        # A forgotten node may be announced again before this reconcile: it is in the registry's list, not in the gap.
+        forgotten, self.registry.forgotten = self.registry.forgotten, {}
+        for name in {*(set(self.nodes) - set(self.config.nodes)), *moved, *forgotten}:
+            self.nodes.pop(name, None)
             self._fingerprints.pop(name, None)
             self._crowded.pop(name, None)
             self._last_seen.pop(name, None)
             self._applied_seq.pop(name, None)
-            self._forget_residents(name)
+            self._forget_residents(name, forgotten.get(name, set()))
         for name, cfg in self.config.nodes.items():
             if name not in self.nodes:
                 self.nodes[name] = NodeState(name=name, agent_url=cfg.agent_url, reachable=False)
         return changed
 
-    def _forget_residents(self, node: str) -> None:
+    def _forget_residents(self, node: str, gone: set[str] = frozenset()) -> None:
         """Drop what was learnt about a forgotten node's residents. A host announced again under that name may be
         another machine, with other cards and services: its peaks must not judge room, nor an old warning stay
-        silenced, nor a stop it never made be undone by residency."""
+        silenced, nor a stop it never made be undone by residency. ``gone`` is the forgotten node's service ids, which
+        may already be back in the config if it was announced again before this reconcile."""
         prefix = f"{node}/"
         for ledger in (self.peaks, self.residuals):
             for rid in [rid for rid in ledger if rid.startswith(prefix)]:
                 del ledger[rid]
         self._over_warm = {rid for rid in self._over_warm if not rid.startswith(prefix)}
         services = {s.id for s in self.config.services}
-        for service_id in [sid for sid in self.stopped if sid not in services]:
+        for service_id in [sid for sid in self.stopped if sid in gone or sid not in services]:
             del self.stopped[service_id]
 
     async def refresh(self, name: str) -> NodeState:
