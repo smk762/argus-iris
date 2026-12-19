@@ -90,8 +90,9 @@ class ReadEvents(BaseModel):
 
 
 class ReadSurface(BaseModel):
-    """The surface itself, not a payload: each field but ``read_surface_version`` and ``events`` is a ``GET`` route of that
-    name, and its type what the route returns. ``/nodes/{name}`` returns one ``NodeState``."""
+    """The surface itself, not a payload: each field but ``read_surface_version`` is a ``GET`` route of that name, and its
+    type what the route returns. ``events`` is ``GET /events``, a Server-Sent Events stream, so its type maps each event
+    name to that event's JSON data. ``/nodes/{name}`` returns one ``NodeState``."""
 
     read_surface_version: str = READ_SURFACE_VERSION
     health: BrokerHealth

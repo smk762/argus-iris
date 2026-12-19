@@ -31,6 +31,14 @@ def test_committed_schema_is_current() -> None:
     assert committed == read_surface_schema(), f"{READ_SCHEMA_FILE} is stale: run make schema"
 
 
+def test_the_surface_description_names_events_as_the_one_stream_not_a_plain_get() -> None:
+    """``events`` is itself a ``GET`` route (``GET /events``, Server-Sent Events), so the description must name it as the
+    exception to the rule that the other fields are plain ``GET`` routes, not claim it is no route at all."""
+    doc = " ".join(ReadSurface.__doc__.split())
+    assert "``events`` is ``GET /events``" in doc
+    assert "but ``read_surface_version`` and ``events`` is" not in doc
+
+
 def test_every_route_answers_what_the_surface_promises(monkeypatch: pytest.MonkeyPatch) -> None:
     """Each field of ReadSurface is a GET route whose reply validates as the field's type, on a broker with nodes,
     residents, services, a granted lease and a queued one."""

@@ -927,7 +927,7 @@
       "type": "object"
     },
     "ReadSurface": {
-      "description": "The surface itself, not a payload: each field but ``read_surface_version`` and ``events`` is a ``GET`` route of that\nname, and its type what the route returns. ``/nodes/{name}`` returns one ``NodeState``.",
+      "description": "The surface itself, not a payload: each field but ``read_surface_version`` is a ``GET`` route of that name, and its\ntype what the route returns. ``events`` is ``GET /events``, a Server-Sent Events stream, so its type maps each event\nname to that event's JSON data. ``/nodes/{name}`` returns one ``NodeState``.",
       "properties": {
         "events": {
           "$ref": "#/$defs/ReadEvents"
