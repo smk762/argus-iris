@@ -4,6 +4,7 @@ date: 2026-12-16
 deciders: [smk762]
 supersedes: []
 superseded-by: []
+amends: [15]  # ADR-0015's "iris sends an operator's entry no agent token" no longer keeps a generated token from the operator
 tags: [security, auth, agent, dashboard, home-assistant]
 ---
 
@@ -46,6 +47,17 @@ ingress it gave Home Assistant's address as the broker's. #158 asks for a single
 The Connect tab builds the command from a node name, the broker's address and that token. Both fields are checked
 against patterns that allow no shell syntax. The address is the one the page was opened at. On localhost it is left
 empty, and under ingress it is the page's host at port 8120. Both cases say what to open.
+
+## What this changes in earlier records
+
+- **Amends ADR-0015.** ADR-0015 keeps the agent token from any host an operator names, so the operator token never
+  reaches it. Here the operator token reads a token the broker generated. What ADR-0015 still guarantees: an operator
+  entry is sent no agent token, and a node an agent announced keeps its name. What it no longer guarantees: that
+  holding the operator token keeps you from the agent token, when that token was generated. ADR-0015 says so where it
+  states the rule.
+- **Leaves ADR-0011 as it is.** A token from the environment or a broker-only file is never returned (`token` is null),
+  so production's token stays unreadable over HTTP. Only a token the broker made itself, in its own state directory, is
+  returned.
 
 ## Consequences
 

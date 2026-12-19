@@ -4,6 +4,7 @@ date: 2026-12-13
 deciders: [smk762]
 supersedes: []
 superseded-by: []
+amended-by: [19]
 tags: [security, auth, configuration, dashboard]
 ---
 
@@ -63,6 +64,9 @@ from the broker's host. ADR-0008 already keeps a registration from naming its ow
   token, announces itself from the node's own URL (`IRIS_AGENT_NODE` and `IRIS_BROKER_URL`). Until then iris sends it
   no agent token, so an entry cannot send that secret to a host of its choosing. For the same reason, an operator
   node may not take a name an agent announced (409), as an announcement may not move a held node (ADR-0012).
+  Amended by ADR-0019: when the broker generated the agent token itself, `POST /operator/pairing` returns it to the
+  operator token, so the operator token no longer keeps that token from the operator. An operator entry is still sent
+  no agent token, and a token from the environment or a broker-only file (ADR-0011) is never returned.
 
 ## When to revisit
 
