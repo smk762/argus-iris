@@ -146,9 +146,12 @@ class Advertiser:
             # Another broker with this name on the LAN: take "name-2" and carry on. The announcement itself goes out
             # in the background, so a slow network does not hold up the broker's start.
             await self._zeroconf.async_register_service(self._info, allow_name_change=True)
-        except Exception as exc:  # noqa: BLE001 - advertising is a convenience: the broker runs without it
-            log.warning("zeroconf_not_advertised", reason=f"{type(exc).__name__}: {exc}")
+        except BaseException as exc:  # a cancelled start is a BaseException: release what was made, then re-raise it
             await self.stop()
+            if not isinstance(exc, Exception):
+                raise
+            # advertising is a convenience: the broker runs without it
+            log.warning("zeroconf_not_advertised", reason=f"{type(exc).__name__}: {exc}")
             return
         log.info("zeroconf_advertised", type=SERVICE_TYPE, name=self._info.name, port=self.ad.port, addresses=addresses)
 

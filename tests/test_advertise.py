@@ -142,6 +142,25 @@ async def test_a_failure_to_advertise_does_not_stop_the_broker(
     await advertiser.stop()
 
 
+async def test_a_cancelled_start_releases_the_zeroconf_it_made(
+    monkeypatch: pytest.MonkeyPatch, fake: type[FakeZeroconf]
+) -> None:
+    registering = asyncio.Event()
+
+    async def hang(self, info, **_kwargs) -> None:  # noqa: ANN001, ANN003
+        registering.set()
+        await asyncio.Event().wait()  # the network never answers: the broker's shutdown cancels start()
+
+    monkeypatch.setattr(fake, "async_register_service", hang)
+    advertiser = Advertiser(Advertisement(name="garage", port=8120, host="0.0.0.0"))  # noqa: S104
+    task = asyncio.ensure_future(advertiser.start())
+    await registering.wait()
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert fake.made[0].closed  # the sockets and background tasks are released, not left for a stop() that never comes
+
+
 async def test_without_the_extra_the_broker_runs_unadvertised(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setitem(sys.modules, "zeroconf", None)  # import zeroconf now raises ImportError
     advertiser = Advertiser(Advertisement(name="garage", port=8120, host="0.0.0.0"))  # noqa: S104
