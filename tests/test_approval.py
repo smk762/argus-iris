@@ -232,3 +232,17 @@ def test_an_approval_covers_the_lease_targets_a_resident_claims(env) -> None:
         # Only the service half of a target claims leases: another model of it is not another approval.
         claiming["residents"][0]["target"] = "comfyui:sdxl"
         assert client.post("/tenants", json=claiming, headers=CALLER).json()["placements"][0]["approved"] is True
+
+
+def test_a_grandfathered_resident_found_by_container_id_is_not_approved_without_that_container(env) -> None:
+    """A resident that names no container was placed in the registrant's own container: until an inventory shows it, the
+    placement iris makes (a host process on the manifest's node) is not the one the saved registration had."""
+    first = Broker(BrokerConfig.model_validate(CONFIG))
+    first.registry.register(TenantManifest.model_validate(manifest()), container_id="a" * 64)
+    state = env / "registrations.json"
+    data = json.loads(state.read_text())
+    del data["tenants"]["x"]["approvals"], data["tenants"]["x"]["grandfathered"]
+    state.write_text(json.dumps(data))
+
+    upgraded = Broker(BrokerConfig.model_validate(CONFIG))  # no inventory yet: no container identity known
+    assert [s.approved for s in upgraded.registry.services] == [False]
