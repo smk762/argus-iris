@@ -115,7 +115,8 @@ Runs on every GPU host, in the same package behind an `[agent]` extra. It reads:
     it is host access, and the agent is root-equivalent through the Docker socket;
   - Prometheus scrapes `/metrics` and `/health` only (the metric series). Those need no token. `/snapshot` is not a
     scrape target. Its container inventory and published ports stay behind the broker→agent token (the read token
-    derived from `IRIS_AGENT_TOKEN`, or that token). With no token set, those fields are omitted.
+    derived from `IRIS_AGENT_TOKEN`, or that token). With no token set, they go only to a caller on the agent's own
+    machine that asks over loopback (ADR-0027).
 
 Units: every memory figure on the wire is MiB (NVML bytes / 2^20), named `*_mb` for continuity with existing code.
 

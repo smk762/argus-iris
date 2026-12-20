@@ -63,7 +63,13 @@ Five minutes, nothing to clone or build. You need an NVIDIA GPU and Docker with 
 On a Mac, a Raspberry Pi or another machine without an NVIDIA GPU, run the broker alone:
 [docs/install.md](docs/install.md#macos-and-raspberry-pi-broker-only). That page also lists what each platform needs.
 
-Linux:
+Linux, with [the install script](docs/install.md#the-install-script), which also checks your setup:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/smk762/argus-iris/main/deploy/standalone/install.sh | sh
+```
+
+Or by hand:
 
 ```bash
 mkdir iris && cd iris

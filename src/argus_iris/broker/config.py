@@ -291,6 +291,15 @@ def ingress() -> bool:
     return os.environ.get("IRIS_INGRESS", "").strip().lower() in {"1", "true", "yes", "on"}
 
 
+def pairing_url() -> str | None:
+    """``IRIS_PAIRING_URL``: the address other machines use for this broker, for the dashboard's pairing command,
+    where the page's own address cannot say (behind ingress it is Home Assistant's, or a remote-access name). ``none``
+    says there is no such address yet: the port is not published. None (unset, or not an http URL) leaves the
+    dashboard to work it out."""
+    value = os.environ.get("IRIS_PAIRING_URL", "").strip().rstrip("/")
+    return value if value == "none" or value.startswith(("http://", "https://")) else None
+
+
 def load_config(path: str | os.PathLike[str] | None = None) -> BrokerConfig:
     path = path or os.environ.get("IRIS_CONFIG")
     if not path:

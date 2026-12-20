@@ -326,7 +326,8 @@ class Broker:
                     f"the broker's {self.config.agent_token_env} is not this agent's"
                     if headers
                     else f"the broker sends it none: set {self.config.agent_token_env} on the broker, and for a node "
-                    "added from Manage set IRIS_BROKER_URL on the agent so it announces itself"
+                    "added from Manage set IRIS_BROKER_URL on the agent so it announces itself, and IRIS_AGENT_URL "
+                    "to exactly the address you added"
                 )
                 return None, f"the agent wants a token (401): {how}"
             resp.raise_for_status()

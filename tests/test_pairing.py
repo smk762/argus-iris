@@ -172,3 +172,33 @@ def test_the_fields_let_no_shell_syntax_or_loopback_through():
     ):
         assert not accepts("broker", bad), bad
     assert accepts("node", "rtx3090") and not accepts("node", "a b") and not accepts("node", "$(id)")
+
+
+@needs_node
+@pytest.mark.parametrize(
+    ("told", "proxied", "value", "shown"),
+    [
+        ("http://192.0.2.4:8120", True, "http://192.0.2.4:8120", []),
+        ("none", True, "", ["#pair-closed"]),
+        (None, True, "http://ha.local:8120", ["#pair-ingress"]),
+    ],
+)
+def test_the_brokers_own_address_beats_the_pages_guess(told, proxied, value, shown):
+    src = (UI / "pair.js").read_text()
+    pure = src[src.index("const LOOPBACK") : src.index("const form =")]
+    fill = src[src.index("function suggest(") : src.index("form.addEventListener(")]
+    script = f"""
+      const location = new URL("https://ha.local:8123/api/hassio_ingress/abc/ui/");
+      const notes = {{}};
+      const $ = (s) => (notes[s] ??= {{ hidden: true }});
+      const brokerField = {{ value: "" }}, typed = new Set();
+      const state = {{ proxied: {json.dumps(proxied)}, pairingUrl: {json.dumps(told)} }};
+      {pure}{fill}
+      broker();
+      const open = Object.keys(notes).filter((s) => !notes[s].hidden);
+      console.log(JSON.stringify([brokerField.value, open]));
+    """
+    out = subprocess.run(["node", "-e", script], capture_output=True, text=True, check=True)
+    got, visible = json.loads(out.stdout)
+    assert got == value
+    assert sorted(visible) == sorted(shown + ([] if told == "none" else ["#pair-run"]))

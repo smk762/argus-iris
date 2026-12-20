@@ -340,6 +340,7 @@ def test_pair_refresh_still_renders_when_nodes_is_an_error() -> None:
             "function suggest(field, value) { if (!typed.has(field)) field.value = value; }",
             "function freeName(taken) { for (let i = 0; ; i++) if (!taken.includes('gpu' + i)) return 'gpu' + i; }",
             "let rendered = 0; function render() { rendered++; }",
+            "function broker() {}",
             src[src.index("async function refresh") : src.index("\n}\n", src.index("async function refresh")) + 3],
             "(async () => { await refresh(); console.log(JSON.stringify({ version: state.version, rendered })); })();",
         ]

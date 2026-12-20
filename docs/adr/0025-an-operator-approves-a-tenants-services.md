@@ -1,9 +1,9 @@
 ---
-status: accepted
+status: superseded
 date: 2026-12-20
 deciders: [smk762]
 supersedes: []
-superseded-by: []
+superseded-by: [26]
 tags: [security, registry, auth]
 ---
 

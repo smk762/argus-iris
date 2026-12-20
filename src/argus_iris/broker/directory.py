@@ -6,7 +6,8 @@ whose compose file labels it ``argus.peer: <name>`` (argus-cortex#210, #212) is 
 
 - **URL:** the node agent's host and the container's published port, by the same rules as a registered resident
   (:func:`~argus_iris.broker.registry.container_port`): ``argus.port`` picks the container port when it publishes
-  several, and a loopback-only bind is reported, not served. Nobody supplies a host.
+  several. A loopback-only bind is served only when the node's ``agent_url`` is that loopback address, and only to
+  callers on loopback (ADR-0028); otherwise it is reported, not served. Nobody supplies a host.
 - **Health:** read every ``directory_health_s`` from ``argus.health`` (default ``/health``), tolerantly. An
   argus-cortex ``ServiceHealth`` body gives version, wire versions, capabilities and checks; anything else is up or
   down by its HTTP status. Only those fields are kept, never the body.
@@ -42,7 +43,7 @@ from argus_cortex.service import DependencyCheck, DirectoryEntry, EntryHealth, P
 from pydantic import ValidationError
 
 from argus_iris.broker.config import BrokerConfig
-from argus_iris.broker.registry import container_port, host_of
+from argus_iris.broker.registry import container_port, host_of, loopback_publish
 from argus_iris.models import ContainerEntry
 
 log = structlog.get_logger("argus_iris.directory")
@@ -168,6 +169,7 @@ class Directory:
         self.entries: list[DirectoryEntry] = []
         self._health: dict[tuple[str, str | None, str | None], EntryHealth] = {}  # (peer, node, container|url)
         self._refused: set[tuple[str, str]] = set()  # (node, container) already logged for a refused label
+        self._this_machine: set[tuple[str, str | None, str | None]] = set()  # loopback-only publishes (ADR-0028)
 
     @staticmethod
     def _key(e: DirectoryEntry) -> tuple[str, str | None, str | None]:
@@ -187,6 +189,7 @@ class Directory:
         ]
         refused: set[tuple[str, str]] = set()
         probe_base: dict[tuple[str, str | None, str | None], str] = {}
+        this_machine: set[tuple[str, str | None, str | None]] = set()
         for node in self.config.nodes:
             for c in inventories.get(node, []):
                 peer = (c.labels.get(PEER) or "").strip()
@@ -195,7 +198,8 @@ class Directory:
                 want = None
                 with contextlib.suppress(ValueError):
                     want = int(c.labels[PORT]) if c.labels.get(PORT) else None
-                port, why = container_port(c, want, "set the argus.port label")
+                agent_host = urlsplit(self.config.nodes[node].agent_url).hostname or ""
+                port, why = container_port(c, want, "set the argus.port label", agent_host=agent_host)
                 path = c.labels.get(HEALTH) or "/health"
                 if not path.startswith("/"):
                     path = f"/{path}"
@@ -225,11 +229,14 @@ class Directory:
                         )
                     continue
                 entries.append(entry)
+                if port and loopback_publish(c, port):
+                    this_machine.add(self._key(entry))
                 if port and self._is_self(c):
                     private = next((p.private for p in c.ports if p.public == port and p.proto == "tcp"), port)
                     probe_base[self._key(entry)] = f"http://127.0.0.1:{private}"
         self._refused = refused
         self._probe_base = probe_base
+        self._this_machine = this_machine
         # Health belongs to an address: an entry re-addressed under the same key (a recreated container with another
         # port or health path) starts unread, so the next probe reads it rather than ranking it by the old address.
         before = {self._key(e): (e.url, e.health_path) for e in self.entries}
@@ -281,11 +288,15 @@ class Directory:
             body = None
         return read_health(resp.status_code, body)
 
-    def lookup(self, peer: str) -> PeerLookup | None:
+    def _reaches(self, e: DirectoryEntry, local: bool) -> bool:
+        """Whether *e* has a URL that works for a caller, *local* meaning the caller is on loopback."""
+        return bool(e.url and e.running) and (local or self._key(e) not in self._this_machine)
+
+    def lookup(self, peer: str, *, local: bool) -> PeerLookup | None:
         """Where to reach *peer*, best first: configured, then running and healthiest, then node order. None when
         *peer* is not a name a peer can have, so nothing could be listed under it."""
         order = {n: i for i, n in enumerate(self.config.nodes)}
-        hits = [e for e in self.entries if e.peer == peer and e.url and e.running]
+        hits = [e for e in self.entries if e.peer == peer and self._reaches(e, local)]
         hits.sort(
             key=lambda e: (
                 e.origin != "config",
@@ -298,11 +309,11 @@ class Directory:
         except ValidationError:
             return None
 
-    def service_discovery(self) -> list[dict[str, Any]]:
+    def service_discovery(self, *, local: bool) -> list[dict[str, Any]]:
         """Prometheus ``http_sd`` target groups: one per reachable, running entry."""
         out = []
         for e in self.entries:
-            if not (e.url and e.running):
+            if not self._reaches(e, local):
                 continue
             parts = urlsplit(e.url)
             labels = {"argus_peer": e.peer, "argus_origin": e.origin, "argus_health_path": e.health_path}

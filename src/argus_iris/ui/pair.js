@@ -48,7 +48,7 @@ function pairCommand({ name, address, broker, token, version }) {
 
 const form = $("#pair-form");
 const { node: nameField, address: addressField, broker: brokerField } = form.elements;
-const state = { version: "", token: null };
+const state = { version: "", token: null, proxied: false, pairingUrl: null };
 const typed = new Set(); // fields the person changed: never filled in again
 
 function render() {
@@ -60,13 +60,23 @@ function render() {
 function suggest(field, value) {
   if (!typed.has(field)) field.value = value;
 }
+
+/** The broker's address field and the notes about it. What the broker says (`pairing_url`) beats this page's guess. */
+function broker() {
+  const told = state.pairingUrl;
+  const closed = told === "none";
+  suggest(brokerField, closed ? "" : told || brokerAddress(location.href, state.proxied));
+  $("#pair-closed").hidden = !closed;
+  $("#pair-run").hidden = closed; // no command that cannot work
+  $("#pair-ingress").hidden = Boolean(told) || !state.proxied;
+  $("#pair-loopback").hidden = Boolean(told) || state.proxied || !LOOPBACK.test(location.hostname);
+}
 form.addEventListener("input", (e) => { typed.add(e.target); render(); });
 form.addEventListener("submit", (e) => e.preventDefault());
 
 onTokenChange(({ proxied }) => {
-  suggest(brokerField, brokerAddress(location.href, proxied));
-  $("#pair-ingress").hidden = !proxied;
-  $("#pair-loopback").hidden = proxied || !LOOPBACK.test(location.hostname);
+  state.proxied = proxied;
+  broker();
   render();
 }, "operator");
 
@@ -74,6 +84,8 @@ async function refresh() {
   const read = (path) => fetch(api(path)).then((r) => (r.ok ? r.json() : null)).catch(() => null);
   const [health, nodes] = await Promise.all([read("health"), read("nodes")]);
   state.version = health?.version ?? "";
+  state.pairingUrl = health?.pairing_url ?? null;
+  broker();
   if (Array.isArray(nodes)) suggest(nameField, freeName(nodes.map((n) => n.name)));
   render();
 }

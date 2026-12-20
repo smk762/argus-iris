@@ -4,9 +4,9 @@ Serves :9110: ``/snapshot``, ``/metrics``, ``/health`` and ``POST /containers/{n
 Container actions need ``IRIS_AGENT_TOKEN`` and the agent's own ``IRIS_AGENT_CONTAINERS`` allowlist.
 ``IRIS_AGENT_MANAGE_LABEL`` opts this host in to also allowing containers labelled ``argus.iris.manage=true``.
 ``/snapshot``'s ``inventory`` (compose labels and published ports) is returned only to the broker→agent token
-(the read token of :mod:`argus_iris.agent_read`, or ``IRIS_AGENT_TOKEN`` itself). With no token set those fields
-are omitted: Prometheus scrapes ``/metrics``, not the snapshot. Publish the port on a monitoring network or behind
-a loopback proxy. With ``IRIS_BROKER_URL`` set the agent announces its node.
+(the read token of :mod:`argus_iris.agent_read`, or ``IRIS_AGENT_TOKEN`` itself). With no token set it is returned
+only to a caller on this machine that asks over loopback (ADR-0027), and omitted for everyone else: Prometheus scrapes
+``/metrics``, not the snapshot. Publish the port on a monitoring network or behind a loopback proxy. With ``IRIS_BROKER_URL`` set the agent announces its node.
 """
 
 from __future__ import annotations
@@ -14,19 +14,21 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import hmac
+import ipaddress
 import os
 import socket
 import time
 from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass, field
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import httpx
 import structlog
 from argus_cortex import utc_now
 from argus_cortex.auth import check_bearer
 from argus_cortex.service import DependencyCheck, install_health
-from fastapi import FastAPI, Header, HTTPException
+from fastapi import FastAPI, Header, HTTPException, Request
 from fastapi.responses import Response
 from prometheus_client import CONTENT_TYPE_LATEST, CollectorRegistry, generate_latest
 from prometheus_client.core import GaugeMetricFamily
@@ -326,6 +328,25 @@ class _SnapshotCollector:
         yield from (total, free, util, pvram, pidle, ram, anon, up)
 
 
+def _is_loopback(host: str | None) -> bool:
+    try:
+        return ipaddress.ip_address(host or "").is_loopback
+    except ValueError:
+        return False
+
+
+def _from_this_machine(request: Request) -> bool:
+    """Whether a program on this machine asked for itself: connected from a loopback address, by a loopback name, with
+    nothing saying it was forwarded. The name turns away a browser here whose page's DNS name was rebound to loopback."""
+    if request.client is None or any(h in request.headers for h in ("forwarded", "x-forwarded-for", "x-real-ip")):
+        return False
+    try:
+        name = urlsplit("//" + request.headers.get("host", "")).hostname
+    except ValueError:
+        return False
+    return _is_loopback(request.client.host) and (name == "localhost" or _is_loopback(name))
+
+
 def create_app(settings: AgentSettings | None = None, *, agent: Agent | None = None, poll: bool = True) -> FastAPI:
     settings = settings or (agent.settings if agent else AgentSettings.from_env())
     agent = agent or Agent(settings)
@@ -388,10 +409,10 @@ def create_app(settings: AgentSettings | None = None, *, agent: Agent | None = N
     app.state.agent = agent
 
     @app.get("/snapshot", response_model=NodeSnapshot)
-    async def snapshot(authorization: str | None = Header(default=None)) -> NodeSnapshot:
+    async def snapshot(request: Request, authorization: str | None = Header(default=None)) -> NodeSnapshot:
         # Inventory and published ports are a map of the host. They leave only with the broker→agent token.
-        # With no token configured there is nothing to present, so those fields are omitted. /metrics stays
-        # open: a scrape needs the series, not this snapshot.
+        # With no token configured there is nothing to present, so they go only to a caller on this machine, which is
+        # how a one-machine install's broker reads them (ADR-0027). /metrics stays open: a scrape needs no snapshot.
         authorized = bool(settings.token) and (
             check_bearer(authorization, agent_read.read_token(settings.token))
             or check_bearer(authorization, settings.token)
@@ -400,7 +421,7 @@ def create_app(settings: AgentSettings | None = None, *, agent: Agent | None = N
             raise HTTPException(401, "bad or missing bearer token", headers={"WWW-Authenticate": "Bearer"})
         if agent.snapshot is None:
             raise HTTPException(503, "no sample yet")
-        if not authorized:
+        if not authorized and not _from_this_machine(request):
             return agent.snapshot.model_copy(update={"inventory": None})
         return agent.snapshot
 

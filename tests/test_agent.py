@@ -10,6 +10,7 @@ import pytest
 import structlog
 from argus_cortex.service import ServiceHealth
 from fastapi.testclient import TestClient
+from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
 import argus_iris
 from argus_iris import agent_read
@@ -409,6 +410,39 @@ def test_snapshot_inventory_and_ports_stay_behind_the_broker_token(host) -> None
         # The in-memory sample is not stripped: a later authorized read still has the map.
         again = client.get("/snapshot", headers={"Authorization": f"Bearer {TOKEN}"})
         assert again.json()["inventory"]
+
+
+@pytest.mark.parametrize(
+    ("client_host", "headers", "shown"),
+    [
+        ("127.0.0.1", {}, True),
+        ("::1", {}, True),
+        ("192.0.2.7", {}, False),
+        ("127.0.0.1", {"X-Forwarded-For": "192.0.2.7"}, False),  # a proxy on this machine, asking for someone else
+        ("127.0.0.1", {"Forwarded": "for=192.0.2.7"}, False),
+        ("127.0.0.1", {"X-Real-IP": "192.0.2.7"}, False),
+        ("::ffff:127.0.0.1", {"Host": "localhost:9110"}, True),
+        ("::1", {"Host": "[::1]:9110"}, True),
+        ("::ffff:192.0.2.7", {}, False),
+        ("127.0.0.1", {"Host": "evil.local:9110"}, False),  # a page's name rebound to loopback, in a browser here
+        ("127.0.0.1", {"Host": "192.0.2.1:9110"}, False),
+    ],
+)
+def test_a_token_less_agent_shows_its_inventory_to_this_machine_only(host, client_host, headers, shown) -> None:
+    agent = make_agent(host, FakeDocker(), token=None)
+    app = create_app(agent=agent, poll=False)
+    with TestClient(app, base_url="http://127.0.0.1", client=(client_host, 5000)) as client:
+        client.portal.call(agent.poll_once)
+        assert bool(client.get("/snapshot", headers=headers).json()["inventory"]) is shown
+
+
+def test_a_forwarded_loopback_address_is_not_this_machine_even_when_uvicorn_trusts_it(host) -> None:
+    """``FORWARDED_ALLOW_IPS=*`` has uvicorn take the caller's word for its address."""
+    agent = make_agent(host, FakeDocker(), token=None)
+    app = ProxyHeadersMiddleware(create_app(agent=agent, poll=False), trusted_hosts="*")
+    with TestClient(app, base_url="http://127.0.0.1", client=("192.0.2.7", 5000)) as client:
+        client.portal.call(agent.poll_once)
+        assert client.get("/snapshot", headers={"X-Forwarded-For": "127.0.0.1"}).json()["inventory"] is None
 
 
 def test_snapshot_needs_the_read_token_once_the_agent_has_a_token(host) -> None:

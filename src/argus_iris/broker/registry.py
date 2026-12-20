@@ -42,6 +42,7 @@ from __future__ import annotations
 import contextlib
 import hashlib
 import hmac
+import ipaddress
 import json
 import os
 import re
@@ -57,6 +58,7 @@ from argus_cortex import utc_now
 from argus_cortex.gpu_wire import IN_PROCESS, TenantManifest, TenantResident, target_service
 from pydantic import ValidationError
 
+from argus_iris.broker.advertise import is_loopback
 from argus_iris.broker.config import BrokerConfig, NodeConfig, OperatorService, RegisteredService, ServiceConfig
 from argus_iris.models import ContainerEntry, PortMap
 
@@ -608,7 +610,7 @@ class Registry:
                 p.covered_by = covers[node]
                 out.append((p, None))
                 continue
-            port, why = _port(r, entry)
+            port, why = _port(r, entry, agent_host=_hostname(self.config.nodes[node].agent_url))
             paths = (r.health_path, r.unload_path, r.evict_path, r.warm_path, _scheme_path(r.base_url)[1])
             if not all(x.isascii() and x.isprintable() and " " not in x for x in paths if x):
                 # An operator approves by reading these: invisible or right-to-left characters would disguise them, and
@@ -992,6 +994,10 @@ def _url_port(url: str | None) -> int | None:
     return None
 
 
+def _hostname(url: str) -> str:
+    return urlsplit(url).hostname or ""
+
+
 def _scheme_path(url: str | None) -> tuple[str, str]:
     """The scheme and path prefix of a manifest's base_url (``http``, ``""`` without one). Its host is never used."""
     if not url:
@@ -1004,20 +1010,39 @@ def _loopback_only(p: PortMap) -> bool:
     return bool(p.ips) and all(ip.startswith("127.") or ip == "::1" for ip in p.ips)
 
 
-def _port(r: TenantResident, entry: ContainerEntry | None) -> tuple[int | None, str | None]:
+def _port(r: TenantResident, entry: ContainerEntry | None, *, agent_host: str) -> tuple[int | None, str | None]:
     """The host port that reaches resident *r* in *entry*, or None and why not."""
-    return container_port(entry, getattr(r, "port", None) or _url_port(r.base_url), "set port in the manifest")
+    want = getattr(r, "port", None) or _url_port(r.base_url)
+    return container_port(entry, want, "set port in the manifest", agent_host=agent_host)
 
 
-def container_port(entry: ContainerEntry | None, want: int | None, hint: str) -> tuple[int | None, str | None]:
+def container_port(
+    entry: ContainerEntry | None, want: int | None, hint: str, *, agent_host: str
+) -> tuple[int | None, str | None]:
     """The host port that reaches *entry* (its container port *want*, else the one it publishes for the LAN), or
-    None and why not; *hint* says how to name one. Shared by registered residents and the service directory."""
+    None and why not; *hint* says how to name one. Shared by registered residents and the service directory.
+    A port published only on loopback is accepted when *agent_host*, the host iris dials for this node, is one of the
+    loopback addresses it is published on (ADR-0028)."""
     port, why = _pick_port(entry, want, hint)
-    if port is not None and entry is not None and not entry.host_network:
-        hit = next(p for p in entry.ports if p.public == port and p.proto == "tcp")
-        if _loopback_only(hit):
+    if port is not None and entry is not None and (hit := loopback_publish(entry, port)):
+        host = agent_host.rstrip(".").lower()
+        if not is_loopback(host):
             return None, f"{entry.name} publishes {port} on {', '.join(hit.ips)} only: bind it to the LAN or 0.0.0.0"
+        dialled = ("127.0.0.1", "::1") if host == "localhost" else (str(ipaddress.ip_address(host)),)
+        if not set(dialled) & set(hit.ips):
+            return None, (
+                f"{entry.name} publishes {port} on {', '.join(hit.ips)} only, and iris reaches this node at "
+                f"{agent_host}: publish it on that address"
+            )
     return port, why
+
+
+def loopback_publish(entry: ContainerEntry, port: int) -> PortMap | None:
+    """*entry*'s published host *port* when it is bound to loopback only, else None."""
+    if entry.host_network:
+        return None
+    hit = next(p for p in entry.ports if p.public == port and p.proto == "tcp")
+    return hit if _loopback_only(hit) else None
 
 
 def _pick_port(entry: ContainerEntry | None, want: int | None, hint: str) -> tuple[int | None, str | None]:

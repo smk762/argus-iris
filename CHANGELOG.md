@@ -8,9 +8,13 @@ Notable changes to `argus-iris`. Versions come from git tags via `hatch-vcs`.
 
 ### Security: read before upgrading
 
+- An agent with no `IRIS_AGENT_TOKEN` shares its container list only with a broker that reaches it over loopback
+  (`agent_url` of `127.0.0.1` or `localhost`, as the standalone compose file has). A broker on another host, or in a
+  bridge-networked container on the same one, sees none of that node's containers, so its services are not listed or
+  registered: set a token (ADR-0027).
 - **Upgrade the broker before the agents.** An agent with `IRIS_AGENT_TOKEN` now wants a token on `/snapshot`; an
   older broker sends none and would see the node as down. A node added from Manage whose agent has a token must
-  announce itself (`IRIS_BROKER_URL`) (ADR-0024). The Octopus process now deploys the broker first.
+  announce itself (`IRIS_BROKER_URL`, and `IRIS_AGENT_URL` set to exactly the address you added) (ADR-0024). The Octopus process now deploys the broker first.
 - `/config`, `/policy`, `/registry` and `/tenants` need the caller or operator token (ADR-0024).
 - The broker and agent answer 421 to a `Host` that is a public-style DNS name. List yours in `IRIS_ALLOWED_HOSTS`
   (a tailnet name, for instance) (ADR-0023).
@@ -28,6 +32,10 @@ Notable changes to `argus-iris`. Versions come from git tags via `hatch-vcs`.
 
 ### Added
 
+- `deploy/standalone/install.sh` installs iris with one command, and joins another GPU machine to a broker with the
+  command it prints.
+- `IRIS_PAIRING_URL` sets the broker address in the Connect tab's command (`none`: there is none yet), for the Home
+  Assistant add-on. The tab also says not to run it on a machine that already has an agent.
 - `adapter: llama-cpp` for llama.cpp's `llama-server` (#208): the models it has loaded and whether it is working. A
   router is evicted with `POST /models/unload`, confirmed by NVML; a single-model server has no unload route and is
   freed only with `evict_by: stop`. Start it with `--metrics`, or iris's `/slots` read keeps it from sleeping. A new
@@ -52,6 +60,9 @@ Notable changes to `argus-iris`. Versions come from git tags via `hatch-vcs`.
 
 ### Fixed
 
+- On a node whose `agent_url` is on loopback, a port published only on that address is now used for registered
+  services and the directory, instead of being reported as unreachable. `/directory/{peer}` and `/directory/sd` give
+  it only to callers on loopback (#245, ADR-0028).
 - Resuming (or forgetting) a queued lease no longer drops its eviction from the book while the eviction is still
   running. A lease for the model being unloaded was granted as if it were loaded, and could not fit once it was gone.
 - A lease naming a model is no longer placed on a single-model llama.cpp server that serves another one while a server
