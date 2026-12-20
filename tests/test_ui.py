@@ -286,9 +286,9 @@ def test_approving_a_node_sends_its_address_with_the_operator_token(status: int)
 @pytest.mark.parametrize(
     ("adapter", "pasted", "base_url", "health_path"),
     [
-        ("ollama", "http://lab:11434/ollama", "http://lab:11434/ollama", ""),
+        ("ollama", "http://lab:11434/ollama", "http://lab:11434/ollama", "/ollama"),
         ("comfyui", "https://lab/proxy/comfy/", "https://lab/proxy/comfy", "/proxy/comfy/"),
-        ("ollama", "http://lab:11434/api/tags", "http://lab:11434", ""),  # the probe path itself is not a prefix
+        ("ollama", "http://lab:11434/api/tags", "http://lab:11434", "/api/tags"),  # the probe path itself is not a prefix
         ("argus-http", "http://lab:8100/v1/health", "http://lab:8100", "/v1/health"),
         ("ollama", "http://lab:11434", "http://lab:11434", ""),
     ],
@@ -321,8 +321,8 @@ def test_a_pasted_urls_path_is_kept(adapter: str, pasted: str, base_url: str, he
     )
     out = json.loads(subprocess.run(["node", "-e", script], capture_output=True, text=True, check=True).stdout)
     assert out[0] == base_url
-    if pathed:
-        assert out[1] == health_path
+    # Disabled for a fixed probe, but acceptPastedUrl still writes the pasted path; every row checks that.
+    assert out[1] == health_path
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="needs node to run pair.js's refresh")
