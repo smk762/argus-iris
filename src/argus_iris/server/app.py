@@ -47,7 +47,7 @@ from pydantic import BaseModel, Field, ValidationError
 import argus_iris
 from argus_iris import guards
 from argus_iris.broker.actions import ActionError, EvictMode, EvictResult, WarmResult, evict_resident, warm_service
-from argus_iris.broker.advertise import Advertisement, Advertiser
+from argus_iris.broker.advertise import Advertisement, Advertiser, is_loopback
 from argus_iris.broker.caller_token import NoAgentToken, ensure_caller_token, pairing_token
 from argus_iris.broker.config import (
     BrokerConfig,
@@ -285,6 +285,11 @@ async def event_stream(
                     yield f"event: {kind}\ndata: {item.model_dump_json()}\n\n"
             for chunk in moved():
                 yield chunk
+
+
+def _from_loopback(request: Request) -> bool:
+    """Whether the caller is on the broker's own loopback, so a 127.0.0.1 URL means the same machine to both."""
+    return is_loopback(request.client.host) if request.client else False
 
 
 def same_host_allowed(refuse: Refuse) -> Refuse:
@@ -575,17 +580,17 @@ def create_app(
         return broker.directory.entries
 
     @app.get("/directory/sd")
-    async def directory_sd() -> list[dict]:
+    async def directory_sd(request: Request) -> list[dict]:
         """Prometheus ``http_sd_configs`` target groups, one per reachable service (labels argus_peer, argus_service,
-        node, container, argus_health_path)."""
-        return broker.directory.service_discovery()
+        node, container, argus_health_path). A loopback-only publish is listed for a caller on loopback only."""
+        return broker.directory.service_discovery(local=_from_loopback(request))
 
     @app.get("/directory/{peer}", response_model=PeerLookup)
-    async def lookup_peer(peer: str, authorization: str | None = Header(default=None)) -> PeerLookup:
+    async def lookup_peer(peer: str, request: Request, authorization: str | None = Header(default=None)) -> PeerLookup:
         """Where to reach *peer*, best first (argus-cortex#207). This decides where a caller sends its work (a
         moderation check, say), so it answers only to a caller that presents the caller token."""
         check_caller(authorization)
-        found = broker.directory.lookup(peer)
+        found = broker.directory.lookup(peer, local=_from_loopback(request))
         if found is None or not found.urls:  # a name no peer can have is "not found" too, as cortex's client reads it
             raise HTTPException(404, f"no reachable peer {peer!r}")
         return found

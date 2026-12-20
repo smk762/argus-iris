@@ -30,7 +30,7 @@ The records below were backfilled from `CLAUDE.md`, `DESIGN.md` and merged PRs (
 | [0006](0006-a-heartbeat-proves-liveness-not-work.md) | A heartbeat proves the client is alive, not that it is working: flag stalls, ask to yield, reclaim only by opt-in | accepted | 2026-11-18 |
 | [0007](0007-judge-room-by-the-most-a-service-was-seen-to-hold.md) | Judge a service's room by the most it was seen to hold, and refuse a warm without it | accepted | 2026-11-16 |
 | [0008](0008-place-a-registered-service-from-the-agents-inventory.md) | Place a registered service from the agents' inventory, never from what the caller says | accepted | 2026-11-23 |
-| [0009](0009-build-the-suites-service-directory-from-container-labels.md) | Build the suite's service directory from `argus.peer` container labels, read-only | accepted | 2026-11-23 |
+| [0009](0009-build-the-suites-service-directory-from-container-labels.md) | Build the suite's service directory from `argus.peer` container labels, read-only (amended by [0028](0028-serve-a-loopback-only-port-only-on-its-own-machine.md)) | accepted | 2026-11-23 |
 | [0010](0010-deploy-through-octopus-with-a-report-only-staging-broker.md) | Deploy through Octopus Deploy, staged through a report-only broker that holds no secrets | accepted | 2026-11-27 |
 | [0011](0011-the-broker-reads-its-tokens-from-a-broker-only-file.md) | The broker reads its tokens from a broker-only file, never its container environment or the suite file | proposed | 2026-12-07 |
 | [0012](0012-an-announced-node-keeps-its-url-until-it-is-forgotten.md) | An announced node keeps its agent URL until an operator forgets it; a lapse does not free the name | accepted | 2026-12-13 |
@@ -49,5 +49,6 @@ The records below were backfilled from `CLAUDE.md`, `DESIGN.md` and merged PRs (
 | [0025](0025-an-operator-approves-a-tenants-services.md) | A tenant's service gets no request until an operator approves where it is and which paths it uses | superseded | 2026-12-20 |
 | [0026](0026-an-approval-covers-the-lease-targets-a-service-claims.md) | An approval covers where a tenant's service is, which paths it uses and which lease targets it claims | accepted | 2026-12-20 |
 | [0027](0027-a-token-less-agent-shows-its-inventory-to-its-own-machine.md) | An agent with no token shows its container inventory to callers on its own machine only | accepted | 2026-12-20 |
+| [0028](0028-serve-a-loopback-only-port-only-on-its-own-machine.md) | A port published only on loopback is used when the node is reached on that address, and listed only to local callers | proposed | 2026-12-20 |
 
 `0000-template.md` is cortex's template, not a decision; its link to ADR-0001 points at cortex's record.

@@ -82,7 +82,7 @@ def test_labelled_containers_become_entries_with_agent_host_urls() -> None:
 
 def test_config_peers_win_and_are_validated() -> None:
     d = directory(peers={"nudenet": "http://10.0.0.5:8130/"})
-    assert [e.url for e in d.lookup("nudenet").urls][0] == "http://10.0.0.5:8130"
+    assert [e.url for e in d.lookup("nudenet", local=True).urls][0] == "http://10.0.0.5:8130"
     with pytest.raises(ValueError, match="http"):
         BrokerConfig.model_validate({**CONFIG, "peers": {"x": "ftp://h"}})
     with pytest.raises(ValueError, match="credentials"):
@@ -216,8 +216,8 @@ def test_a_container_with_a_refused_label_is_skipped_and_logged_once() -> None:
     }
     assert len(refused) == 3
     # A name no peer can have finds nothing, and does not raise.
-    assert d.lookup("NudeNet") is None and d.lookup("../etc") is None
-    assert all(g["labels"]["argus_peer"] != "NudeNet" for g in d.service_discovery())
+    assert d.lookup("NudeNet", local=True) is None and d.lookup("../etc", local=True) is None
+    assert all(g["labels"]["argus_peer"] != "NudeNet" for g in d.service_discovery(local=True))
 
 
 def test_a_configured_peer_needs_a_peer_name() -> None:
@@ -234,19 +234,22 @@ async def test_probe_and_lookup_order() -> None:
     d = directory()
     d._client = httpx.AsyncClient(transport=httpx.MockTransport(svc))
     await d.probe()
-    found = d.lookup("nudenet")
+    found = d.lookup("nudenet", local=True)
     # rtx4060's is healthy, rtx3090's still starting: healthiest first, whatever the node order.
     assert [e.node for e in found.urls] == ["rtx4060", "rtx3090"]
     assert found.urls[0].health.version == "0.3.0"
-    assert d.lookup("ocr").urls == ()  # stopped
-    assert d.lookup("a2f").urls == ()  # loopback only
+    assert d.lookup("ocr", local=True).urls == ()  # stopped
+    assert d.lookup("a2f", local=True).urls == ()  # loopback only
     # Health survives a rebuild (the next poll's inventories) as long as the entry does.
     d.rebuild(INVENTORIES)
     assert next(e for e in d.entries if e.node == "rtx4060" and e.peer == "nudenet").health.status == "ok"
 
 
 def test_service_discovery_targets() -> None:
-    groups = {g["labels"]["argus_peer"] + "@" + g["labels"].get("node", ""): g for g in directory().service_discovery()}
+    groups = {
+        g["labels"]["argus_peer"] + "@" + g["labels"].get("node", ""): g
+        for g in directory().service_discovery(local=True)
+    }
     assert set(groups) == {"nudenet@rtx3090", "singguard@rtx3090", "lens@rtx3090", "nudenet@rtx4060"}
     g = groups["lens@rtx3090"]
     assert g["targets"] == ["192.0.2.10:8100"] and g["labels"]["argus_health_path"] == "/healthz"
@@ -470,3 +473,19 @@ async def test_a_re_addressed_entry_drops_its_old_health_and_is_probed_next(labe
         }
     )
     assert d.entries[0].health.status == "ok"  # unchanged: kept
+
+
+async def test_a_loopback_only_publish_is_served_to_callers_on_loopback_only(monkeypatch) -> None:
+    monkeypatch.setenv("ARGUS_GPU_BROKER_TOKEN", CALLER)
+    config = BrokerConfig.model_validate({"nodes": {"local": {"agent_url": "http://127.0.0.1:9110"}}})
+    broker = Broker(config)
+    lens = c("lens", (8100, 8100), labels={"argus.peer": "lens"}, ips=["127.0.0.1"])
+    broker.directory.rebuild({"local": [lens]})
+    app = create_app(config, broker=broker)
+    auth = {"Authorization": f"Bearer {CALLER}"}
+    here = TestClient(app, base_url="http://127.0.0.1", client=("127.0.0.1", 50000))
+    assert here.get("/directory/lens", headers=auth).json()["urls"][0]["url"] == "http://127.0.0.1:8100"
+    assert [g["targets"] for g in here.get("/directory/sd", headers=auth).json()] == [["127.0.0.1:8100"]]
+    away = TestClient(app, base_url="http://192.0.2.1", client=("192.0.2.50", 50000))
+    assert away.get("/directory/lens", headers=auth).status_code == 404
+    assert away.get("/directory/sd", headers=auth).json() == []

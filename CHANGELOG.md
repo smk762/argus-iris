@@ -4,6 +4,12 @@ Notable changes to `argus-iris`. Versions come from git tags via `hatch-vcs`.
 
 ## [Unreleased]
 
+### Fixed
+
+- On a node whose `agent_url` is on loopback, a port published only on that address is now used for registered
+  services and the directory, instead of being reported as unreachable. `/directory/{peer}` and `/directory/sd` give
+  it only to callers on loopback (#245, ADR-0028).
+
 ## [0.6.0] - 2026-12-20
 
 ### Security: read before upgrading

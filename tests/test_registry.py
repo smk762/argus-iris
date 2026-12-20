@@ -578,6 +578,40 @@ def test_a_loopback_only_port_is_not_placed_and_says_why() -> None:
     assert [(s.id, s.base_url) for s in reg.services] == [("whisper", "http://192.0.2.11:8144")]
 
 
+def test_a_loopback_only_port_is_placed_on_a_one_machine_loopback_node() -> None:
+    reg, _ = registry(nodes={"local": {"agent_url": "http://127.0.0.1:9110"}}, services=[])
+    reg.register(ECHO)
+    xtts = entry("argus-echo-xtts", (8141, 8141))
+    xtts.ports[0].ips = ["127.0.0.1"]
+    reg.observe("local", [xtts])
+    reg.reconcile()
+    assert [(s.id, s.base_url) for s in reg.services] == [("xtts", "http://127.0.0.1:8141")]
+    placed = {p.resident: p for p in reg.placements}
+    assert placed["xtts"].service == "xtts"
+    assert placed["xtts"].reason is None
+
+
+@pytest.mark.parametrize(
+    ("agent_url", "bound", "placed"),
+    [
+        ("http://127.0.0.1:9110", "::1", False),
+        ("http://[::1]:9110", "127.0.0.1", False),
+        ("http://[0:0:0:0:0:0:0:1]:9110", "::1", True),
+        ("http://localhost:9110", "::1", True),
+        ("http://127.gpu.lan:9110", "127.0.0.1", False),
+    ],
+)
+def test_a_loopback_only_port_must_be_on_the_address_iris_dials(agent_url: str, bound: str, placed: bool) -> None:
+    reg, _ = registry(nodes={"local": {"agent_url": agent_url}}, services=[])
+    reg.register(ECHO)
+    xtts = entry("argus-echo-xtts", (8141, 8141))
+    xtts.ports[0].ips = [bound]
+    reg.observe("local", [xtts])
+    reg.reconcile()
+    assert bool(reg.services) is placed
+    assert placed or "only" in {p.resident: p for p in reg.placements}["xtts"].reason
+
+
 def test_a_node_moved_into_the_config_cannot_be_forgotten(tmp_path: Path) -> None:
     reg, _ = registry(tmp_path)
     reg.announce("gtx1070", "http://192.0.2.12:9110")
