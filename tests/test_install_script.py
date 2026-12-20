@@ -19,7 +19,9 @@ pytestmark = pytest.mark.skipif(os.name != "posix" or not shutil.which("sh"), re
 DOCKER = """#!/bin/sh
 echo "$@" >>"$STUB_LOG"
 case "$*" in
-    inspect*) [ -n "${STUB_HAS_AGENT:-}" ] || exit 1 ;;
+    "container inspect"*) [ -n "${STUB_HAS_AGENT:-}" ] || exit 1 ;;
+    "run -d"*) exit "${STUB_RUN_EXIT:-0}" ;;
+    *"ps -q"*) echo abc ;;
     *"exec -T broker"*) echo op-tok ;;
 esac
 """
@@ -40,6 +42,7 @@ file://*) cp "${url#file://}" "$out" ;;
 *:8188/*) exit 7 ;;
 */health) echo "{\\"version\\":\\"0.6.0\\",\\"agents\\":{\\"gpu0\\":true,\\"box\\":${STUB_READS:-true}}}" ;;
 */operator/pairing) cat >/dev/null; echo '{"source":"generated","token":"agent-tok"}' ;;
+*/nodes) echo "[{\\"name\\":\\"taken\\",\\"agent_url\\":\\"${STUB_TAKEN_URL:-http://192.0.2.7:9110}\\"}]" ;;
 esac
 """
 
@@ -139,3 +142,51 @@ def test_an_agent_the_broker_cannot_read_is_removed(run):
     done, docker = run(*AGENT, STUB_READS="false")
     assert done.returncode != 0 and "firewall" in done.stderr
     assert "rm -f iris-agent" in docker
+
+
+def test_a_taken_node_name_is_refused(run):
+    args = [a if a != "box" else "taken" for a in AGENT]
+    done, docker = run(*args)
+    assert done.returncode != 0 and "already has a node called taken" in done.stderr
+    assert "run -d" not in docker
+
+
+def test_a_machine_can_rejoin_under_its_own_name(run):
+    args = [a if a != "box" else "taken" for a in AGENT]
+    done, docker = run(*args, STUB_TAKEN_URL="http://192.0.2.9:9110", STUB_READS="true")
+    assert "already has a node" not in done.stderr and "run -d" in docker
+
+
+def test_a_container_docker_could_not_start_is_removed(run):
+    done, docker = run(*AGENT, STUB_RUN_EXIT="125")
+    assert done.returncode != 0 and "could not start" in done.stderr
+    assert "rm -f iris-agent" in docker
+
+
+@pytest.mark.parametrize(
+    ("flag", "value", "said"), [("--broker", "192.0.2.5:8120", "http://"), ("--node", "Box", "--node")]
+)
+def test_a_bad_broker_or_node_is_refused_before_anything_starts(run, flag, value, said):
+    args = list(AGENT)
+    args[args.index(flag) + 1] = value
+    done, docker = run(*args)
+    assert done.returncode != 0 and said in done.stderr and "run -d" not in docker
+
+
+def test_local_beats_an_exported_bind(run, tmp_path):
+    done, _ = run("--local", IRIS_BIND="0.0.0.0")
+    assert done.returncode == 0, done.stderr
+    assert "IRIS_BIND=127.0.0.1" in (tmp_path / "iris/.env").read_text() and "Only this machine" in done.stdout
+
+
+def test_broker_only_is_remembered(run):
+    run("--broker-only")
+    done, docker = run()
+    assert done.returncode == 0, done.stderr
+    assert "--gpus" not in docker and "compose up -d\n" not in docker
+
+
+def test_a_machine_with_another_brokers_agent_gets_no_second_one(run):
+    done, docker = run(STUB_HAS_AGENT="1")
+    assert done.returncode != 0 and "already has an agent" in done.stderr
+    assert "compose up" not in docker

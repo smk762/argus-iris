@@ -26,7 +26,9 @@ curl -fsSL https://raw.githubusercontent.com/smk762/argus-iris/main/deploy/stand
 It checks Docker, and that containers can see your GPU; starts the broker, dashboard and agent in `~/iris`; and lists
 only the Ollama and ComfyUI it finds running. It asks one question: whether other machines may reach the broker (`--lan`
 or `--local` answers it beforehand). With no NVIDIA GPU it installs the broker alone. It installs no drivers, and
-running it again updates iris and keeps your files. [Read it](../deploy/standalone/install.sh) first if you like.
+running it again updates iris and keeps your `iris.yaml`, `policy.yaml` and `.env` (a changed `compose.yaml` is saved as
+`compose.yaml.bak`). That updates this machine only: on another GPU machine, `docker rm -f iris-agent` and run its
+command again. [Read it](../deploy/standalone/install.sh) first if you like.
 
 If you said yes, it ends with:
 

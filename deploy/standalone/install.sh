@@ -28,7 +28,7 @@ need() { command -v "$1" >/dev/null 2>&1 || die "$1 is not installed. $2"; }
 # The setting from the environment, else from .env, else the default.
 setting() { # NAME DEFAULT
     eval "value=\${$1:-}"
-    if [ -z "$value" ] && [ -f .env ]; then value=$(sed -n "s/^$1=//p" .env | tail -n 1); fi
+    if [ -z "$value" ] && [ -f .env ]; then value=$(sed -n "s/^$1=//p" .env | tail -n 1 | tr -d "\r\"'"); fi
     printf '%s' "${value:-$2}"
 }
 
@@ -36,7 +36,8 @@ remember() { # NAME VALUE: set one line of .env, keeping the others
     touch .env
     grep -v "^$1=" .env >.env.new || true
     printf '%s=%s\n' "$1" "$2" >>.env.new
-    mv .env.new .env
+    cat .env.new >.env
+    rm .env.new
 }
 
 lan_address() { # [TOWARDS]: the address this machine uses to reach TOWARDS
@@ -55,7 +56,12 @@ check_docker() {
 
 has_gpu() { command -v nvidia-smi >/dev/null 2>&1 && nvidia-smi -L >/dev/null 2>&1; }
 
+listening() { # PORT
+    command -v ss >/dev/null 2>&1 && ss -ltnH 2>/dev/null | awk '{print $4}' | grep -q ":$1\$"
+}
+
 check_gpu_in_docker() { # IMAGE
+    docker image inspect "$1" >/dev/null 2>&1 || docker pull -q "$1" >/dev/null || die "could not pull $1"
     say "Checking that containers can see the GPU..."
     if ! out=$(docker run --rm --gpus all -e NVIDIA_DRIVER_CAPABILITIES=utility "$1" nvidia-smi -L 2>&1); then
         say "$out" >&2
@@ -79,6 +85,7 @@ wait_for() { # URL [TEXT]: until it answers, with TEXT in the answer
 install_agent() {
     [ -n "$broker" ] && [ -n "$token" ] || die "agent mode needs --broker http://HOST:8120 and --token TOKEN"
     broker=${broker%/}
+    case $broker in http://* | https://*) ;; *) die "--broker needs http:// or https://, not $broker" ;; esac
     check_docker
     has_gpu || die "no NVIDIA GPU found here (nvidia-smi -L). The agent needs one."
     curl -fsS -m 5 "$broker/health" >/dev/null 2>&1 ||
@@ -86,12 +93,12 @@ install_agent() {
 
     name=${IRIS_AGENT_NAME:-iris-agent}
     port=${IRIS_AGENT_PORT:-9110}
-    if docker inspect "$name" >/dev/null 2>&1; then
+    if docker container inspect "$name" >/dev/null 2>&1; then
         die "a container called $name already exists here, so this machine has an agent already.
 An agent reports to one broker: two brokers would hand out the same VRAM.
-To move this machine to $broker, remove it first (docker rm -f $name) and run this again."
+To update that agent, or to move this machine to $broker: docker rm -f $name, then run this again."
     fi
-    if command -v ss >/dev/null 2>&1 && ss -ltnH 2>/dev/null | awk '{print $4}' | grep -q ":$port\$"; then
+    if listening "$port"; then
         die "port $port is in use here: another iris agent? One machine needs only one."
     fi
 
@@ -105,6 +112,19 @@ To move this machine to $broker, remove it first (docker rm -f $name) and run th
         [ -n "$address" ] || address=$(lan_address)
     fi
     [ -n "$address" ] || die "could not work out this machine's address: pass --address IP"
+    case $node in
+    "" | [!a-z0-9]* | *[!a-z0-9._-]*) die "a node name has lower-case letters, digits, dots and dashes: pass --node NAME" ;;
+    esac
+    agent_url=http://$address:$port
+    # One object per node, "name" first and "agent_url" next (models.NodeState).
+    nodes=$(curl -fsS -m 5 "$broker/nodes" | tr -d ' \n') || die "cannot list the broker's nodes"
+    case $nodes in
+    *"\"name\":\"$node\",\"agent_url\":\"$agent_url\""*) ;; # this machine, joined before
+    *"\"name\":\"$node\","*)
+        die "the broker already has a node called $node. Pass --node with another name. If it is this machine
+at an old address, forget it first on the dashboard's Manage tab."
+        ;;
+    esac
 
     version=$(curl -fsS -m 5 "$broker/health" | sed -n 's/.*"version": *"\([0-9]*\.[0-9]*\.[0-9]*\)".*/\1/p')
     image=$IMAGE_REPO:${IRIS_TAG:-${version:-latest}}
@@ -112,6 +132,7 @@ To move this machine to $broker, remove it first (docker rm -f $name) and run th
 
     # The same container the dashboard's "Add a GPU host" command starts (ui/pair.js). The port is published on one
     # address only: the agent holds the Docker socket.
+    say "Starting the agent as $node, listening on $address:$port only."
     IRIS_AGENT_TOKEN=$token docker run -d --name "$name" --restart unless-stopped \
         --user root --gpus all --pid host --cgroupns host \
         --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges \
@@ -121,8 +142,11 @@ To move this machine to $broker, remove it first (docker rm -f $name) and run th
         -e "IRIS_AGENT_NODE=$node" \
         -e IRIS_AGENT_TOKEN \
         -e "IRIS_BROKER_URL=$broker" \
-        -e "IRIS_AGENT_URL=http://$address:$port" \
-        "$image" argus-iris agent >/dev/null
+        -e "IRIS_AGENT_URL=$agent_url" \
+        "$image" argus-iris agent >/dev/null || {
+        docker rm -f "$name" >/dev/null 2>&1 || true
+        die "Docker could not start the agent (see above). Is $address one of this machine's addresses?"
+    }
 
     say "Waiting for the broker to see $node..."
     # "node":true in the health reply's agents map: listed, and read.
@@ -131,17 +155,28 @@ To move this machine to $broker, remove it first (docker rm -f $name) and run th
         docker rm -f "$name" >/dev/null 2>&1 || true # so that running this again works
         die "the broker cannot read $node, so the agent was removed again. The log above says why.
 announce_failed: a firewall on the broker's machine is blocking port ${broker##*:}. Otherwise check that the broker
-can reach $address:$port, and see docs/operating.md, \"Pairing a GPU machine\"."
+can reach $address:$port, and see docs/operating.md, \"Pairing a GPU machine\".
+If $address is the wrong address, forget $node on the dashboard's Manage tab before running this with --address."
     }
     say "Done: $node is on the broker's dashboard, $broker/ui/"
 }
 
-fresh_config() { # AGENT_PORT: fit the downloaded iris.yaml to this machine
+BROKER_ONLY_CONFIG='nodes: {}
+services: []
+admission: observe'
+
+fetch() { # NAME: to NAME.new, so a download cut short leaves nothing in place
+    curl -fsSL "$BASE_URL/$1" -o "$1.new" || die "could not download $1"
+}
+
+fresh_config() { # AGENT_PORT: write an iris.yaml that fits this machine
     if [ "$with_agent" = no ]; then
-        printf 'nodes: {}\nservices: []\nadmission: observe\n' >iris.yaml
+        printf '%s\n' "$BROKER_ONLY_CONFIG" >iris.yaml
         return
     fi
-    sed "s|http://127.0.0.1:9110|http://127.0.0.1:$1|" iris.yaml >iris.yaml.new
+    fetch iris.yaml
+    sed "s|http://127.0.0.1:9110|http://127.0.0.1:$1|" iris.yaml.new >iris.yaml.fit
+    mv iris.yaml.fit iris.yaml.new
     found=0
     for probe in ollama:11434 comfyui:8188; do
         if curl -s -m 2 -o /dev/null "http://127.0.0.1:${probe#*:}/" 2>/dev/null; then
@@ -165,30 +200,60 @@ install_broker() {
     docker compose version >/dev/null 2>&1 || die "Docker Compose is missing. Install the docker compose plugin."
     need curl "Install curl."
 
+    mkdir -p "$dir"
+    cd "$dir"
+    [ ! -e .git ] || die "$dir is a git checkout: pick another directory with --dir"
+
+    [ "$broker_only" = no ] || remember IRIS_AGENT off
     with_agent=no
-    if [ "$broker_only" = no ]; then
+    if [ "$(setting IRIS_AGENT on)" != off ]; then
         if has_gpu; then
             with_agent=yes
         else
             say "No NVIDIA GPU here: installing the broker and dashboard only."
         fi
     fi
+    if [ "$with_agent" = yes ] && docker container inspect "${IRIS_AGENT_NAME:-iris-agent}" >/dev/null 2>&1; then
+        die "this machine already has an agent (${IRIS_AGENT_NAME:-iris-agent}), which reports to another broker.
+Use that broker, or remove it (docker rm -f ${IRIS_AGENT_NAME:-iris-agent}), or add --broker-only."
+    fi
 
-    mkdir -p "$dir"
-    cd "$dir"
     tag=$(setting IRIS_TAG latest)
     [ "$with_agent" = no ] || check_gpu_in_docker "$IMAGE_REPO:$tag"
-
-    curl -fsSL "$BASE_URL/compose.yaml" -o compose.yaml || die "could not download compose.yaml"
-    [ -f policy.yaml ] || curl -fsSL "$BASE_URL/policy.yaml" -o policy.yaml || die "could not download policy.yaml"
     port=$(setting IRIS_PORT 8120)
     agent_port=$(setting IRIS_AGENT_PORT 9110)
+
+    fetch compose.yaml
+    if [ -f compose.yaml ] && ! cmp -s compose.yaml compose.yaml.new; then
+        cp compose.yaml compose.yaml.bak
+        say "compose.yaml has changed; the old one is now compose.yaml.bak."
+    fi
+    mv compose.yaml.new compose.yaml
+    ours=$(docker compose ps -q broker 2>/dev/null || true)
+    if [ -z "$ours" ] && listening "$port"; then
+        die "port $port is already in use: is iris installed here another way? Stop it, or set IRIS_PORT."
+    fi
+    if [ ! -f policy.yaml ]; then
+        fetch policy.yaml
+        mv policy.yaml.new policy.yaml
+    fi
+    # A broker-only file this script wrote, on a machine that can now run an agent, is written again.
+    if [ "$with_agent" = yes ] && [ -f iris.yaml ] && [ "$(cat iris.yaml)" = "$BROKER_ONLY_CONFIG" ]; then
+        rm iris.yaml
+    fi
     if [ ! -f iris.yaml ]; then
-        curl -fsSL "$BASE_URL/iris.yaml" -o iris.yaml || die "could not download iris.yaml"
         fresh_config "$agent_port"
+    elif [ "$with_agent" = yes ] && grep -q '^nodes: *{}' iris.yaml; then
+        say "Your iris.yaml has no nodes, so no agent is started here. Add gpu0 as deploy/standalone/iris.yaml does."
+        with_agent=no
+    elif [ "$with_agent" = yes ]; then
+        sed "s|\(agent_url: http://127.0.0.1:\)[0-9]*|\1$agent_port|" iris.yaml >iris.yaml.new
+        cat iris.yaml.new >iris.yaml
+        rm iris.yaml.new
     fi
 
     bind=$(setting IRIS_BIND "")
+    chosen=$expose
     if [ "$expose" = yes ]; then
         bind=0.0.0.0
     elif [ "$expose" = no ]; then
@@ -196,20 +261,30 @@ install_broker() {
     elif [ -z "$bind" ]; then
         bind=127.0.0.1
         # Piped from curl, stdin is this script, so ask the terminal. With none, stay private.
+        chosen=default
         if (: </dev/tty) 2>/dev/null; then
             printf '\nWill other machines use this broker (Home Assistant, a wall tablet, more GPU hosts)?\n'
-            printf 'Yes lets anyone on your network read the dashboard; changes still need a token. [y/N] '
+            printf 'Yes lets anyone on your network read the dashboard, and advertises it there; changes still\n'
+            printf 'need a token. [y/N] '
             read -r answer </dev/tty || answer=""
             case $answer in [Yy]*) bind=0.0.0.0 ;; esac
         fi
     fi
     remember IRIS_BIND "$bind"
-    [ "$bind" = 127.0.0.1 ] && zeroconf="" || zeroconf=1 # Home Assistant then finds the broker itself
-    remember IRIS_ZEROCONF "$zeroconf"
+    # Advertised, Home Assistant finds the broker itself. A value you set stays until you choose --lan or --local.
+    if [ -n "$chosen" ] || ! grep -q '^IRIS_ZEROCONF=' .env; then
+        [ "$bind" = 127.0.0.1 ] && zeroconf="" || zeroconf=1
+        remember IRIS_ZEROCONF "$zeroconf"
+    else
+        zeroconf=$(sed -n 's/^IRIS_ZEROCONF=//p' .env | tail -n 1)
+    fi
     for name in IRIS_PORT IRIS_AGENT_PORT IRIS_TAG; do
         eval "value=\${$name:-}"
         [ -z "$value" ] || remember "$name" "$value"
     done
+
+    # Compose prefers the shell's variables to .env: hand it what was decided here.
+    export IRIS_BIND="$bind" IRIS_ZEROCONF="$zeroconf"
 
     say "Starting iris..."
     docker compose pull -q
@@ -225,6 +300,10 @@ install_broker() {
     wait_for "$url/health" || {
         docker compose logs --tail 30 broker >&2 || true
         die "the broker did not answer at $url/health. Its log is above."
+    }
+    [ -n "$(docker compose ps -q --status running broker)" ] || {
+        docker compose logs --tail 30 broker >&2 || true
+        die "the broker is not running: something else answered at $url. Its log is above."
     }
     if [ "$with_agent" = yes ]; then
         say "Waiting for the first GPU reading..."
@@ -246,7 +325,8 @@ finish() {
 
     say ""
     say "iris is running: $public/ui/"
-    say "It only watches: nothing is queued or unloaded until you turn that on."
+    ! grep -q '^admission: *observe' iris.yaml ||
+        say "It only watches: nothing is queued or unloaded until you turn that on."
     say ""
     say "The dashboard asks for a token when you change something. In $dir:"
     say "    docker compose exec broker argus-iris token              # warm, unload, leases"
