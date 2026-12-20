@@ -594,6 +594,16 @@ class LeaseBook:
         ready.sort(key=lambda r: (aged(r), asked_for(r), holding[r.tenant], r.created_at))
         return ready
 
+    def _reserve(self, reserved: Counter[str], rec: LeaseRecord, node: str) -> None:
+        """Hold back what *rec* will take on *node*, not its full ``vram_mb``.
+
+        Admission fits a lease with :func:`_need`: the working set when its model is already resident, less memory
+        its tenant already holds. Reserving the full footprint keeps a smaller lease behind it off that room, or
+        sends it to evict for memory this one will not use.
+        """
+        state = self._nodes().get(node)
+        reserved[node] += _need(rec, state, self._granted(), self._leaving()) if state is not None else rec.vram_mb
+
     def _serve_queue(self, now: datetime) -> None:
         told = dict(self._yield_by)  # grace clocks already running
         self._withdraw_asks()
@@ -606,7 +616,7 @@ class LeaseBook:
                 continue
             if rec.lease_id in self._evicting:
                 if rec.node:
-                    reserved[rec.node] += rec.vram_mb
+                    self._reserve(reserved, rec, rec.node)
                 continue
             self._admit(rec, now, reserved)
         self._withdraw_asks()  # a waiter granted or moved to another node in this pass
@@ -653,7 +663,7 @@ class LeaseBook:
             self._withdraw_asks(covered=rec.lease_id)  # the plan makes room with every lease still granted
             rec.node = c.node
             self._say(rec, f"evicting {', '.join(v.id.split('/', 1)[1] for v in victims)} on {c.node} for {short} MB")
-            reserved[c.node] += rec.vram_mb
+            self._reserve(reserved, rec, c.node)
             log.info("admission_evicting", lease=rec.lease_id, node=c.node, short_mb=short, residents=ids)
             try:
                 self._evict(rec.lease_id, ids)
@@ -678,7 +688,7 @@ class LeaseBook:
         first = min(cands, key=still_short)  # ties keep placement order
         _, admissible = _fit(first.node, nodes.get(first.node), rec, granted, reserved[first.node], leaving)
         rec.node = first.node
-        reserved[first.node] += rec.vram_mb  # the head's reservation: nothing lower takes this node's memory
+        self._reserve(reserved, rec, first.node)  # the head's reservation: nothing lower takes what it will use
         self._say(
             rec,
             f"waiting for {_need(rec, nodes[first.node], granted, leaving) - (admissible or 0)} MB on {first.node}: "
@@ -841,7 +851,7 @@ class LeaseBook:
         how = "yield + evict" if victims else "yield"
         then = f", then evict {', '.join(v.id.split('/', 1)[1] for v in victims)}" if victims else ""
         rec.node = where.node
-        reserved[where.node] += rec.vram_mb
+        self._reserve(reserved, rec, where.node)
         who = ", ".join(f"{o.tenant}/{o.kind} ({o.priority})" for o in asked)
         self._say(rec, f"waiting on {where.node}: {how}: asked {who} to yield{then}")
         return True
