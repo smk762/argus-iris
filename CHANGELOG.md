@@ -32,6 +32,8 @@ Notable changes to `argus-iris`. Versions come from git tags via `hatch-vcs`.
 
 ### Added
 
+- `deploy/standalone/install.sh` installs iris with one command, and joins another GPU machine to a broker with the
+  command it prints.
 - `adapter: llama-cpp` for llama.cpp's `llama-server` (#208): the models it has loaded and whether it is working. A
   router is evicted with `POST /models/unload`, confirmed by NVML; a single-model server has no unload route and is
   freed only with `evict_by: stop`. Start it with `--metrics`, or iris's `/slots` read keeps it from sleeping. A new
