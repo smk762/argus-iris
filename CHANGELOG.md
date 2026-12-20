@@ -32,6 +32,8 @@ Notable changes to `argus-iris`. Versions come from git tags via `hatch-vcs`.
 
 ### Added
 
+- `deploy/standalone/install.sh` installs iris with one command, and joins another GPU machine to a broker with the
+  command it prints.
 - `IRIS_PAIRING_URL` sets the broker address in the Connect tab's command (`none`: there is none yet), for the Home
   Assistant add-on. The tab also says not to run it on a machine that already has an agent.
 - `adapter: llama-cpp` for llama.cpp's `llama-server` (#208): the models it has loaded and whether it is working. A
