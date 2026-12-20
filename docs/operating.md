@@ -58,6 +58,10 @@ to then passes the write guard under any host name, and the dashboard asks for n
 write route still needs its token, so the proxy must add it. Leave it unset everywhere else. The dashboard works under
 a path prefix either way; point the proxy at `/ui/`, with the trailing slash.
 
+`IRIS_PAIRING_URL` is the address other machines use for this broker, which the Connect tab puts in its command in
+place of the browser's guess. Set it to `none` while there is no such address (the port is not published), and the tab
+says so instead of showing a command. The Home Assistant add-on sets it.
+
 `IRIS_ZEROCONF=1` advertises the broker on the LAN over zeroconf (mDNS), as `_argus-iris._tcp` at its port, so a
 client such as the Home Assistant integration can offer it without a typed URL (ADR-0018). It is off by default, and
 does nothing while the broker listens on a loopback address. The TXT records are the package `version`, the

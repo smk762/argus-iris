@@ -108,3 +108,22 @@ def test_without_ingress_nothing_changed(monkeypatch: pytest.MonkeyPatch) -> Non
         ip = {"Origin": "http://192.168.1.5:8123", "Host": "192.168.1.5:8123", "Authorization": "Bearer tok"}
         assert c.post(warm, headers=ip).status_code == 404
         assert c.post(warm, headers={"Authorization": "Bearer tok"}).status_code == 404
+
+
+@pytest.mark.parametrize(
+    ("value", "told"),
+    [
+        (None, None),
+        ("", None),
+        ("192.0.2.4:8120", None),
+        ("http://192.0.2.4:8120/", "http://192.0.2.4:8120"),
+        ("none", "none"),
+    ],
+)
+def test_health_tells_the_dashboard_the_pairing_address(monkeypatch: pytest.MonkeyPatch, value, told) -> None:
+    if value is None:
+        monkeypatch.delenv("IRIS_PAIRING_URL", raising=False)
+    else:
+        monkeypatch.setenv("IRIS_PAIRING_URL", value)
+    with client(monkeypatch, ingress=True) as c:
+        assert c.get(f"{PREFIX}/health").json()["pairing_url"] == told

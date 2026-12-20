@@ -143,6 +143,8 @@
             <a href="https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html" target="_blank" rel="noopener">NVIDIA Container Toolkit</a>.
             The broker must reach its port 9110. Anyone who can reach that port can read the machine's GPU and container
             list, so keep it on your own network.</p>
+          <p class="meta">An agent reports to one broker. If the machine already runs one, for this broker or another,
+            don't run the command: leave it where it is. Two brokers over one GPU would each hand out the same VRAM.</p>
           <form class="manage-form" id="pair-form">
             <div class="field">
               <label for="pair-node">Name</label>
@@ -177,11 +179,16 @@
             no agent can reach the broker. In Home Assistant, open the add-on's <strong>Configuration</strong>, and under
             <strong>Network</strong> set 8120 and save. Then check that the address above is Home Assistant's own address on
             your network, not a remote-access one.</p>
+          <p class="notice" id="pair-closed" hidden><strong>Open the add-on's port first.</strong> No agent can reach
+            the broker yet. In Home Assistant, open the add-on's <strong>Configuration</strong>, under
+            <strong>Network</strong> set 8120, save and restart the add-on. The command then appears here.</p>
+          <div id="pair-run">
           <p><button type="button" class="btn" id="pair-token">Put the agent token in the command</button></p>
           <p class="result" id="pair-status" role="status"></p>
           <div class="snippet wrap">
             <pre tabindex="0"><code id="snippet-agent"></code></pre>
             <span class="copy"><button type="button" class="btn ghost copy-button" data-copy="snippet-agent" aria-label="Copy the agent command">Copy</button><span class="copy-tip" role="status"></span></span>
+          </div>
           </div>
           <p class="meta">The agent token lets an agent announce itself. It is not the token services use, and not the
             operator token; the command never holds those. Add <code>-e IRIS_AGENT_MANAGE_LABEL=1</code> to let iris start

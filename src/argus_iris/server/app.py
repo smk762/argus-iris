@@ -49,7 +49,15 @@ from argus_iris import guards
 from argus_iris.broker.actions import ActionError, EvictMode, EvictResult, WarmResult, evict_resident, warm_service
 from argus_iris.broker.advertise import Advertisement, Advertiser
 from argus_iris.broker.caller_token import NoAgentToken, ensure_caller_token, pairing_token
-from argus_iris.broker.config import BrokerConfig, NodeConfig, OperatorService, ingress, load_config, report_only
+from argus_iris.broker.config import (
+    BrokerConfig,
+    NodeConfig,
+    OperatorService,
+    ingress,
+    load_config,
+    pairing_url,
+    report_only,
+)
 from argus_iris.broker.leases import LeaseBook, LeaseConflict, LeaseRecord
 from argus_iris.broker.policy import Policy, load_policy
 from argus_iris.broker.probe import ProbeResult, probe
@@ -372,6 +380,8 @@ def create_app(
             "operator_token": bool(os.environ.get(config.operator_token_env, "").strip()),
             # A proxy in front adds the tokens (IRIS_INGRESS): the dashboard need not ask for them. Grants nothing.
             "ingress": behind_ingress,
+            # Where another machine reaches this broker, when the operator's setup knows better than the browser.
+            "pairing_url": pairing_url(),
             "polls": broker.polls,
             "leases": {"active": len(broker.leases.active()), "tenants": len(broker.leases.tenants)},
             "agents": {name: s.reachable for name, s in broker.nodes.items()},
