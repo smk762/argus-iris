@@ -105,7 +105,17 @@ def test_broker_only_starts_no_agent(run):
     assert "compose up -d broker" in docker and "--gpus" not in docker
 
 
-AGENT = ("agent", "--broker", "http://192.0.2.5:8120", "--token", "agent-tok", "--node", "box", "--address", "192.0.2.9")
+AGENT = (
+    "agent",
+    "--broker",
+    "http://192.0.2.5:8120",
+    "--token",
+    "agent-tok",
+    "--node",
+    "box",
+    "--address",
+    "192.0.2.9",
+)
 
 
 def test_a_machine_with_an_agent_is_left_alone(run):
