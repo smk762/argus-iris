@@ -4,12 +4,6 @@ Notable changes to `argus-iris`. Versions come from git tags via `hatch-vcs`.
 
 ## [Unreleased]
 
-### Fixed
-
-- On a node whose `agent_url` is on loopback, a port published only on that address is now used for registered
-  services and the directory, instead of being reported as unreachable. `/directory/{peer}` and `/directory/sd` give
-  it only to callers on loopback (#245, ADR-0028).
-
 ## [0.6.0] - 2026-12-20
 
 ### Security: read before upgrading
@@ -66,6 +60,9 @@ Notable changes to `argus-iris`. Versions come from git tags via `hatch-vcs`.
 
 ### Fixed
 
+- On a node whose `agent_url` is on loopback, a port published only on that address is now used for registered
+  services and the directory, instead of being reported as unreachable. `/directory/{peer}` and `/directory/sd` give
+  it only to callers on loopback (#245, ADR-0028).
 - Resuming (or forgetting) a queued lease no longer drops its eviction from the book while the eviction is still
   running. A lease for the model being unloaded was granted as if it were loaded, and could not fit once it was gone.
 - A lease naming a model is no longer placed on a single-model llama.cpp server that serves another one while a server
