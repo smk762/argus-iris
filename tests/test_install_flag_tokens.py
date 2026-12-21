@@ -9,8 +9,8 @@ from __future__ import annotations
 
 import ast
 import importlib.util
-from pathlib import Path
 import sys
+from pathlib import Path
 
 INSTALL_TESTS = Path(__file__).with_name("test_install_script.py")
 
