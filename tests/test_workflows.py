@@ -348,10 +348,9 @@ def test_changelog_has_no_duplicate_headings_within_a_version() -> None:
         elif line.startswith("### ") and version is not None:
             headings_by_version[version].append(line)
 
-    duplicates = {
-        ver: [h for h in heads if heads.count(h) > 1]
-        for ver, heads in headings_by_version.items()
-        if len(heads) != len(set(heads))
-    }
+    duplicates = {}
+    for ver, heads in headings_by_version.items():
+        if len(heads) != len(set(heads)):
+            duplicates[ver] = [h for h in heads if heads.count(h) > 1]
     assert not duplicates, f"Duplicate headings in changelog: {duplicates}"
 
