@@ -4,6 +4,11 @@ Notable changes to `argus-iris`. Versions come from git tags via `hatch-vcs`.
 
 ## [Unreleased]
 
+### Fixed
+
+- `/health` no longer echoes userinfo from `IRIS_PAIRING_URL`. The route needs no token, so a URL written as
+  `user:password@host` is returned without the credentials (#250).
+
 ## [0.6.0] - 2026-12-20
 
 ### Security: read before upgrading

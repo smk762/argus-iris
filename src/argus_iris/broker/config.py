@@ -10,7 +10,7 @@ import os
 import re
 from pathlib import Path
 from typing import Annotated, Literal
-from urllib.parse import urlsplit
+from urllib.parse import urlsplit, urlunsplit
 
 import yaml
 from argus_cortex.peers import PEER_NAME_PATTERN
@@ -295,9 +295,19 @@ def pairing_url() -> str | None:
     """``IRIS_PAIRING_URL``: the address other machines use for this broker, for the dashboard's pairing command,
     where the page's own address cannot say (behind ingress it is Home Assistant's, or a remote-access name). ``none``
     says there is no such address yet: the port is not published. None (unset, or not an http URL) leaves the
-    dashboard to work it out."""
+    dashboard to work it out. Userinfo is stripped: ``/health`` needs no token, so it must not echo a password."""
     value = os.environ.get("IRIS_PAIRING_URL", "").strip().rstrip("/")
-    return value if value == "none" or value.startswith(("http://", "https://")) else None
+    if value == "none":
+        return "none"
+    if not value.startswith(("http://", "https://")):
+        return None
+    parts = urlsplit(value)
+    if "@" not in parts.netloc:
+        return value
+    hostport = parts.netloc.rsplit("@", 1)[1]
+    if not hostport:
+        return None
+    return urlunsplit((parts.scheme, hostport, parts.path, parts.query, parts.fragment)).rstrip("/") or None
 
 
 def load_config(path: str | os.PathLike[str] | None = None) -> BrokerConfig:
