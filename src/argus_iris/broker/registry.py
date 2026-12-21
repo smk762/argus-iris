@@ -175,13 +175,16 @@ class Grandfathered:
 
     def covers(self, reg: Registration, resident: TenantResident, node: str, container_id: str | None) -> bool:
         """This placement is one the saved registration had. A resident that names no container was found by the
-        registering process's container id, so only a saved id will do."""
+        registering process's container id, so only a saved id will do. With no container known it is a host process
+        on the saved node: only a registrant that had no container was one."""
         if resident.model_dump_json() not in self.residents or reg.manifest.node != self.node:
             return False
         if f"{resident.name}@{node}" in self.done:
             return False
-        if resident.container or container_id is None:
+        if resident.container:
             return True
+        if container_id is None:
+            return not self.containers
         return any(_same_id(container_id, saved) for saved in self.containers)
 
 
