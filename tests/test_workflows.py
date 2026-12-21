@@ -212,8 +212,10 @@ def test_brand_runs_only_the_pinned_checker() -> None:
 
 def test_every_way_round_the_checker_pin_is_caught() -> None:
     good = {
-        "run": f'checker={CHECKER}\necho "$DH_SHARED_CHECKER_SHA256  $checker" | sha256sum --check --strict -\n'
-        'node "$checker" --check .\n'
+        "run": (
+            f'checker={CHECKER}\necho "$DH_SHARED_CHECKER_SHA256  $checker" | sha256sum --check --strict -\n'
+            'node "$checker" --check .\n'
+        )
     }
     assert _checker_step_problems({"steps": [good]}) == []
     check = 'echo "$DH_SHARED_CHECKER_SHA256  $checker" | sha256sum --check --strict -'
