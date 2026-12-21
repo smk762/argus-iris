@@ -353,4 +353,3 @@ def test_changelog_has_no_duplicate_headings_within_a_version() -> None:
         if len(heads) != len(set(heads)):
             duplicates[ver] = [h for h in heads if heads.count(h) > 1]
     assert not duplicates, f"Duplicate headings in changelog: {duplicates}"
-
