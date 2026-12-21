@@ -118,6 +118,9 @@ def test_without_ingress_nothing_changed(monkeypatch: pytest.MonkeyPatch) -> Non
         ("192.0.2.4:8120", None),
         ("http://192.0.2.4:8120/", "http://192.0.2.4:8120"),
         ("none", "none"),
+        ("http://user:secret@192.0.2.4:8120/", "http://192.0.2.4:8120"),
+        ("https://user:secret@broker.example:8120", "https://broker.example:8120"),
+        ("http://user:secret@", None),
     ],
 )
 def test_health_tells_the_dashboard_the_pairing_address(monkeypatch: pytest.MonkeyPatch, value, told) -> None:
@@ -126,4 +129,8 @@ def test_health_tells_the_dashboard_the_pairing_address(monkeypatch: pytest.Monk
     else:
         monkeypatch.setenv("IRIS_PAIRING_URL", value)
     with client(monkeypatch, ingress=True) as c:
-        assert c.get(f"{PREFIX}/health").json()["pairing_url"] == told
+        body = c.get(f"{PREFIX}/health").json()
+        assert body["pairing_url"] == told
+        dumped = str(body)
+        assert "secret" not in dumped
+        assert "user:secret" not in dumped
