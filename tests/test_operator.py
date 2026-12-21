@@ -247,7 +247,7 @@ async def test_a_timeout_gives_firewall_rules_for_each_system(monkeypatch):
     assert "11434" in text
 
 
-@pytest.mark.parametrize("url", ["ftp://x/", "http:///nohost", "http://u:p@h/", "http://h:99999/"])
+@pytest.mark.parametrize("url", ["ftp://x/", "http:///nohost", "http://u:p@h/", "http://h:99999/", "http://h:0/"])
 async def test_urls_iris_cannot_use_stop_at_parse(url):
     async with httpx.AsyncClient() as client:
         out = await probe(url, client)
@@ -261,6 +261,14 @@ def test_the_probe_route_answers_with_steps_and_hints(env, monkeypatch):
     body = r.json()
     assert r.status_code == 200 and body["ok"] is False
     assert body["hints"][0]["try"] and body["docs"][0].endswith("operating.md#troubleshooting")
+
+
+def test_probe_route_rejects_port_zero(env):
+    client = client_for(make_broker())
+    r = client.post("/operator/probe", json={"url": "http://127.0.0.1:0/health"}, headers=OP)
+    body = r.json()
+    assert r.status_code == 200 and body["ok"] is False
+    assert body["steps"] == [{"step": "parse", "ok": False, "detail": "the port is not a number from 1 to 65535"}]
 
 
 # --- release review (#144) ---------------------------------------------------------------------------------------
