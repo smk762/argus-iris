@@ -8,6 +8,10 @@ Notable changes to `argus-iris`. Versions come from git tags via `hatch-vcs`.
 
 - `/health` no longer echoes userinfo from `IRIS_PAIRING_URL`. The route needs no token, so a URL written as
   `user:password@host` is returned without the credentials (#250).
+- A tenant with no manifest can no longer claim `realtime` (or any class above `interactive`) by asking for it: its
+  class is clamped to the new `unregistered_priority_ceiling` (default `interactive`), as a manifest's kind clamps its
+  own tenant's. A service that needs `realtime` registers a manifest whose kind declares it, or the operator raises
+  the ceiling.
 ### Changed
 
 - Requires argus-cortex 0.23 (`>=0.23.0,<0.24`; was 0.22), and CI calls argus-ci at `v1.4.0`. The suite-rules baseline

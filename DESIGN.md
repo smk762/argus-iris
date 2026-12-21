@@ -373,8 +373,10 @@ makes it fall back to its local lease; any other 4xx raises in the caller. So "b
 `LeaseRequest.priority` and `.preemptible` are `None` unless the caller set them; iris fills them from the manifest's
 kind, else `interactive` and not preemptible. For a tenant with a manifest, the kind's class (`interactive` for a kind
 it does not declare) is a ceiling: a higher class asked for is clamped down to it, so only a kind that declares
-`realtime` gets it, and a preemptible kind stays preemptible whatever the caller sends. An open policy window still
-sets the class.
+`realtime` gets it, and a preemptible kind stays preemptible whatever the caller sends. A tenant with no manifest is
+held to `unregistered_priority_ceiling` (default `interactive`) the same way, so a caller that holds only the shared
+token cannot claim `realtime`: the class a caller sends is a request iris clamps, never a grant. An open policy window
+still sets the class.
 
 ## Client: argus-cortex
 

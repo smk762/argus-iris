@@ -218,6 +218,23 @@ def test_a_registered_tenant_cannot_ask_above_its_manifest_class(world):
     assert ask(book, kind="other", vram_mb=100, priority="realtime").priority == "interactive"
 
 
+def test_a_tenant_without_a_manifest_cannot_claim_realtime(monkeypatch):
+    # Any holder of the shared caller token can name any tenant; with no manifest it is held to the configured
+    # ceiling (interactive by default), so realtime, reserved for a tenant whose manifest declares it, is clamped.
+    monkeypatch.setenv("ARGUS_GPU_BROKER_TOKEN", "tok")
+    broker = broker_with({n: node(n) for n in CONFIG.nodes})
+    client = TestClient(create_app(broker=broker, poll=False), headers={"Authorization": "Bearer tok"})
+    body = {"tenant": "nobody-registered", "target": "ollama:qwen3:8b", "vram_mb": 100, "priority": "realtime"}
+    rt = client.post("/leases", json=body).json()["lease_id"]
+    lo = client.post("/leases", json={**body, "priority": "batch"}).json()["lease_id"]
+    listed = {r["lease_id"]: r["priority"] for r in client.get("/leases").json()}
+    assert (listed[rt], listed[lo]) == ("interactive", "batch")
+    # An operator can lower the ceiling, and a request that names no class gets the ceiling if it is lower.
+    low = LeaseBook(CONFIG.model_copy(update={"unregistered_priority_ceiling": "batch"}), dict, clock=Clock())
+    assert ask(low, tenant="nobody", target="ollama:x", priority="realtime").priority == "batch"
+    assert ask(low, tenant="nobody", target="ollama:x").priority == "batch"
+
+
 def test_register_says_whether_the_manifest_changed(world):
     book, _, _ = world
     assert book.register(MANIFEST) is True

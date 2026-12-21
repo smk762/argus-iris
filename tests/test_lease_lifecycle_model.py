@@ -57,6 +57,8 @@ CONFIG = BrokerConfig.model_validate(
         "admission_min_idle_s": MIN_IDLE_S,
         "lease_stall_s": STALL_S,
         "lease_stall_reclaim": True,
+        # Tenants here have no manifest, and these tests ask for realtime: lift the default (interactive) ceiling.
+        "unregistered_priority_ceiling": "realtime",
     }
 )
 TENANTS = ("a", "b")

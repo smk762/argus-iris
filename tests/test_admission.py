@@ -23,6 +23,8 @@ BASE = {
     ],
     "admission": "enforce",
     "admission_min_idle_s": 60,
+    # Tenants here have no manifest, and these tests ask for realtime: lift the default (interactive) ceiling.
+    "unregistered_priority_ceiling": "realtime",
 }
 
 
