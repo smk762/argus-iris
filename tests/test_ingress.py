@@ -70,8 +70,8 @@ def test_the_scripts_name_no_absolute_path() -> None:
     """A fetch or link to "/x" would leave the prefix. Paths in prose (help text, comments) are not requests."""
     for script in ("app.js", "manage.js", "token.js"):
         src = (UI / script).read_text()
-        assert not re.findall(r"""(?:fetch|EventSource|new URL)\(\s*["'`]/""", src), script
-        assert not re.findall(r"""(?:href|src|action)\s*=\s*["'`]/(?!/)""", src), script
+        assert not re.findall(r"""(?:fetch|EventSource|new URL|XMLHttpRequest\.open|Request|window\.open)\(\s*["'`]/""", src), script
+        assert not re.findall(r"""(?:href|src|action)\s*=\s*["'`]/""", src), script
 
 
 def test_ingress_lets_a_same_host_write_through_and_still_needs_the_token(monkeypatch: pytest.MonkeyPatch) -> None:
