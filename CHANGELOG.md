@@ -366,6 +366,14 @@ Notable changes to `argus-iris`. Versions come from git tags via `hatch-vcs`.
 - An NVML sampling failure no longer empties the agent's container and cgroup caches.
 - `tests/test_image.py` reads continued Dockerfile lines, `FROM --platform=...`, `$VAR` args and `COPY --chown ...
   --from=`, treats a service with no `user` as its image's user, and sees a socket exposed through `/run` or `/var/run`.
+- Octopus deploys no longer finish "with warnings" on a host where the broker and the agent share a compose project: compose reported each as the other's orphan.
+- A directory entry recreated at another address (published port or `argus.health` path) no longer keeps the old address's health: it is ranked as unread and probed on the next round instead of a whole `directory_health_s` later.
+- The dashboard clears the summary card and GPU count when the registry forgets the last node.
+- iris can pin, extend and unload an embedding-only Ollama model: Ollama refuses `/api/generate` for one with 400, so
+  its keep_alive now goes through `/api/embed` with an empty input.
+- A malformed `/api/tags` body no longer drops an Ollama service whose `/api/ps` answered: its model list reads as
+  unknown.
+- The service directory reads a 503 as `starting` even when its body says `ok`.
 
 ### Removed
 
@@ -378,17 +386,6 @@ Notable changes to `argus-iris`. Versions come from git tags via `hatch-vcs`.
   `xtts-<node>`, both answering target `xtts`. The example policy matches `rtx4060/xtts-rtx4060`. A broker whose own
   config still lists echo with `token_env: ECHO_ADMIN_TOKEN` needs the token in the suite file, or the entries dropped
   once its engines register (`ARGUS_GPU_BROKER_URL` set on them). `ARGUS_ADMIN_TOKEN` stays for configured services.
-
-### Fixed
-
-- Octopus deploys no longer finish "with warnings" on a host where the broker and the agent share a compose project: compose reported each as the other's orphan.
-- A directory entry recreated at another address (published port or `argus.health` path) no longer keeps the old address's health: it is ranked as unread and probed on the next round instead of a whole `directory_health_s` later.
-- The dashboard clears the summary card and GPU count when the registry forgets the last node.
-- iris can pin, extend and unload an embedding-only Ollama model: Ollama refuses `/api/generate` for one with 400, so
-  its keep_alive now goes through `/api/embed` with an empty input.
-- A malformed `/api/tags` body no longer drops an Ollama service whose `/api/ps` answered: its model list reads as
-  unknown.
-- The service directory reads a 503 as `starting` even when its body says `ok`.
 
 ## [0.2.4] - 2026-11-28
 
