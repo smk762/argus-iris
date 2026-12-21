@@ -121,6 +121,14 @@ def test_without_ingress_nothing_changed(monkeypatch: pytest.MonkeyPatch) -> Non
         ("http://user:secret@192.0.2.4:8120/", "http://192.0.2.4:8120"),
         ("https://user:secret@broker.example:8120", "https://broker.example:8120"),
         ("http://user:secret@", None),
+        # A bare scheme, or a scheme whose authority is only slashes, a query or a fragment, is not an address.
+        ("http://", None),
+        ("https://", None),
+        ("http:///", None),
+        ("http:////", None),
+        ("http:///broker", None),
+        ("https://?token=1", None),
+        ("http://#pair", None),
     ],
 )
 def test_health_tells_the_dashboard_the_pairing_address(monkeypatch: pytest.MonkeyPatch, value, told) -> None:
