@@ -61,7 +61,7 @@ def test_a_token_that_is_set_wins_and_nothing_is_written(standalone, monkeypatch
 
 
 def test_without_the_opt_in_nothing_is_generated_and_the_routes_stay_closed(standalone, monkeypatch):
-    monkeypatch.delenv(GENERATE_ENV)
+    monkeypatch.delenv(GENERATE_ENV, raising=False)
     client = TestClient(create_app(config(), poll=False))
     assert not standalone.exists()
     assert client.get("/health").json()["caller_token"] is False
