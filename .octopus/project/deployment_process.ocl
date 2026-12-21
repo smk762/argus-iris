@@ -12,9 +12,25 @@ step "render-broker-config" {
                   val=$(get_octopusvariable "$v"); [ -n "$val" ] && export "$v=$val"
                 done
                 src=$(get_octopusvariable "Octopus.Action.Package[iris-src].ExtractedPath")
-                if [ -d "$src/.octopus" ]; then REPO_DIR=$src; else REPO_DIR=$(ls -d "$src"/*/ | head -n1); REPO_DIR=${REPO_DIR%/}; fi
+                [ -n "$src" ] && [ -d "$src" ] || { echo "iris-src extract path is missing" >&2; exit 1; }
+                if [ -d "$src/.octopus" ]; then
+                  REPO_DIR=$src
+                else
+                  # Fail closed: ls order is not a choice, and an empty match must not run from /.
+                  REPO_DIR=
+                  n=0
+                  for d in "$src"/*/; do
+                    [ -d "$d" ] || continue
+                    n=$((n + 1))
+                    REPO_DIR=${d%/}
+                  done
+                  [ "$n" -eq 1 ] || { echo "iris-src extract must contain exactly one top-level directory" >&2; exit 1; }
+                  [ -d "$REPO_DIR/scripts/deploy" ] || [ -d "$REPO_DIR/.octopus/scripts" ] || { echo "iris-src extract lacks scripts/deploy and .octopus/scripts" >&2; exit 1; }
+                fi
+                [ -n "$REPO_DIR" ] || { echo "REPO_DIR is empty" >&2; exit 1; }
                 export IRIS_IN_OCTOPUS=1 REPO_DIR
                 scripts=$REPO_DIR/scripts/deploy; [ -d "$scripts" ] || scripts=$REPO_DIR/.octopus/scripts  # a release from before the move
+                [ -d "$scripts" ] && [ -f "$scripts/render-config.sh" ] || { echo "missing $scripts/render-config.sh" >&2; exit 1; }
                 bash "$scripts/render-config.sh"
                 EOT
             Octopus.Action.Script.ScriptSource = "Inline"
@@ -86,9 +102,25 @@ step "deploy-broker" {
                   val=$(get_octopusvariable "$v"); [ -n "$val" ] && export "$v=$val"
                 done
                 src=$(get_octopusvariable "Octopus.Action.Package[iris-src].ExtractedPath")
-                if [ -d "$src/.octopus" ]; then REPO_DIR=$src; else REPO_DIR=$(ls -d "$src"/*/ | head -n1); REPO_DIR=${REPO_DIR%/}; fi
+                [ -n "$src" ] && [ -d "$src" ] || { echo "iris-src extract path is missing" >&2; exit 1; }
+                if [ -d "$src/.octopus" ]; then
+                  REPO_DIR=$src
+                else
+                  # Fail closed: ls order is not a choice, and an empty match must not run from /.
+                  REPO_DIR=
+                  n=0
+                  for d in "$src"/*/; do
+                    [ -d "$d" ] || continue
+                    n=$((n + 1))
+                    REPO_DIR=${d%/}
+                  done
+                  [ "$n" -eq 1 ] || { echo "iris-src extract must contain exactly one top-level directory" >&2; exit 1; }
+                  [ -d "$REPO_DIR/scripts/deploy" ] || [ -d "$REPO_DIR/.octopus/scripts" ] || { echo "iris-src extract lacks scripts/deploy and .octopus/scripts" >&2; exit 1; }
+                fi
+                [ -n "$REPO_DIR" ] || { echo "REPO_DIR is empty" >&2; exit 1; }
                 export IRIS_IN_OCTOPUS=1 REPO_DIR
                 scripts=$REPO_DIR/scripts/deploy; [ -d "$scripts" ] || scripts=$REPO_DIR/.octopus/scripts  # a release from before the move
+                [ -d "$scripts" ] && [ -f "$scripts/deploy-broker.sh" ] || { echo "missing $scripts/deploy-broker.sh" >&2; exit 1; }
                 bash "$scripts/deploy-broker.sh"
                 EOT
             Octopus.Action.Script.ScriptSource = "Inline"
@@ -127,9 +159,25 @@ step "deploy-agents" {
                   val=$(get_octopusvariable "$v"); [ -n "$val" ] && export "$v=$val"
                 done
                 src=$(get_octopusvariable "Octopus.Action.Package[iris-src].ExtractedPath")
-                if [ -d "$src/.octopus" ]; then REPO_DIR=$src; else REPO_DIR=$(ls -d "$src"/*/ | head -n1); REPO_DIR=${REPO_DIR%/}; fi
+                [ -n "$src" ] && [ -d "$src" ] || { echo "iris-src extract path is missing" >&2; exit 1; }
+                if [ -d "$src/.octopus" ]; then
+                  REPO_DIR=$src
+                else
+                  # Fail closed: ls order is not a choice, and an empty match must not run from /.
+                  REPO_DIR=
+                  n=0
+                  for d in "$src"/*/; do
+                    [ -d "$d" ] || continue
+                    n=$((n + 1))
+                    REPO_DIR=${d%/}
+                  done
+                  [ "$n" -eq 1 ] || { echo "iris-src extract must contain exactly one top-level directory" >&2; exit 1; }
+                  [ -d "$REPO_DIR/scripts/deploy" ] || [ -d "$REPO_DIR/.octopus/scripts" ] || { echo "iris-src extract lacks scripts/deploy and .octopus/scripts" >&2; exit 1; }
+                fi
+                [ -n "$REPO_DIR" ] || { echo "REPO_DIR is empty" >&2; exit 1; }
                 export IRIS_IN_OCTOPUS=1 REPO_DIR
                 scripts=$REPO_DIR/scripts/deploy; [ -d "$scripts" ] || scripts=$REPO_DIR/.octopus/scripts  # a release from before the move
+                [ -d "$scripts" ] && [ -f "$scripts/deploy-agent.sh" ] || { echo "missing $scripts/deploy-agent.sh" >&2; exit 1; }
                 bash "$scripts/deploy-agent.sh"
                 EOT
             Octopus.Action.Script.ScriptSource = "Inline"
@@ -164,9 +212,25 @@ step "verify" {
                   val=$(get_octopusvariable "$v"); [ -n "$val" ] && export "$v=$val"
                 done
                 src=$(get_octopusvariable "Octopus.Action.Package[iris-src].ExtractedPath")
-                if [ -d "$src/.octopus" ]; then REPO_DIR=$src; else REPO_DIR=$(ls -d "$src"/*/ | head -n1); REPO_DIR=${REPO_DIR%/}; fi
+                [ -n "$src" ] && [ -d "$src" ] || { echo "iris-src extract path is missing" >&2; exit 1; }
+                if [ -d "$src/.octopus" ]; then
+                  REPO_DIR=$src
+                else
+                  # Fail closed: ls order is not a choice, and an empty match must not run from /.
+                  REPO_DIR=
+                  n=0
+                  for d in "$src"/*/; do
+                    [ -d "$d" ] || continue
+                    n=$((n + 1))
+                    REPO_DIR=${d%/}
+                  done
+                  [ "$n" -eq 1 ] || { echo "iris-src extract must contain exactly one top-level directory" >&2; exit 1; }
+                  [ -d "$REPO_DIR/scripts/deploy" ] || [ -d "$REPO_DIR/.octopus/scripts" ] || { echo "iris-src extract lacks scripts/deploy and .octopus/scripts" >&2; exit 1; }
+                fi
+                [ -n "$REPO_DIR" ] || { echo "REPO_DIR is empty" >&2; exit 1; }
                 export IRIS_IN_OCTOPUS=1 REPO_DIR
                 scripts=$REPO_DIR/scripts/deploy; [ -d "$scripts" ] || scripts=$REPO_DIR/.octopus/scripts  # a release from before the move
+                [ -d "$scripts" ] && [ -f "$scripts/verify.sh" ] || { echo "missing $scripts/verify.sh" >&2; exit 1; }
                 bash "$scripts/verify.sh"
                 EOT
             Octopus.Action.Script.ScriptSource = "Inline"

@@ -246,10 +246,12 @@ async def test_probe_and_lookup_order() -> None:
 
 
 def test_service_discovery_targets() -> None:
-    groups = {
-        g["labels"]["argus_peer"] + "@" + g["labels"].get("node", ""): g
-        for g in directory().service_discovery(local=True)
-    }
+    # Keying by peer@node would overwrite a second group for the same peer on one node, and set(groups) would still match.
+    found = directory().service_discovery(local=True)
+    assert len(found) == 4
+    keys = [g["labels"]["argus_peer"] + "@" + g["labels"].get("node", "") for g in found]
+    assert len(set(keys)) == len(found)
+    groups = dict(zip(keys, found, strict=True))
     assert set(groups) == {"nudenet@rtx3090", "singguard@rtx3090", "lens@rtx3090", "nudenet@rtx4060"}
     g = groups["lens@rtx3090"]
     assert g["targets"] == ["192.0.2.10:8100"] and g["labels"]["argus_health_path"] == "/healthz"

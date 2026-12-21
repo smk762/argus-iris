@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import re
+import shlex
 import shutil
 import subprocess
 from pathlib import Path
@@ -127,15 +128,53 @@ def test_a_machine_with_an_agent_is_left_alone(run):
     assert "run -d" not in docker and "rm -f" not in docker
 
 
+def _flags_are_arguments(command: str, flags: str) -> bool:
+    """True when every shell word of flags is its own argument of command.
+
+    `flags in command` is not enough: "-e" is a substring of "--env", and "-v" of another flag's value.
+    """
+    tokens = shlex.split(command)
+    want = shlex.split(flags)
+    return bool(want) and all(flag in tokens for flag in want)
+
+
+# `$` is not excluded. The old class stopped at a shell variable, so that whole flag line was never checked.
+_PAIR_FLAGS = re.compile(r'^\s+"(-[^"]+)",$', re.M)
+
+
 def test_the_agent_starts_like_the_dashboards_command(run):
     done, docker = run(*AGENT)
     assert done.returncode == 0, done.stderr
-    started = next(line for line in docker.splitlines() if line.startswith("run -d"))
-    pair_js = (ROOT / "src/argus_iris/ui/pair.js").read_text()
-    for flags in re.findall(r'^\s+"(-[^"$]+)",$', pair_js, re.M) + ["--name iris-agent --restart unless-stopped"]:
-        assert flags in started
-    assert "-p 192.0.2.9:9110:9110" in started and "argus-iris:0.6.0 " in started
+    # "-d" has to be its own argument: startswith("run -d") also matches "run -detach".
+    started = next((line for line in docker.splitlines() if shlex.split(line)[:2] == ["run", "-d"]), None)
+    assert started, docker
+    matched = _PAIR_FLAGS.findall((ROOT / "src/argus_iris/ui/pair.js").read_text())
+    assert matched, "pair.js flag lines were not extracted"
+    for flags in matched + ["--name iris-agent --restart unless-stopped"]:
+        assert _flags_are_arguments(started, flags), flags
+    tokens = shlex.split(started)
+    assert "-p" in tokens and "192.0.2.9:9110:9110" in tokens and "ghcr.io/smk762/argus-iris:0.6.0" in tokens
     assert "agent-tok" not in docker  # passed through the environment, not on docker's command line
+
+
+def test_a_bare_flag_is_not_satisfied_by_a_substring():
+    # The characters of a missing flag can still sit inside another argument, which used to pass `flags in started`.
+    started = "run -detach --env KEEP=1 --volume /tmp/-v"
+    assert "-e" in started and "-v" in started and started.startswith("run -d")
+    assert not _flags_are_arguments(started, "-e")
+    assert not _flags_are_arguments(started, "-v")
+    assert shlex.split(started)[:2] != ["run", "-d"]
+    present = "run -d -e NVIDIA_DRIVER_CAPABILITIES=utility,compute --name iris-agent"
+    assert _flags_are_arguments(present, "-e NVIDIA_DRIVER_CAPABILITIES=utility,compute")
+    assert not _flags_are_arguments(present, "--restart unless-stopped")
+
+
+def test_a_shell_variable_does_not_drop_the_flag_line():
+    sample = '    "-e IRIS_AGENT_NODE=$node",\n    "-v /var/run/docker.sock:/var/run/docker.sock",\n'
+    assert _PAIR_FLAGS.findall(sample) == [
+        "-e IRIS_AGENT_NODE=$node",
+        "-v /var/run/docker.sock:/var/run/docker.sock",
+    ]
 
 
 def test_an_agent_the_broker_cannot_read_is_removed(run):
