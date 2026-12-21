@@ -349,11 +349,13 @@ def test_an_operator_node_that_moves_forgets_what_was_learnt_on_the_old_machine(
     client = client_for(broker)
     client.put("/operator/nodes/lab", json={"agent_url": "http://192.168.1.20:9110"}, headers=OP)
     broker.peaks["lab/comfy"] = 20000
+    broker.peaks["lab/ollama"] = 15000
     broker.peaks["gpu0/ollama"] = 5000
     client.put("/operator/nodes/lab", json={"agent_url": "http://192.168.1.20:9110"}, headers=OP)  # unchanged
     assert broker.peaks["lab/comfy"] == 20000
+    assert broker.peaks["lab/ollama"] == 15000
     client.put("/operator/nodes/lab", json={"agent_url": "http://192.168.1.99:9110"}, headers=OP)
-    assert "lab/comfy" not in broker.peaks and broker.peaks["gpu0/ollama"] == 5000
+    assert "lab/comfy" not in broker.peaks and "lab/ollama" not in broker.peaks and broker.peaks["gpu0/ollama"] == 5000
     assert broker.nodes["lab"].agent_url == "http://192.168.1.99:9110"
 
 
