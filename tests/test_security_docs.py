@@ -1,5 +1,6 @@
 """Security notes operators rely on. The sentences are the contract these pages make."""
 
+import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -27,6 +28,7 @@ def test_lan_bind_names_open_reads_and_token_gated_config_and_containers() -> No
     start = text.index('echo "IRIS_BIND=0.0.0.0"')
     section = text[start : text.index("## Without Docker", start)]
     open_reads = section.split("need no token", 1)[1].split(".", 1)[0]
+    tokens = {tok.strip() for tok in re.split(r"[,`]", open_reads)}
     for path in (
         "/health",
         "/nodes",
@@ -39,7 +41,7 @@ def test_lan_bind_names_open_reads_and_token_gated_config_and_containers() -> No
         "/directory/sd",
         "/metrics",
     ):
-        assert f"GET {path}" in open_reads, path
+        assert f"GET {path}" in tokens, path
     assert "dashboard's files" in open_reads
     assert "GET /config" not in open_reads
     assert "GET /containers/json" not in open_reads
