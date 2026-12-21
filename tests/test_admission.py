@@ -245,6 +245,37 @@ def test_the_queue_serves_by_class_and_the_head_keeps_its_reservation():
     assert (inter.state, batch.state, small.state) == ("granted", "queued", "queued")
 
 
+def test_a_waiting_lease_reserves_what_it_will_take_not_its_full_footprint():
+    """The head's reservation is what admission will charge it, not ``vram_mb``.
+
+    A model already resident costs only the working set. Reserving the full footprint while that lease waits on an
+    eviction holds a smaller one off the room beside the working set.
+    """
+    w = World()
+    pin = GpuConstraints(node="rtx4060")
+    loaded = res("rtx4060", "ollama-rtx4060", 4000, model="qwen3:8b", idle=10)
+    w.nodes["rtx4060"] = node("rtx4060", 500, [loaded, res("rtx4060", "xtts", 2000, idle=900)])
+    w.nodes["gtx1070"] = node("gtx1070", 0)
+    w.book._evict = None  # queue both before any eviction starts
+    head = w.ask(target="ollama:qwen3:8b", vram_mb=6000, model_mb=4000, priority="interactive", constraints=pin)
+    small = w.ask(target="ollama:other", vram_mb=400, priority="background", constraints=pin)
+    assert head.state == small.state == "queued"
+
+    def evict(lid: str, ids: list[str]) -> None:
+        w.evicted.append((lid, ids))
+        # xtts is gone; the model the head needs stays loaded. 2500 covers its 2000 MB working set, not its 6000.
+        w.nodes["rtx4060"] = node("rtx4060", 2500, [loaded])
+
+    w.book._evict = evict
+    w.book.tick()
+    assert w.evicted == [(head.lease_id, ["rtx4060/xtts"])]
+    assert head.state == "queued" and head.lease_id in w.book._evicting
+    assert small.state == "granted"  # 2500 - the head's 2000 leaves 500, and 400 fits beside it
+
+    behind = w.ask(target="ollama:third", vram_mb=100, priority="background", constraints=pin)
+    assert behind.state == "granted"  # still evicting: the head keeps reserving its working set, not 6000
+
+
 def test_waiting_raises_a_lease_a_class_per_aging_period():
     w = World()
     w.nodes = {"rtx4060": node("rtx4060", 0), "gtx1070": node("gtx1070", 0)}
