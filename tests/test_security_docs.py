@@ -83,4 +83,3 @@ def test_fail_open_does_not_hold_for_auth_failures() -> None:
     assert "fail-open guarantee does not hold for auth failures" in text
     assert "auth misconfiguration is" in text and "hard failure" in text
     assert "stops GPU jobs" in text
-
