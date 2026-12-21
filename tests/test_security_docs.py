@@ -21,6 +21,37 @@ def test_agent_reads_are_not_an_open_snapshot_for_prometheus() -> None:
     assert "behind the broker→agent token" in text
 
 
+def test_lan_bind_names_open_reads_and_token_gated_config_and_containers() -> None:
+    """IRIS_BIND=0.0.0.0 must say which reads are open, and that config and container listings are not."""
+    text = (ROOT / "docs" / "install.md").read_text()
+    start = text.index('echo "IRIS_BIND=0.0.0.0"')
+    section = text[start : text.index("## Without Docker", start)]
+    open_reads = section.split("need no token", 1)[1].split(".", 1)[0]
+    for path in (
+        "/health",
+        "/nodes",
+        "/residents",
+        "/services",
+        "/leases",
+        "/queue",
+        "/events",
+        "/directory",
+        "/directory/sd",
+        "/metrics",
+    ):
+        assert f"GET {path}" in open_reads, path
+    assert "dashboard's files" in open_reads
+    assert "GET /config" not in open_reads
+    assert "GET /containers/json" not in open_reads
+    assert "labelled containers" in section
+    assert "peer addresses" in section
+    assert "GET /config" in section
+    assert "caller token" in section
+    assert "GET /containers/json" in section
+    assert "GET /snapshot" in section
+    assert "broker→agent token" in section
+
+
 def test_the_docker_socket_is_described_as_root_equivalent() -> None:
     text = (ROOT / "docs" / "compatibility.md").read_text()
     assert "host-root-equivalent" in text
