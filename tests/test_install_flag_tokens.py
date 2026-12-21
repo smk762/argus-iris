@@ -26,9 +26,7 @@ def _dashboard_test_body() -> str:
             segment = ast.get_source_segment(source, node)
             if segment is not None:
                 return segment
-    raise ValueError(
-        f"Function test_the_agent_starts_like_the_dashboards_command not found in {INSTALL_TESTS}"
-    )
+    raise ValueError(f"Function test_the_agent_starts_like_the_dashboards_command not found in {INSTALL_TESTS}")
 
 
 def _load_install_tests():
@@ -98,4 +96,3 @@ def test_dashboard_test_body_exact_extraction(monkeypatch, tmp_path):
     async_body = _dashboard_test_body()
     assert "async_target_body = True" in async_body
     assert "TrailingClass" not in async_body
-
