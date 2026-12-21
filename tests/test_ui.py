@@ -288,7 +288,12 @@ def test_approving_a_node_sends_its_address_with_the_operator_token(status: int)
     [
         ("ollama", "http://lab:11434/ollama", "http://lab:11434/ollama", "/ollama"),
         ("comfyui", "https://lab/proxy/comfy/", "https://lab/proxy/comfy", "/proxy/comfy/"),
-        ("ollama", "http://lab:11434/api/tags", "http://lab:11434", "/api/tags"),  # the probe path itself is not a prefix
+        (
+            "ollama",
+            "http://lab:11434/api/tags",
+            "http://lab:11434",
+            "/api/tags",
+        ),  # the probe path itself is not a prefix
         ("argus-http", "http://lab:8100/v1/health", "http://lab:8100", "/v1/health"),
         ("ollama", "http://lab:11434", "http://lab:11434", ""),
     ],
