@@ -597,9 +597,17 @@ def test_a_loopback_only_port_is_placed_on_a_one_machine_loopback_node() -> None
     assert placed["xtts"].service == "xtts"
     assert placed["xtts"].reason is None
     # The port moves to the LAN: same URL, so the service object is kept, but it is no longer this machine's only.
+    # That exposure change is what peers can reach, so reconcile reports it (and the reverse).
+    held = reg.services[0]
     xtts.ports[0].ips = ["0.0.0.0"]
-    assert not reg.reconcile()
+    assert reg.reconcile()
+    assert reg.services[0] is held
     assert [s.this_machine_only for s in reg.services] == [False]
+    xtts.ports[0].ips = ["127.0.0.1"]
+    assert reg.reconcile()
+    assert reg.services[0] is held
+    assert [s.this_machine_only for s in reg.services] == [True]
+    assert not reg.reconcile()
 
 
 def test_a_loopback_agent_url_alone_is_not_the_brokers_machine() -> None:
