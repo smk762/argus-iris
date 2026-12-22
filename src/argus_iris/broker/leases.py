@@ -109,18 +109,23 @@ def _rank(priority: str) -> int:
     return PRIORITY_CLASSES.index(priority)
 
 
-def _class_for(req: LeaseRequest, manifest: TenantManifest | None, kind: TenantKind | None) -> PriorityClass:
-    """The request's class, held to its manifest's: a registered tenant may pass a lower class, never a higher one.
+def _class_for(
+    req: LeaseRequest, manifest: TenantManifest | None, kind: TenantKind | None, unregistered: PriorityClass
+) -> PriorityClass:
+    """The request's class, held to a ceiling: a tenant may pass a lower class, never a higher one.
 
     The manifest's kind sets the ceiling, ``interactive`` for a kind it does not declare, so ``realtime`` is only for
-    a kind that declares it. A tenant with no manifest has no ceiling to hold it to and keeps the class it asked for.
+    a kind that declares it. A tenant with no manifest is held to *unregistered* (``unregistered_priority_ceiling``),
+    so the class a caller asks for is a request iris clamps, never a grant.
     """
     default: PriorityClass = kind.priority if kind else "interactive"
+    ceiling = default
+    if manifest is None:
+        ceiling = unregistered
+        default = default if _rank(default) >= _rank(unregistered) else unregistered
     if req.priority is None:
         return default
-    if manifest is None:
-        return req.priority
-    return req.priority if _rank(req.priority) >= _rank(default) else default
+    return req.priority if _rank(req.priority) >= _rank(ceiling) else ceiling
 
 
 class LeaseRecord(BaseModel):
@@ -460,7 +465,7 @@ class LeaseBook:
             # The caller's figure wins; a caller that sends none gets its manifest's declared footprint.
             "vram_mb": req.vram_mb or (kind.vram_mb if kind else 0),
             "model_mb": req.model_mb if req.vram_mb else (kind.model_mb if kind else None),
-            "priority": _class_for(req, manifest, kind),
+            "priority": _class_for(req, manifest, kind, self.config.unregistered_priority_ceiling),
             # A preemptible kind stays preemptible: a caller can opt in, never out.
             "preemptible": bool(kind and kind.preemptible)
             or (req.preemptible if req.preemptible is not None else False),

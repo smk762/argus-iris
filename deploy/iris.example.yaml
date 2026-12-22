@@ -61,6 +61,7 @@ lease_stall_reclaim: false       # true: also end a stalled lease that blocks th
 # Preemption by priority (with admission: enforce). false only logs whom iris would ask (lease_would_yield).
 preempt_by_priority: false       # true: a waiting higher class asks preemptible batch/background leases to yield
 yield_grace_s: 120               # a lease that was asked ends this long after it was told, whatever it heartbeats
+unregistered_priority_ceiling: interactive  # highest class a tenant with no manifest gets; realtime needs a manifest
 pinned: []                    # resident ids (fnmatch) admission never evicts, e.g. "gtx1070/ollama-gtx1070/qwen3:8b"
 
 # Self-registration. A tenant's gpu-tenant.yaml residents become services once an agent reports their containers (node

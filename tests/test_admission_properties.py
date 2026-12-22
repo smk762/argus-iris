@@ -44,6 +44,8 @@ def config(**over) -> BrokerConfig:
         for sid, (adapter, _) in SERVICES.items()
     ]
     base = {"nodes": {NODE: {"agent_url": "http://n1:9110"}}, "services": services, "admission": "enforce"}
+    # Tenants here have no manifest, and these tests ask for realtime: lift the default (interactive) ceiling.
+    base["unregistered_priority_ceiling"] = "realtime"
     return BrokerConfig.model_validate(base | over)
 
 

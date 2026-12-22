@@ -217,6 +217,10 @@ class BrokerConfig(BaseModel):
     preempt_by_priority: bool = False
     # A lease asked to yield for a higher class ends this long after the first heartbeat reply that asked it.
     yield_grace_s: float = Field(120.0, gt=0, le=3600)
+    # The highest class a tenant with no manifest may ask for: a higher one is clamped down to it, as a manifest's
+    # kind clamps its own tenant's. "realtime" is meant for a tenant whose manifest declares it (a2f), so the default
+    # keeps a caller holding only the shared token from claiming it.
+    unregistered_priority_ceiling: Literal["realtime", "interactive", "batch", "background"] = "interactive"
     # Tenant name -> its own containers. Admission counts the VRAM a tenant's own process already holds toward that
     # tenant's in-process leases, and never evicts a tenant's residents for its own lease (#36).
     tenants: dict[str, TenantConfig] = Field(default_factory=dict)
