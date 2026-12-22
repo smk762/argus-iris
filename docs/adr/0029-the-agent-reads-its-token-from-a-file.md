@@ -44,7 +44,7 @@ ADR-0011. A diff audit raised the agent's half (`pack-argus-iris-3cc738e12a`).
 - `deploy/agent.compose.yaml` passes no token. It mounts `${IRIS_AGENT_SECRETS_DIR:-/etc/argus/iris-agent}` read-only
   and reads `token` there.
 - `deploy-agent.sh` writes that file from the `IRIS_AGENT_TOKEN` it is given, unsets the variable before any `docker`
-  call, recreates the agent when the token changed, and fails if the agent did not take it. It stops before replacing a
+  call, always recreates the agent, which reads the file only at start, and fails if the agent did not take it. It stops before replacing a
   running agent whose token would be lost: one that has it in its environment only, or an image that cannot read the file.
 - `argus-iris agent-token` saves a token, given as an argument or on standard input, to the file. `install.sh agent` and
   the pairing command run it in a container that is removed at once, writing to a Docker volume that the agent mounts

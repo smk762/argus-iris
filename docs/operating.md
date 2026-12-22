@@ -355,7 +355,7 @@ Every agent holds the same token, the broker's `IRIS_AGENT_TOKEN`. In a containe
 ```bash
 sudo install -d -m 0700 /etc/argus/iris-agent
 sudo install -m 0600 /dev/null /etc/argus/iris-agent/token   # then put the token in it as root, and nothing else
-docker compose up -d iris-agent                              # `docker restart iris-agent` once it already reads the file
+docker compose up -d --force-recreate iris-agent
 ```
 
 The file must belong to root and be closed to everyone else (mode 600), or the agent refuses it and logs

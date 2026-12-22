@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Deploy iris-agent on this host and wait until it serves this release (#65). Octopus runs it on every `iris-agent`
 # target, one at a time.
-#   IRIS_TAG=0.2.3 IRIS_AGENT_NODE=rtx3090 scripts/deploy/deploy-agent.sh
+#   IRIS_TAG=0.7.0 IRIS_AGENT_NODE=rtx3090 scripts/deploy/deploy-agent.sh
 # shellcheck source=lib.sh source-path=SCRIPTDIR
 source "$(dirname "$0")/lib.sh"
 
@@ -18,6 +18,9 @@ case $token in *[[:space:]]*) echo "IRIS_AGENT_TOKEN holds whitespace: it is not
 # Compose would take a relative path from deploy/, this script from here.
 case $IRIS_AGENT_SECRETS_DIR in /*) ;; *) echo "IRIS_AGENT_SECRETS_DIR must start with /" >&2; exit 2 ;; esac
 file=$IRIS_AGENT_SECRETS_DIR/token
+if [ -d "$IRIS_AGENT_SECRETS_DIR" ] && [ ! -x "$IRIS_AGENT_SECRETS_DIR" ]; then
+  echo "cannot look inside $IRIS_AGENT_SECRETS_DIR: run this as root (sudo -E)" >&2; exit 1
+fi
 IRIS_AGENT_CONTAINERS=$(var IRIS_AGENT_CONTAINERS ""); export IRIS_AGENT_CONTAINERS
 IRIS_AGENT_MANAGE_LABEL=$(var IRIS_AGENT_MANAGE_LABEL ""); export IRIS_AGENT_MANAGE_LABEL
 IRIS_BROKER_URL=$(var IRIS_BROKER_URL ""); export IRIS_BROKER_URL
@@ -37,9 +40,9 @@ if docker inspect iris-agent >/dev/null 2>&1; then
   fi
   # An agent deployed before the token file existed has its token in its environment only: replacing it without one
   # would quietly end its container actions and its announcements.
-  if [ -z "$token" ] && [ ! -e "$file" ] &&
+  if [ -z "$token" ] && [ ! -s "$file" ] &&
     docker inspect iris-agent --format '{{range .Config.Env}}{{println .}}{{end}}' | grep '^IRIS_AGENT_TOKEN=.' >/dev/null; then
-    echo "the running agent has a token in its environment and there is no $file:" >&2
+    echo "the running agent has a token in its environment and there is none in $file:" >&2
     echo "run this once with IRIS_AGENT_TOKEN set to that token (the broker's), to move it there" >&2
     exit 1
   fi
@@ -50,7 +53,7 @@ echo "compose project: $project"
 docker compose --progress quiet -p "$project" -f "$repo/deploy/agent.compose.yaml" pull iris-agent
 
 image=ghcr.io/smk762/argus-iris:$IRIS_TAG
-if [ -n "$token" ] || [ -e "$file" ]; then
+if [ -n "$token" ] || [ -s "$file" ]; then
   status=0
   docker run --rm "$image" argus-iris agent-token --help >/dev/null 2>&1 || status=$?
   if [ "$status" != 0 ]; then
@@ -61,31 +64,26 @@ if [ -n "$token" ] || [ -e "$file" ]; then
 fi
 
 # Mode 600 and root's own, the one shape the agent reads. Written beside itself and renamed, so the agent never sees
-# half a file. A run without a token leaves the file as it is. The agent reads it at start, so a new token recreates
-# it; the marker stays until that worked, so that a retry after a failed `up` still does it.
-pending=$IRIS_AGENT_SECRETS_DIR/.recreate
+# half a file. A run without a token leaves the file as it is.
 if [ -n "$token" ]; then
   if ! install -d -m 0700 "$IRIS_AGENT_SECRETS_DIR" || ! next=$(mktemp "$IRIS_AGENT_SECRETS_DIR/.token.XXXXXX"); then
     echo "cannot write $file: run this as root (sudo -E)" >&2; exit 1
   fi
   printf '%s\n' "$token" >"$next"  # mktemp made it mode 600
-  if ! cmp -s "$file" "$next"; then : >"$pending"; fi
-  mv -f "$next" "$file"  # also when it holds the same: this repairs a wrong owner or mode
+  mv -f "$next" "$file"
   # As the agent will: root with no capability reads only what root owns.
   if ! docker run --rm --user root --cap-drop ALL --network none -v "$IRIS_AGENT_SECRETS_DIR:/token:ro" "$image" \
     test -r /token/token; then
     echo "the agent could not read $file: run this as root (sudo -E). The running agent was left alone." >&2; exit 1
   fi
   echo "agent token: in $file"
-elif [ -e "$file" ]; then
+elif [ -s "$file" ]; then
   echo "agent token: none given, $file left as it is"
 else
-  echo "agent token: none given and no $file: this agent takes no container actions and does not announce itself"
+  echo "agent token: none given and none in $file: this agent takes no container actions and does not announce itself"
 fi
-recreate=()
-if [ -e "$pending" ]; then recreate=(--force-recreate); fi
-docker compose --progress quiet -p "$project" -f "$repo/deploy/agent.compose.yaml" up -d --no-build "${recreate[@]}" iris-agent
-rm -f "$pending"
+# Always a new container: the agent reads the file at start only, and compose does not see that it changed.
+docker compose --progress quiet -p "$project" -f "$repo/deploy/agent.compose.yaml" up -d --no-build --force-recreate iris-agent
 
 health=$(wait_health "http://$(local_ip):9110/health" 60)
 version=$(json_get version <<<"$health")

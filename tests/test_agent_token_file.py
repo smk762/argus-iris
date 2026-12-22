@@ -161,9 +161,10 @@ def test_deploy_puts_the_token_in_the_file_and_nowhere_else(deploy) -> None:
     assert "ARGS compose" in calls and TOKEN not in calls + done.stdout + done.stderr
     assert "--force-recreate" in calls
 
-    assert "--force-recreate" not in run(IRIS_AGENT_TOKEN=TOKEN)[1]  # the same token restarts nothing
-    assert "--force-recreate" not in run()[1] and read_token(path) == TOKEN  # none given: the file stays
-    assert "--force-recreate" in run(IRIS_AGENT_TOKEN="rotated")[1] and read_token(path) == "rotated"
+    path.chmod(0o644)  # a mode the agent refuses is repaired, and the agent started again to read it
+    assert "--force-recreate" in run(IRIS_AGENT_TOKEN=TOKEN)[1] and read_token(path) == TOKEN
+    assert "--force-recreate" in run()[1] and read_token(path) == TOKEN  # none given: the file stays
+    assert run(IRIS_AGENT_TOKEN="rotated")[0].returncode == 0 and read_token(path) == "rotated"
     assert list(path.parent.iterdir()) == [path]
 
 
@@ -174,14 +175,24 @@ def test_deploy_fails_when_the_agent_did_not_take_the_token(deploy) -> None:
     assert run(actions="false")[0].returncode == 0  # an agent meant to have none is fine
 
 
-def test_a_retry_after_a_failed_start_still_replaces_the_agent(deploy) -> None:
+@pytest.mark.skipif(getattr(os, "geteuid", lambda: 0)() == 0, reason="root looks inside every directory")
+def test_deploy_stops_when_it_cannot_look_for_the_file(deploy) -> None:
     run, path = deploy
-    assert run(IRIS_AGENT_TOKEN=TOKEN, STUB_UP_EXIT="1")[0].returncode != 0
-    assert "--force-recreate" in run(IRIS_AGENT_TOKEN=TOKEN)[1]  # the file already holds it, the agent does not
-    assert "--force-recreate" not in run(IRIS_AGENT_TOKEN=TOKEN)[1]
-    path.chmod(0o644)
     run(IRIS_AGENT_TOKEN=TOKEN)
-    assert read_token(path) == TOKEN  # a wrong mode is repaired
+    path.parent.chmod(0o600)
+    try:
+        done, calls = run()
+    finally:
+        path.parent.chmod(0o700)
+    assert done.returncode == 1 and "run this as root" in done.stderr and " up -d" not in calls
+
+
+def test_an_empty_file_does_not_count_as_a_token(deploy) -> None:
+    run, path = deploy
+    path.parent.mkdir()
+    path.touch()
+    done, calls = run(STUB_AGENT_ENV="IRIS_AGENT_TOKEN=old")
+    assert done.returncode == 1 and "has a token in its environment" in done.stderr and " up -d" not in calls
 
 
 @pytest.mark.parametrize(
