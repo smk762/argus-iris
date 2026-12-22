@@ -218,6 +218,24 @@ def test_a_registered_tenant_cannot_ask_above_its_manifest_class(world):
     assert ask(book, kind="other", vram_mb=100, priority="realtime").priority == "interactive"
 
 
+def test_a_request_can_tighten_but_never_loosen_the_kinds_constraints(world):
+    book, _, _ = world
+    strict = TenantManifest(
+        tenant="strict",
+        kinds=[{"kind": "job", "vram_mb": 1000, "constraints": {"node": "rtx4060", "min_cc": 8.0, "bf16": True}}],
+    )
+    book.register(strict)
+    # A request that tries to move the pinned node, lower the compute floor and drop bf16 keeps the manifest's.
+    rec = ask(book, tenant="strict", kind="job", constraints=GpuConstraints(node="gtx1070", min_cc=6.0, bf16=False))
+    assert rec.node == "rtx4060"
+    assert book._constraints[rec.lease_id] == GpuConstraints(node="rtx4060", min_cc=8.0, bf16=True)
+    # A stricter floor from the request is kept.
+    tighter = ask(book, tenant="strict", kind="job", constraints=GpuConstraints(min_cc=8.6))
+    assert book._constraints[tighter.lease_id].min_cc == 8.6
+    # Where the manifest sets nothing, the request's constraints apply as before.
+    assert ask(book, tenant="other", constraints=GpuConstraints(node="gtx1070")).node == "gtx1070"
+
+
 def test_register_says_whether_the_manifest_changed(world):
     book, _, _ = world
     assert book.register(MANIFEST) is True

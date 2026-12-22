@@ -1357,5 +1357,14 @@ def _client_peak(rec: LeaseRecord, mb: int) -> None:
 
 
 def _merge(base: GpuConstraints, over: GpuConstraints) -> GpuConstraints:
-    """The manifest kind's constraints, with any the request sets taking precedence."""
-    return base.model_copy(update=over.model_dump(exclude_none=True))
+    """The manifest kind's constraints, tightened by the request's but never loosened.
+
+    The manifest is a floor: a request may add a constraint the kind leaves unset or raise ``min_cc``, but cannot move
+    a pinned ``node``, lower ``min_cc`` or drop ``bf16``.
+    """
+    floors = [cc for cc in (base.min_cc, over.min_cc) if cc is not None]
+    return GpuConstraints(
+        node=base.node if base.node is not None else over.node,
+        min_cc=max(floors) if floors else None,
+        bf16=True if (base.bf16 or over.bf16) else (base.bf16 if base.bf16 is not None else over.bf16),
+    )
