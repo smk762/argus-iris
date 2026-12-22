@@ -53,6 +53,13 @@ adapter (`broker/adapters/openai_server.py`). Without that setting iris calls ne
   what iris did, and a broker that has not yet woken or released an SGLang resumes it before the first lease it
   grants there: a resume does nothing to a server that is not released.
 - Admission never puts to sleep the server its lease is for.
+- **vLLM dev-mode precondition.** Enabling `evict_by: sleep` for vLLM requires `VLLM_SERVER_DEV_MODE=1`, which also
+  exposes vLLM's other development routes without checking `--api-key`. As a precondition for turning it on, the
+  operator must keep those routes off any public or untrusted network: bind the server to a loopback or private
+  interface, restrict access to trusted hosts with a firewall, or front it with an authenticating reverse proxy (and
+  block the dev-mode routes there for non-broker callers). iris cannot verify a server's bind address or proxy from
+  `base_url` (a loopback or private URL may still reach a server bound to `0.0.0.0`), so it does not refuse
+  `evict_by: sleep` on its own.
 
 ## Consequences
 
@@ -60,7 +67,8 @@ adapter (`broker/adapters/openai_server.py`). Without that setting iris calls ne
 - Bad: with `evict_by: sleep`, a client that takes no lease gets no answer from a sleeping server: its request is
   held until something else wakes it. The docs say so;
   #210 is the place to close that.
-- Bad: vLLM's routes need `VLLM_SERVER_DEV_MODE=1`, which exposes its other development routes without a key.
+- Bad: vLLM's routes need `VLLM_SERVER_DEV_MODE=1`, which exposes its other development routes without a key; iris
+  cannot enforce the required bind or proxy mitigation above.
 - Bad: the weights sit in host RAM while asleep, and iris does not check there is room for them.
 - Bad: a wake needs the VRAM back. In `enforce`, admission makes that room first, since a sleeping server's model
   does not count as loaded; in `observe` nothing does, and the wake can fail.
