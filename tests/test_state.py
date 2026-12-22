@@ -15,3 +15,30 @@ def test_a_busy_ollama_marks_every_model_busy() -> None:
     reading = ServiceReading(up=True, busy=True, models=[ModelReading("a:1", 1000), ModelReading("b:2", 500)])
     residents = _service_residents("rtx4060", svc, reading, [])
     assert [(r.model, r.busy, r.idle_s) for r in residents] == [("a:1", True, None), ("b:2", True, None)]
+
+
+async def test_cancelled_eviction_task_does_not_call_evictions_done(monkeypatch) -> None:
+    import asyncio
+    from unittest.mock import MagicMock
+
+    from argus_iris.broker import actions
+    from argus_iris.broker.config import BrokerConfig
+    from argus_iris.broker.state import Broker
+
+    broker = Broker(BrokerConfig.model_validate({"nodes": {"rtx4060": {"agent_url": "http://192.0.2.1:9110"}}}))
+    broker.leases.evictions_done = MagicMock()
+    broker.leases.leases["L1"] = type("Rec", (), {"state": "queued"})()
+
+    started = asyncio.Event()
+
+    async def stall(*_args, **_kwargs):  # noqa: ANN002, ANN003
+        started.set()
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(actions, "evict_resident", stall)
+    task = asyncio.create_task(broker._evict_for("L1", ["rtx4060/svc"]))
+    await started.wait()
+    task.cancel()
+    with __import__("pytest").raises(asyncio.CancelledError):
+        await task
+    broker.leases.evictions_done.assert_not_called()

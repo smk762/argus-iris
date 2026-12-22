@@ -590,6 +590,7 @@ class Broker:
 
         failed: list[str] = []
         confirmed: list[str] = []  # what the plan did not reach (lease gone, task cancelled) is neither
+        cancelled = False
         try:
             for i, rid in enumerate(resident_ids):
                 rec = self.leases.leases.get(lease_id)
@@ -613,8 +614,12 @@ class Broker:
                     confirmed.append(rid)
                     if result.action == "stop":
                         self.stopped[result.service] = lease_id  # residency starts it again once the room is free
+        except asyncio.CancelledError:
+            cancelled = True
+            raise
         finally:
-            self.leases.evictions_done(lease_id, failed, confirmed)
+            if not cancelled:
+                self.leases.evictions_done(lease_id, failed, confirmed)
 
     def _publish(self, event: Event) -> None:
         for queue in list(self._subscribers):

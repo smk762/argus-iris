@@ -327,3 +327,25 @@ def test_dataset_enumerates_data_attributes(tmp_path: Path) -> None:
         """,
     )
     assert out == [["fooBar", "baz"], [["fooBar", "1"], ["baz", "2"]], {"fooBar": "1", "baz": "2"}, None]
+
+
+def test_saving_an_emptied_token_field_clears_the_stored_token(tmp_path: Path) -> None:
+    token_url = json.dumps((tmp_path / "token.js").as_uri())
+    out = dashboard(
+        tmp_path,
+        f"""
+        const {{ askToken, getToken }} = await import({token_url});
+        const before = getToken("caller");
+        const p = askToken("caller");
+        const input = document.getElementById("token-input");
+        const form = document.getElementById("token-form");
+        const dlg = document.getElementById("token-dialog");
+        input.value = "   ";
+        form.dispatch("submit", {{ submitter: {{ value: "save" }} }});
+        dlg.returnValue = "save";
+        dlg.dispatch("close");
+        const resolved = await p;
+        return [before, resolved, getToken("caller")];
+        """,
+    )
+    assert out == ["c", None, None]
