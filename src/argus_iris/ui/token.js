@@ -107,7 +107,7 @@ document.getElementById("token-clear").addEventListener("click", () => {
 document.getElementById("token-form").addEventListener("submit", (e) => {
   if (e.submitter?.value !== "save" || !pending) return;
   const v = input.value.trim();
-  if (v) write(pending.kind, v);
+  write(pending.kind, v || null);
 });
 dlg.addEventListener("close", () => {
   if (!pending) return;
