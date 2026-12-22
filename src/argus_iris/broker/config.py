@@ -73,12 +73,20 @@ class ServiceConfig(BaseModel):
     # agent stops the container (its own IRIS_AGENT_CONTAINERS allowlist still applies) and a warm starts it again.
     # For a service whose clients fall back elsewhere when it is down (Immich to its CPU ML), so a stop costs speed,
     # not an outage. Admission stops it only while a policy rule matching it says `enforce: true`.
-    evict_by: Literal["stop"] | None = None
+    # "sleep" (vllm and sglang only, ADR-0031): iris moves the weights to host RAM with the server's own route (vLLM
+    # sleep mode, SGLang release_memory_occupation) and wakes it when it grants a lease there, or on a warm. The
+    # server keeps running but serves nothing while asleep, so this is for a server whose clients take leases.
+    evict_by: Literal["stop", "sleep"] | None = None
 
     @model_validator(mode="after")
     def _check_evict_by(self) -> ServiceConfig:
-        if self.evict_by and (self.adapter not in ("external", "llama-cpp", "vllm", "sglang") or not self.container):
-            raise ValueError(f"{self.id}: evict_by needs adapter: external, llama-cpp, vllm or sglang, and a container")
+        if self.evict_by == "sleep":
+            if self.adapter not in ("vllm", "sglang"):
+                raise ValueError(f"{self.id}: evict_by: sleep needs adapter: vllm or sglang")
+        elif self.evict_by and (self.adapter not in ("external", "llama-cpp", "vllm", "sglang") or not self.container):
+            raise ValueError(
+                f"{self.id}: evict_by: stop needs adapter: external, llama-cpp, vllm or sglang, and a container"
+            )
         return self
 
     @property

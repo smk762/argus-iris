@@ -85,7 +85,7 @@ from pydantic import BaseModel
 
 from argus_iris.broker.config import BrokerConfig
 from argus_iris.broker.policy import Policy
-from argus_iris.broker.resident_facts import ONE_PER_SERVER, no_unload
+from argus_iris.broker.resident_facts import ONE_PER_SERVER, no_unload, sleepable
 from argus_iris.models import NodeState, Resident, ResidentSource, ServiceState
 
 log = structlog.get_logger("argus_iris.leases")
@@ -1039,6 +1039,7 @@ class LeaseBook:
                 or (r.tenant is not None and r.tenant == rec.tenant)  # the tenant's own: evicting it is self-defeating
                 # Nor stop the very server the lease is to call.
                 or (no_unload(r) and (r.service == where.service or not self._stoppable(r)))
+                or (sleepable(r) and r.service == where.service)  # nor put it to sleep
                 or wanted in _model_keys(r)  # it has the model this lease is for
                 or (not freed_up and (r.busy or r.idle_s is None or r.idle_s < self.config.admission_min_idle_s))
                 or r.id in busy
@@ -1353,6 +1354,10 @@ class LeaseBook:
         return self.get(lease_id)
 
     # --- views ---------------------------------------------------------------------------------------------------
+
+    def service_of(self, lease_id: str) -> str | None:
+        """The service a granted lease was placed on; None for an in-process lease or one placed nowhere."""
+        return self._services.get(lease_id)
 
     def _use_key(self, rec: LeaseRecord) -> str:
         placed = self._services.get(rec.lease_id)

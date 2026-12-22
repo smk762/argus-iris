@@ -391,7 +391,9 @@ It needs `ARGUS_GPU_BROKER_TOKEN` (callers) and `IRIS_AGENT_TOKEN` (matching the
 The other manual action frees a resident's VRAM through its adapter: Ollama gets `keep_alive: 0` for that model,
 ComfyUI `POST /free`, a llama.cpp router `POST /models/unload` for each model it runs, an argus-http service its
 `evict_path` (GPU to CPU, kept warm) or else its `unload_path`, and an external service (Immich's ML server) or a
-vLLM, SGLang or single-model llama.cpp server has its container stopped, only with `evict_by: stop` (else 422). A busy
+vLLM, SGLang or single-model llama.cpp server has its container stopped, only with `evict_by: stop` (else 422). A vLLM
+or SGLang with `evict_by: sleep` is put to sleep instead, and a warm or a lease wakes it
+([compatibility.md](compatibility.md#sleep-and-wake-evict_by-sleep)). A busy
 resident is refused with 409; iris then waits until the agent sees the memory come back (`evict_confirm_s`, 30 s) and
 reports what the resident still holds (a CUDA context, say, which only a restart frees):
 

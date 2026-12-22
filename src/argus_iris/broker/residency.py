@@ -34,6 +34,10 @@ are handed over one at a time (#6).
   warmed again (the agent starts it) once no lease is active on its node and the node can admit it. A llama-server
   that is not a router, a vLLM and an SGLang are treated the same way: iris calls no unload route on them. A pinned
   llama-cpp, vllm or sglang resident is never evicted, but iris does not restore one.
+- **A vLLM or SGLang with** ``evict_by: sleep`` (ADR-0031) is evicted like any resident with an adapter route:
+  idle-kill puts it to sleep, its weights in host RAM. Asleep is as far as it goes: ``unload_after`` does nothing to
+  it. A lease granted on it wakes it (``Broker.wake_for``), and one admission put to sleep is woken like one it
+  stopped.
 """
 
 from __future__ import annotations
@@ -48,7 +52,7 @@ from argus_cortex import utc_now
 
 from argus_iris.broker.config import ServiceConfig
 from argus_iris.broker.policy import Policy, ResidentRule
-from argus_iris.broker.resident_facts import RESIDUAL_SLACK_MB, no_unload, on_gpu
+from argus_iris.broker.resident_facts import RESIDUAL_SLACK_MB, no_unload, on_gpu, sleepable
 from argus_iris.models import NodeState, Resident, ResidentPolicy, ResidentSource
 
 if TYPE_CHECKING:
@@ -196,7 +200,14 @@ class Residency:
             # restart would throw the warm copy away, so only once the service has unloaded it fully.
             # Not a server iris has no unload route for: something else put it to sleep, and here "unload" would be
             # a container stop.
-            if not fixed and rule.unload_after is not None and rule.idle_kill is not None and idle is not None:
+            # Nor one iris put to sleep itself: it has no unload, and asleep is as far as it goes.
+            if (
+                not fixed
+                and not sleepable(r)
+                and rule.unload_after is not None
+                and rule.idle_kill is not None
+                and idle is not None
+            ):
                 left_s = rule.idle_kill + rule.unload_after - idle
                 if left_s <= 0:
                     return "unload", "on the CPU past unload_after: unload fully"

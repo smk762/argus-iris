@@ -39,6 +39,10 @@ services:
   # argus-lens is not listed: it registers itself (resident `lens-captioner`) with its own admin token, and iris places
   # it from the agent that sees its container. An entry here would win over that registration.
 
+  # vLLM and SGLang: `evict_by: stop` as for external below, or `evict_by: sleep` to have iris move the weights to host
+  # RAM and wake the server when it grants a lease there. A sleeping server answers nothing to clients that take no
+  # lease, and each server needs launch flags for it: docs/compatibility.md, "Sleep and wake".
+  # - { id: vllm, node: rtx3090, adapter: vllm, base_url: "http://rtx3090:8000", container: vllm, evict_by: sleep }
   # external: no resident contract, up/down from health_path only. evict_by: stop lets iris stop the container (its
   # clients must have a fallback) once a policy rule matching it is enforced. Its container must also be in that
   # agent's IRIS_AGENT_CONTAINERS.

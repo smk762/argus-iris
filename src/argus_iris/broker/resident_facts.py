@@ -14,9 +14,20 @@ def on_gpu(r: Resident) -> bool:
     return r.detail.get("model_state") == "gpu"
 
 
+SLEEPERS = frozenset({ResidentSource.VLLM, ResidentSource.SGLANG})
+
+
+def sleepable(r: Resident) -> bool:
+    """A vLLM or SGLang whose service says ``evict_by: sleep``: iris frees it by putting it to sleep (ADR-0031)."""
+    return r.source in SLEEPERS and r.detail.get("sleepable") is True
+
+
 def no_unload(r: Resident) -> bool:
-    """A service resident with no route iris calls to free it: an external service, vLLM, SGLang, or a llama-server
-    that is not (known to be) a router. Only stopping its container does, where the service says ``evict_by: stop``."""
+    """A service resident with no route iris calls to free it: an external service, a vLLM or SGLang iris may not put
+    to sleep, or a llama-server that is not (known to be) a router. Only stopping its container does, where the
+    service says ``evict_by: stop``."""
     if r.source == ResidentSource.LLAMA_CPP:
         return r.detail.get("server_mode") != "router"
-    return r.source in (ResidentSource.EXTERNAL, ResidentSource.VLLM, ResidentSource.SGLANG)
+    if r.source in SLEEPERS:
+        return not sleepable(r)
+    return r.source == ResidentSource.EXTERNAL

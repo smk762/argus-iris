@@ -30,6 +30,12 @@ Notable changes to `argus-iris`. Versions come from git tags via `hatch-vcs`.
 ### Added
 
 - `IRIS_AGENT_TOKEN_FILE`, and `argus-iris agent-token` to write that file.
+- `evict_by: sleep` for `adapter: vllm` and `adapter: sglang` (#207, #209, ADR-0031): iris frees the server's memory
+  with its own route (vLLM sleep mode, SGLang `release_memory_occupation`) instead of stopping its container, and
+  wakes it when it grants a lease there or on a warm. Off unless a service asks for it: a sleeping server answers
+  nothing to clients that take no lease. Each server needs launch flags, and iris refuses to release an SGLang that
+  would lose its weights. Not yet tried against a real server. See
+  [compatibility.md](docs/compatibility.md#sleep-and-wake-evict_by-sleep).
 - A `comfyui` lease goes to the ComfyUI with fewer jobs, counting prompts queued by clients that take no lease, not
   only the leases iris granted (#27).
 
