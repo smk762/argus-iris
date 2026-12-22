@@ -309,3 +309,21 @@ def test_a_card_leaves_out_empty_values_and_says_a_buttons_hint_once_per_table(t
     assert out == [["Model", "Idle"] * 2, ["svc-err touch-hint", "svc-err touch-hint said"]]
     css = (resources.files("argus_iris") / "ui" / "app.css").read_text(encoding="utf-8")
     assert ".svc-err.touch-hint.said { position: absolute;" in css and "td[data-empty] { display: none; }" in css
+
+
+def test_dataset_enumerates_data_attributes(tmp_path: Path) -> None:
+    out = dashboard(
+        tmp_path,
+        """
+        const el = document.createElement("div");
+        el.setAttribute("data-foo-bar", "1");
+        el.dataset.baz = "2";
+        return [
+          Object.keys(el.dataset),
+          Object.entries(el.dataset),
+          { ...el.dataset },
+          Object.getOwnPropertyDescriptor(el.dataset, "missing") ?? null,
+        ];
+        """,
+    )
+    assert out == [["fooBar", "baz"], [["fooBar", "1"], ["baz", "2"]], {"fooBar": "1", "baz": "2"}, None]

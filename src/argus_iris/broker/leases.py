@@ -320,7 +320,11 @@ def candidates(
     name = target_service(rec.target)
     # A service no operator has approved is one iris does not manage yet: it gets no lease placed on it (ADR-0025).
     services = [s for s in config.services if s.answers(name) and not s.pending]
-    services = [s for s in services if (not wanted or s.node == wanted) and _meets(nodes.get(s.node), constraints)]
+    services = [
+        s
+        for s in services
+        if s.node in config.nodes and (not wanted or s.node == wanted) and _meets(nodes.get(s.node), constraints)
+    ]
     if not services:
         return [], f"no configured service serves {rec.target}" + (f" on {wanted}" if wanted else "")
     model = _model_key(target_model(rec.target))
