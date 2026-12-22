@@ -131,3 +131,43 @@ def test_a_fifo_where_the_token_file_goes_is_refused_without_blocking(tmp_path):
         [sys.executable, "-c", code, str(path)], capture_output=True, text=True, timeout=30, check=True
     )
     assert "is not a regular file" in out.stdout
+
+
+def test_token_checks_strip_whitespace_consistently(monkeypatch, tmp_path):
+    monkeypatch.setenv("IRIS_STATE_DIR", str(tmp_path))
+    monkeypatch.delenv(GENERATE_ENV, raising=False)
+    monkeypatch.setenv(NAME, "caller-tok\n")
+    monkeypatch.setenv("IRIS_OPERATOR_TOKEN", " op-tok \n")
+    monkeypatch.setenv("IRIS_AGENT_TOKEN", "agent-tok\n")
+
+    client = TestClient(create_app(config(), poll=False))
+    health = client.get("/health").json()
+    assert health["caller_token"] is True
+    assert health["operator_token"] is True
+    assert client.get("/auth/caller", headers={"Authorization": "Bearer caller-tok"}).status_code == 204
+    assert client.get("/operator", headers={"Authorization": "Bearer op-tok"}).status_code == 200
+    assert (
+        client.post(
+            "/nodes",
+            json={"name": "n1", "agent_url": "http://192.0.2.50:9110"},
+            headers={"Authorization": "Bearer agent-tok"},
+        ).status_code
+        == 200
+    )
+
+    monkeypatch.setenv(NAME, "   \n")
+    monkeypatch.setenv("IRIS_OPERATOR_TOKEN", "\t ")
+    monkeypatch.setenv("IRIS_AGENT_TOKEN", " \n")
+    health_blank = client.get("/health").json()
+    assert health_blank["caller_token"] is False
+    assert health_blank["operator_token"] is False
+    assert client.get("/auth/caller", headers={"Authorization": "Bearer "}).status_code == 403
+    assert client.get("/operator", headers={"Authorization": "Bearer "}).status_code == 403
+    assert (
+        client.post(
+            "/nodes",
+            json={"name": "n2", "agent_url": "http://192.0.2.51:9110"},
+            headers={"Authorization": "Bearer "},
+        ).status_code
+        == 403
+    )
