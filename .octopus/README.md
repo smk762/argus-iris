@@ -60,6 +60,8 @@ script exports the variables and calls one of them (see [Steps](#steps)).
    The deploy step writes the production tokens to `$IRIS_DEPLOY_ROOT/secrets/broker.env` (root, group 8120, mode
    640) and the broker reads them from there, not from its container environment
    ([ADR-0011](../docs/adr/0011-the-broker-reads-its-tokens-from-a-broker-only-file.md)); a changed token restarts it.
+   The agent's deploy step does the same with `IRIS_AGENT_TOKEN`, in `/etc/argus/iris-agent/token` (root, mode 600) on each
+   GPU host ([ADR-0029](../docs/adr/0029-the-agent-reads-its-token-from-a-file.md)), so its Tentacle must run as root.
    Clearing a variable here does not remove its token: the step keeps what it is not given, so delete the line there.
    Staging gets no secret that changes anything: the broker runs with `IRIS_REPORT_ONLY=1`, and its one token reads
    agents' `/snapshot` and can do nothing else ([ADR-0024](../docs/adr/0024-admin-reads-and-agent-snapshots-need-a-token.md)).

@@ -1,7 +1,8 @@
 """iris-agent's FastAPI app: a polled snapshot, Prometheus metrics, and allow-listed container actions.
 
 Serves :9110: ``/snapshot``, ``/metrics``, ``/health`` and ``POST /containers/{name}/{start|stop|restart}``.
-Container actions need ``IRIS_AGENT_TOKEN`` and the agent's own ``IRIS_AGENT_CONTAINERS`` allowlist.
+The agent token is ``IRIS_AGENT_TOKEN``, or the one in the file ``IRIS_AGENT_TOKEN_FILE`` names (ADR-0029).
+Container actions need it and the agent's own ``IRIS_AGENT_CONTAINERS`` allowlist.
 ``IRIS_AGENT_MANAGE_LABEL`` opts this host in to also allowing containers labelled ``argus.iris.manage=true``.
 ``/snapshot``'s ``inventory`` (compose labels and published ports) is returned only to the broker→agent token
 (the read token of :mod:`argus_iris.agent_read`, or ``IRIS_AGENT_TOKEN`` itself). With no token set it is returned
@@ -48,6 +49,7 @@ from argus_iris.models import (
     GpuProcess,
     NodeSnapshot,
 )
+from argus_iris.token_file import TokenFileRefused, read_token
 
 log = structlog.get_logger("argus_iris.agent")
 
@@ -88,7 +90,7 @@ class AgentSettings:
         return cls(
             node=env("IRIS_AGENT_NODE") or socket.gethostname(),
             poll_s=float(env("IRIS_AGENT_POLL_S", "5")),
-            token=(env("IRIS_AGENT_TOKEN") or "").strip() or None,
+            token=(env("IRIS_AGENT_TOKEN") or "").strip() or _token_from_file(env("IRIS_AGENT_TOKEN_FILE")),
             containers=_csv(env("IRIS_AGENT_CONTAINERS", "")),
             docker_socket=env("IRIS_AGENT_DOCKER_SOCKET", DEFAULT_SOCKET),
             proc_root=Path(env("IRIS_AGENT_PROC", "/proc")),
@@ -100,6 +102,20 @@ class AgentSettings:
             port=int(env("IRIS_AGENT_PORT", "9110")),
             gpu=int(env("IRIS_AGENT_GPU", "0")),
         )
+
+
+def _token_from_file(name: str | None) -> str | None:
+    """The token in IRIS_AGENT_TOKEN_FILE. Without a usable one the agent still samples, and says why it does no more."""
+    if not name or not name.strip():
+        return None
+    try:
+        token = read_token(Path(name.strip()))
+    except TokenFileRefused as exc:
+        log.warning("agent_token_file_refused", reason=str(exc))
+        return None
+    if token is None:
+        log.warning("agent_token_file_missing", path=name.strip(), effect="no container actions, no announcement")
+    return token
 
 
 def _label_setting(raw: str) -> str | None:
@@ -379,7 +395,7 @@ def create_app(settings: AgentSettings | None = None, *, agent: Agent | None = N
             "agent_started",
             node=settings.node,
             poll_s=settings.poll_s,
-            actions="enabled" if settings.token else "disabled (no IRIS_AGENT_TOKEN)",
+            actions="enabled" if settings.token else "disabled (no IRIS_AGENT_TOKEN or IRIS_AGENT_TOKEN_FILE)",
             containers=sorted(settings.containers),
             manage_label=settings.manage_label,
             broker=settings.broker_url if announcing else None,
@@ -463,7 +479,9 @@ def create_app(settings: AgentSettings | None = None, *, agent: Agent | None = N
         name: str, action: ContainerAction, authorization: str | None = Header(default=None)
     ) -> ActionResult:
         if not settings.token:
-            raise HTTPException(403, "container actions are disabled: IRIS_AGENT_TOKEN is not set")
+            raise HTTPException(
+                403, "container actions are disabled: no agent token (IRIS_AGENT_TOKEN or IRIS_AGENT_TOKEN_FILE)"
+            )
         scheme, _, presented = (authorization or "").partition(" ")
         if scheme.lower() != "bearer" or not hmac.compare_digest(presented.encode(), settings.token.encode()):
             raise HTTPException(401, "bad or missing bearer token", headers={"WWW-Authenticate": "Bearer"})

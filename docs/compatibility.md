@@ -46,7 +46,7 @@ names one node and one GPU, so a two-card host that announces itself runs two ag
 
 The agent uses the Docker socket for two things. It reads container names, so that a GPU process is shown as the
 container it belongs to. It also starts and stops containers, but only those on its `IRIS_AGENT_CONTAINERS`
-allowlist, and only with `IRIS_AGENT_TOKEN` set. The socket itself is host-root-equivalent: anyone who can use it
+allowlist, and only with an agent token ([The agent's token](operating.md#the-agents-token)). The socket itself is host-root-equivalent: anyone who can use it
 can create a privileged container or mount the host filesystem. The allowlist limits only the requests this agent
 makes. The allowlist is not a security boundary. Treat the agent as root on that machine. A proxy that allows only
 listing, starting and stopping containers, or rootless Podman, is the tighter boundary. Without the socket the

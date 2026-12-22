@@ -15,7 +15,8 @@ so Prometheus can scrape the metric series; `/metrics` names containers and GPU 
 target. It lists every container only for a request that holds the broker→agent token (the read token derived from
 `IRIS_AGENT_TOKEN`, or that token); with no token set, inventory and published ports go only to a caller on the agent's own machine that asks over loopback
 (ADR-0027). Container
-start, stop and restart need `IRIS_AGENT_TOKEN` and are off while it is unset. They apply only to
+start, stop and restart need the agent token and are off while there is none. In a container the agent reads it from a
+file, so `docker inspect` does not show it (ADR-0029). These actions apply only to
 containers in the agent's own `IRIS_AGENT_CONTAINERS`, or, where the host opts in with `IRIS_AGENT_MANAGE_LABEL`, to
 containers labelled `argus.iris.manage=true`. Neither the broker's config nor a registered manifest can widen that.
 

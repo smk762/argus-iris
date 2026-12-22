@@ -22,6 +22,8 @@ echo "$@" >>"$STUB_LOG"
 case "$*" in
     "container inspect"*) [ -n "${STUB_HAS_AGENT:-}" ] || exit 1 ;;
     "run -d"*) exit "${STUB_RUN_EXIT:-0}" ;;
+    *"agent-token --help") exit "${STUB_PROBE_EXIT:-0}" ;;
+    "run --rm -i"*) echo "stdin: $(cat)" >>"$STUB_LOG.stdin" ;;
     *"ps -q"*) echo abc ;;
     *"exec -T broker"*) echo op-tok ;;
 esac
@@ -142,7 +144,7 @@ def _flags_are_arguments(command: str, flags: str) -> bool:
 _PAIR_FLAGS = re.compile(r'^\s+"(-[^"]+)",$', re.M)
 
 
-def test_the_agent_starts_like_the_dashboards_command(run):
+def test_the_agent_starts_like_the_dashboards_command(run, tmp_path):
     done, docker = run(*AGENT)
     assert done.returncode == 0, done.stderr
     # "-d" has to be its own argument: startswith("run -d") also matches "run -detach".
@@ -154,7 +156,23 @@ def test_the_agent_starts_like_the_dashboards_command(run):
         assert _flags_are_arguments(started, flags), flags
     tokens = shlex.split(started)
     assert "-p" in tokens and "192.0.2.9:9110:9110" in tokens and "ghcr.io/smk762/argus-iris:0.6.0" in tokens
-    assert "agent-tok" not in docker  # passed through the environment, not on docker's command line
+    # The token goes in on standard input, to the volume the agent reads (ADR-0029): on no command line, in no variable.
+    assert "agent-tok" not in docker.replace("agent-token", "")
+    assert (tmp_path / "docker.log.stdin").read_text() == "stdin: agent-tok\n"
+    assert "IRIS_AGENT_TOKEN" not in tokens and "iris-agent-token:/etc/argus/iris-agent:ro" in tokens
+
+
+def test_an_older_brokers_agent_still_gets_its_token(run):
+    done, docker = run(*AGENT, STUB_PROBE_EXIT="2")
+    assert done.returncode == 0, done.stderr
+    started = next(shlex.split(line) for line in docker.splitlines() if line.startswith("run -d"))
+    assert "IRIS_AGENT_TOKEN" in started and "IRIS_AGENT_TOKEN_FILE" not in " ".join(started)
+    assert "docker inspect shows it" in done.stdout and "agent-tok" not in done.stdout
+
+
+def test_a_docker_error_is_not_taken_for_an_older_release(run):
+    done, docker = run(*AGENT, STUB_PROBE_EXIT="125")
+    assert done.returncode != 0 and "exited 125" in done.stderr and "run -d" not in docker
 
 
 def test_a_bare_flag_is_not_satisfied_by_a_substring():
@@ -180,7 +198,7 @@ def test_a_shell_variable_does_not_drop_the_flag_line():
 def test_an_agent_the_broker_cannot_read_is_removed(run):
     done, docker = run(*AGENT, STUB_READS="false")
     assert done.returncode != 0 and "firewall" in done.stderr
-    assert "rm -f iris-agent" in docker
+    assert "rm -f iris-agent" in docker and "volume rm iris-agent-token" in docker
 
 
 def test_a_taken_node_name_is_refused(run):

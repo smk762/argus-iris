@@ -40,7 +40,7 @@ The records below were backfilled from `CLAUDE.md`, `DESIGN.md` and merged PRs (
 | [0016](0016-outside-clients-read-a-versioned-surface.md) | Outside clients read a versioned surface, checked against a committed schema | proposed | 2026-12-14 |
 | [0017](0017-ingress-relaxes-the-write-guard-and-grants-nothing.md) | Behind ingress the broker accepts same-host writes and the dashboard stops asking for tokens; nothing is granted | proposed | 2026-12-14 |
 | [0018](0018-the-broker-advertises-itself-over-zeroconf-only-when-asked.md) | The broker advertises itself over zeroconf only when asked, never on loopback, and never with a token | proposed | 2026-12-16 |
-| [0019](0019-the-operator-pairs-an-agent-with-one-command.md) | An operator pairs an agent with one command, which holds a generated agent token and never one set by hand | proposed | 2026-12-16 |
+| [0019](0019-the-operator-pairs-an-agent-with-one-command.md) | An operator pairs an agent with one command, which holds a generated agent token and never one set by hand (amended by [0029](0029-the-agent-reads-its-token-from-a-file.md)) | proposed | 2026-12-16 |
 | [0020](0020-forgetting-an-announced-node-takes-the-operator-token.md) | Forgetting an announced node takes the operator token | accepted | 2026-12-16 |
 | [0021](0021-an-operator-approves-an-announced-node-before-it-gets-admin-tokens.md) | An operator approves an announced node before it gets any tenant's admin token | accepted | 2026-12-16 |
 | [0022](0022-ask-lower-classes-to-yield-and-end-them-after-a-grace.md) | A waiting higher class asks preemptible leases to yield, and ends them after a grace, only when switched on | proposed | 2026-12-20 |
@@ -50,5 +50,6 @@ The records below were backfilled from `CLAUDE.md`, `DESIGN.md` and merged PRs (
 | [0026](0026-an-approval-covers-the-lease-targets-a-service-claims.md) | An approval covers where a tenant's service is, which paths it uses and which lease targets it claims | accepted | 2026-12-20 |
 | [0027](0027-a-token-less-agent-shows-its-inventory-to-its-own-machine.md) | An agent with no token shows its container inventory to callers on its own machine only | accepted | 2026-12-20 |
 | [0028](0028-serve-a-loopback-only-port-only-on-its-own-machine.md) | A port published only on loopback is used when the node is reached on that address, and listed only to local callers | proposed | 2026-12-20 |
+| [0029](0029-the-agent-reads-its-token-from-a-file.md) | The agent reads its token from a file, never its container environment | proposed | 2026-12-22 |
 
 `0000-template.md` is cortex's template, not a decision; its link to ADR-0001 points at cortex's record.

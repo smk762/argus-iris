@@ -130,6 +130,21 @@ at an old address, forget it first on the dashboard's Manage tab."
     image=$IMAGE_REPO:${IRIS_TAG:-${version:-latest}}
     check_gpu_in_docker "$image"
 
+    # The token goes in on standard input and stays in a volume, so `docker inspect` does not show it (ADR-0029).
+    secrets=$name-token
+    status=0
+    docker run --rm "$image" argus-iris agent-token --help >/dev/null 2>&1 || status=$?
+    case $status in 0 | 2) ;; *) die "could not run $image (docker run exited $status)" ;; esac
+    if [ "$status" = 0 ]; then # 2: no such command, a release from before it
+        printf '%s\n' "$token" | docker run --rm -i --user root --cap-drop ALL --network none \
+            -v "$secrets:/etc/argus/iris-agent" "$image" argus-iris agent-token >/dev/null ||
+            die "could not save the agent token in the Docker volume $secrets"
+        set -- -v "$secrets:/etc/argus/iris-agent:ro" -e IRIS_AGENT_TOKEN_FILE=/etc/argus/iris-agent/token
+    else
+        say "This broker's release keeps the agent token in the container's environment (docker inspect shows it)."
+        say "To change that, update the broker, remove this agent (docker rm -f $name) and run this again."
+        set -- -e IRIS_AGENT_TOKEN
+    fi
     # The same container the dashboard's "Add a GPU host" command starts (ui/pair.js). The port is published on one
     # address only: the agent holds the Docker socket.
     say "Starting the agent as $node, listening on $address:$port only."
@@ -140,11 +155,12 @@ at an old address, forget it first on the dashboard's Manage tab."
         -v /var/run/docker.sock:/var/run/docker.sock -v /sys/fs/cgroup:/sys/fs/cgroup:ro \
         -e NVIDIA_DRIVER_CAPABILITIES=utility,compute \
         -e "IRIS_AGENT_NODE=$node" \
-        -e IRIS_AGENT_TOKEN \
+        "$@" \
         -e "IRIS_BROKER_URL=$broker" \
         -e "IRIS_AGENT_URL=$agent_url" \
         "$image" argus-iris agent >/dev/null || {
         docker rm -f "$name" >/dev/null 2>&1 || true
+        docker volume rm "$secrets" >/dev/null 2>&1 || true
         die "Docker could not start the agent (see above). Is $address one of this machine's addresses?"
     }
 
@@ -153,6 +169,7 @@ at an old address, forget it first on the dashboard's Manage tab."
     wait_for "$broker/health" "\"$(printf '%s' "$node" | sed 's/\./\\./g')\": *true" || {
         docker logs --tail 20 "$name" >&2 || true
         docker rm -f "$name" >/dev/null 2>&1 || true # so that running this again works
+        docker volume rm "$secrets" >/dev/null 2>&1 || true
         die "the broker cannot read $node, so the agent was removed again. The log above says why.
 announce_failed: a firewall on the broker's machine is blocking port ${broker##*:}. Otherwise check that the broker
 can reach $address:$port, and see docs/operating.md, \"Pairing a GPU machine\".
