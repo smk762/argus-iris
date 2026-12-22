@@ -202,3 +202,13 @@ def test_the_brokers_own_address_beats_the_pages_guess(told, proxied, value, sho
     got, visible = json.loads(out.stdout)
     assert got == value
     assert sorted(visible) == sorted(shown + ([] if told == "none" else ["#pair-run"]))
+
+
+def test_a_token_written_into_the_brokers_own_file_counts_as_generated_after_a_restart(standalone):
+    """ADR-0019: the value in <state_dir>/agent-token decides, whoever wrote it."""
+    standalone.write_text("written-by-hand\n")
+    standalone.chmod(0o600)
+    for _ in range(2):  # and the same after another restart
+        os.environ["IRIS_AGENT_TOKEN"] = ""
+        r = client().post("/operator/pairing", headers=OP)
+        assert r.json() == {"source": "generated", "token": "written-by-hand"}

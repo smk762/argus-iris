@@ -212,8 +212,10 @@ def test_brand_runs_only_the_pinned_checker() -> None:
 
 def test_every_way_round_the_checker_pin_is_caught() -> None:
     good = {
-        "run": f'checker={CHECKER}\necho "$DH_SHARED_CHECKER_SHA256  $checker" | sha256sum --check --strict -\n'
-        'node "$checker" --check .\n'
+        "run": (
+            f'checker={CHECKER}\necho "$DH_SHARED_CHECKER_SHA256  $checker" | sha256sum --check --strict -\n'
+            'node "$checker" --check .\n'
+        )
     }
     assert _checker_step_problems({"steps": [good]}) == []
     check = 'echo "$DH_SHARED_CHECKER_SHA256  $checker" | sha256sum --check --strict -'
@@ -335,3 +337,21 @@ def test_release_notes_are_the_versions_changelog_section() -> None:
     assert _release_notes(changelog, "1.2.0").strip() == "- New thing"
     assert _release_notes(changelog, "9.9.9").strip() == ""  # no section: the job fails rather than publish nothing
     assert "## [Unreleased]" in (ROOT / "CHANGELOG.md").read_text()
+
+
+def test_changelog_has_no_duplicate_headings_within_a_version() -> None:
+    lines = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8").splitlines()
+    version = None
+    headings_by_version: dict[str, list[str]] = {}
+    for line in lines:
+        if line.startswith("## "):
+            version = line
+            headings_by_version[version] = []
+        elif line.startswith("### ") and version is not None:
+            headings_by_version[version].append(line)
+
+    duplicates = {}
+    for ver, heads in headings_by_version.items():
+        if len(heads) != len(set(heads)):
+            duplicates[ver] = [h for h in heads if heads.count(h) > 1]
+    assert not duplicates, f"Duplicate headings in changelog: {duplicates}"

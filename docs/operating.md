@@ -55,7 +55,12 @@ agent token. [deploy/broker.staging.compose.yaml](../deploy/broker.staging.compo
 `IRIS_INGRESS=1` is for a broker served through a proxy that authenticates the user and adds the bearer tokens
 itself, which is what the Home Assistant add-on does (ADR-0017). A browser write whose origin is the host it was sent
 to then passes the write guard under any host name, and the dashboard asks for no token. It grants nothing: every
-write route still needs its token, so the proxy must add it. Leave it unset everywhere else. The dashboard works under
+write route still needs its token, so the proxy must add it. Leave it unset everywhere else. It is safe only while the
+proxy is the one way to reach the broker's port: unless `IRIS_ALLOWED_HOSTS` is set, the broker then answers any `Host`
+name, so a web page that rebinds its own DNS name to a directly reachable port can read iris (ADR-0023), and its writes
+pass the guard and are stopped only by the token. Bind the broker to loopback or an interface only the proxy reaches,
+or list the names you use in `IRIS_ALLOWED_HOSTS`. A token typed into the dashboard is kept in the tab's session
+storage, which any script on the dashboard's origin can read. The dashboard works under
 a path prefix either way; point the proxy at `/ui/`, with the trailing slash.
 
 `IRIS_PAIRING_URL` is the address other machines use for this broker, which the Connect tab puts in its command in
@@ -190,10 +195,18 @@ for it under **Services**.
   broker that generates its tokens (`IRIS_GENERATE_CALLER_TOKEN=1`) makes the agent token at that moment and keeps it in
   `<state_dir>/agent-token`, mode 600. An agent token you set yourself (`IRIS_AGENT_TOKEN`) is never shown: paste it in.
 - **The broker must be reachable from the GPU machine.** A standalone broker listens on `127.0.0.1`. Put
-  `IRIS_BIND=0.0.0.0` in the `.env` file beside `compose.yaml` and run `docker compose up -d`. This opens the
-  broker (8120) to your network, not the local agent, which stays on `127.0.0.1`. Anyone there can read the broker;
-  changing anything still needs a token. The Home Assistant
-  add-on's port 8120 is closed until you set it under the add-on's **Configuration → Network**.
+  `IRIS_BIND=<this machine's LAN address>` in the `.env` file beside `compose.yaml` and run `docker compose up -d`; the
+  dashboard is then at that address, no longer at `localhost`, so point anything on this machine that uses
+  `127.0.0.1:8120` there too, and give each service among them `ARGUS_PLAIN_HTTP_KEY_HOSTS=<that address>:8120`, or it
+  stops using the broker ([why](#adding-a-service-or-a-gpu-host)). `IRIS_BIND=0.0.0.0` keeps `localhost` working but
+  listens on every interface, a VPN's included. Either opens the
+  broker (8120) to your network, not the local agent, which stays on `127.0.0.1`. Anyone there can read the broker,
+  with no token; changing anything still needs one. To narrow that, allow port 8120 only from the GPU machine's
+  address in this machine's firewall. The Home Assistant
+  add-on's port 8120 is closed until you set it under the add-on's **Configuration → Network**. Opening it makes the
+  port directly reachable with `IRIS_INGRESS=1` set: anyone who can reach it can read the broker, and it does not check
+  the `Host` name ([Run](#run)). The add-on has no setting that narrows this, so open the port only on a network you
+  trust, and close it if you stop using it.
 - **The GPU machine's port 9110 must be reachable from the broker.** The broker polls the agent there.
 
 If the node does not show up, run `docker logs iris-agent` on the GPU machine. The agent tries again every minute:
@@ -248,6 +261,12 @@ curl -s -X POST -H "$OP" -H 'Content-Type: application/json' -d '{"approvals": [
 
 A changed address, port, container, path or lease target needs approving again. So does a service approved on a
 development build of 0.6.0 whose approvals did not cover lease targets.
+
+Services registered with 0.5.0 or earlier are approved as they are first placed after the upgrade, with the lease targets
+they were saved with; a target claimed after that needs an operator. So does a service first placed later than
+`registration_ttl_s` after the upgraded broker's first start. Nobody has reviewed the targets approved this way: check them on the
+**Services** tab. To withdraw such an approval, press **Forget** on the tenant; when it registers again, it waits for
+approval.
 
 ### Service directory
 

@@ -306,6 +306,8 @@ def pairing_url() -> str | None:
     if not value.startswith(("http://", "https://")):
         return None
     parts = urlsplit(value)
+    if not parts.netloc:
+        return None
     if "@" not in parts.netloc:
         return value
     hostport = parts.netloc.rsplit("@", 1)[1]

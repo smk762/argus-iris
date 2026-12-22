@@ -42,6 +42,10 @@ ingress it gave Home Assistant's address as the broker's. #158 asks for a single
   `<state_dir>/agent-token` (mode 600, the same checks as ADR-0014) and uses it at once. Later starts read it.
 - A token the broker generated is returned. One from the environment or a token file is not: `source` is
   `environment` and `token` is null. The page then asks for it to be pasted.
+- On a broker that generates its tokens, what decides is the value, not where this start read it: the token in use is
+  `generated` when it equals the one in `<state_dir>/agent-token`, so a generated token stays `generated` across
+  restarts. That file is the broker's own. A token someone writes there by hand counts as generated and is returned,
+  so a token that must stay unreadable goes in the environment or the token file, never there.
 - 409 when the broker has no token and may not make one, or has `register_nodes: false`.
 
 The Connect tab builds the command from a node name, the broker's address and that token. Both fields are checked

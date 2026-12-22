@@ -61,7 +61,7 @@ def test_a_token_that_is_set_wins_and_nothing_is_written(standalone, monkeypatch
 
 
 def test_without_the_opt_in_nothing_is_generated_and_the_routes_stay_closed(standalone, monkeypatch):
-    monkeypatch.delenv(GENERATE_ENV)
+    monkeypatch.delenv(GENERATE_ENV, raising=False)
     client = TestClient(create_app(config(), poll=False))
     assert not standalone.exists()
     assert client.get("/health").json()["caller_token"] is False
@@ -131,3 +131,76 @@ def test_a_fifo_where_the_token_file_goes_is_refused_without_blocking(tmp_path):
         [sys.executable, "-c", code, str(path)], capture_output=True, text=True, timeout=30, check=True
     )
     assert "is not a regular file" in out.stdout
+
+
+def test_token_checks_strip_whitespace_consistently(monkeypatch, tmp_path):
+    monkeypatch.setenv("IRIS_STATE_DIR", str(tmp_path))
+    monkeypatch.delenv(GENERATE_ENV, raising=False)
+    monkeypatch.setenv(NAME, "caller-tok\n")
+    monkeypatch.setenv("IRIS_OPERATOR_TOKEN", " op-tok \n")
+    monkeypatch.setenv("IRIS_AGENT_TOKEN", "agent-tok\n")
+
+    client = TestClient(create_app(config(), poll=False))
+    health = client.get("/health").json()
+    assert health["caller_token"] is True
+    assert health["operator_token"] is True
+    assert client.get("/auth/caller", headers={"Authorization": "Bearer caller-tok"}).status_code == 204
+    assert client.get("/operator", headers={"Authorization": "Bearer op-tok"}).status_code == 200
+    assert (
+        client.post(
+            "/nodes",
+            json={"name": "n1", "agent_url": "http://192.0.2.50:9110"},
+            headers={"Authorization": "Bearer agent-tok"},
+        ).status_code
+        == 200
+    )
+
+    monkeypatch.setenv(NAME, "   \n")
+    monkeypatch.setenv("IRIS_OPERATOR_TOKEN", "\t ")
+    monkeypatch.setenv("IRIS_AGENT_TOKEN", " \n")
+    health_blank = client.get("/health").json()
+    assert health_blank["caller_token"] is False
+    assert health_blank["operator_token"] is False
+    assert client.get("/auth/caller", headers={"Authorization": "Bearer "}).status_code == 403
+    assert client.get("/operator", headers={"Authorization": "Bearer "}).status_code == 403
+    assert (
+        client.post(
+            "/nodes",
+            json={"name": "n2", "agent_url": "http://192.0.2.51:9110"},
+            headers={"Authorization": "Bearer "},
+        ).status_code
+        == 403
+    )
+
+
+async def test_agent_token_reads_strip_whitespace_consistently(monkeypatch):
+    import httpx
+
+    from argus_iris import agent_read
+    from argus_iris.agent.app import AgentSettings
+    from argus_iris.broker.actions import ActionError, container_action
+    from argus_iris.broker.config import ServiceConfig
+    from argus_iris.broker.state import Broker
+
+    seen_auth: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen_auth.append(request.headers["Authorization"])
+        return httpx.Response(200, json={"container": "svc", "action": "restart", "ok": True})
+
+    svc = ServiceConfig(id="svc", node="gpu0", adapter="argus-http", base_url="http://127.0.0.1:8000", container="svc")
+    broker = Broker(config(), client=httpx.AsyncClient(transport=httpx.MockTransport(handler)))
+
+    monkeypatch.delenv(agent_read.READ_TOKEN_ENV, raising=False)
+    monkeypatch.setenv("IRIS_AGENT_TOKEN", "agent-tok\n")
+    assert broker._read_headers("gpu0") == {"Authorization": f"Bearer {agent_read.read_token('agent-tok')}"}
+    assert AgentSettings.from_env().token == "agent-tok"
+    await container_action(broker, svc, "restart")
+    assert seen_auth == ["Bearer agent-tok"]
+
+    monkeypatch.setenv("IRIS_AGENT_TOKEN", " \n")
+    assert broker._read_headers("gpu0") == {}
+    assert AgentSettings.from_env().token is None
+    with pytest.raises(ActionError) as exc:
+        await container_action(broker, svc, "restart")
+    assert exc.value.status == 503

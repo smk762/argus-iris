@@ -247,7 +247,7 @@ async def test_a_timeout_gives_firewall_rules_for_each_system(monkeypatch):
     assert "11434" in text
 
 
-@pytest.mark.parametrize("url", ["ftp://x/", "http:///nohost", "http://u:p@h/", "http://h:99999/"])
+@pytest.mark.parametrize("url", ["ftp://x/", "http:///nohost", "http://u:p@h/", "http://h:99999/", "http://h:0/"])
 async def test_urls_iris_cannot_use_stop_at_parse(url):
     async with httpx.AsyncClient() as client:
         out = await probe(url, client)
@@ -261,6 +261,14 @@ def test_the_probe_route_answers_with_steps_and_hints(env, monkeypatch):
     body = r.json()
     assert r.status_code == 200 and body["ok"] is False
     assert body["hints"][0]["try"] and body["docs"][0].endswith("operating.md#troubleshooting")
+
+
+def test_probe_route_rejects_port_zero(env):
+    client = client_for(make_broker())
+    r = client.post("/operator/probe", json={"url": "http://127.0.0.1:0/health"}, headers=OP)
+    body = r.json()
+    assert r.status_code == 200 and body["ok"] is False
+    assert body["steps"] == [{"step": "parse", "ok": False, "detail": "the port is not a number from 1 to 65535"}]
 
 
 # --- release review (#144) ---------------------------------------------------------------------------------------
@@ -349,11 +357,13 @@ def test_an_operator_node_that_moves_forgets_what_was_learnt_on_the_old_machine(
     client = client_for(broker)
     client.put("/operator/nodes/lab", json={"agent_url": "http://192.168.1.20:9110"}, headers=OP)
     broker.peaks["lab/comfy"] = 20000
+    broker.peaks["lab/ollama"] = 15000
     broker.peaks["gpu0/ollama"] = 5000
     client.put("/operator/nodes/lab", json={"agent_url": "http://192.168.1.20:9110"}, headers=OP)  # unchanged
     assert broker.peaks["lab/comfy"] == 20000
+    assert broker.peaks["lab/ollama"] == 15000
     client.put("/operator/nodes/lab", json={"agent_url": "http://192.168.1.99:9110"}, headers=OP)
-    assert "lab/comfy" not in broker.peaks and broker.peaks["gpu0/ollama"] == 5000
+    assert "lab/comfy" not in broker.peaks and "lab/ollama" not in broker.peaks and broker.peaks["gpu0/ollama"] == 5000
     assert broker.nodes["lab"].agent_url == "http://192.168.1.99:9110"
 
 

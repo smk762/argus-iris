@@ -108,9 +108,14 @@ class Element extends Node {
     this.localName = localName;
     if (localName === "template") this.content = new Element("#content");
     this.dataset = new Proxy({}, {
-      get: (_, key) => this.getAttribute(`data-${dashed(key)}`) ?? undefined,
+      get: (_, key) => (typeof key === "string" ? this.getAttribute(`data-${dashed(key)}`) ?? undefined : undefined),
       set: (_, key, value) => (this.setAttribute(`data-${dashed(key)}`, value), true),
       ownKeys: () => [...this.attributes.keys()].filter((k) => k.startsWith("data-")).map((k) => camel(k.slice(5))),
+      getOwnPropertyDescriptor: (_, key) => {
+        if (typeof key !== "string") return undefined;
+        const value = this.getAttribute(`data-${dashed(key)}`);
+        return value === null ? undefined : { value, enumerable: true, configurable: true, writable: true };
+      },
     });
   }
 

@@ -21,8 +21,10 @@ from __future__ import annotations
 
 import asyncio
 import os
+import re
 import time
 from typing import TYPE_CHECKING, Literal
+from urllib.parse import quote
 
 import httpx
 import structlog
@@ -39,6 +41,10 @@ if TYPE_CHECKING:
 log = structlog.get_logger("argus_iris.actions")
 
 WARM_POLL_S = 2.0
+
+# Docker's own container-name rule. The name goes into the agent's URL path with the agent token: a '/', '..', '?' or
+# '#' in it would point that token at another agent route, so anything else is refused before a request is made.
+_CONTAINER_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*")
 
 
 class ActionError(RuntimeError):
@@ -74,6 +80,8 @@ async def _start_container(broker: Broker, svc: ServiceConfig) -> None:
 async def container_action(broker: Broker, svc: ServiceConfig, action: Literal["start", "stop", "restart"]) -> None:
     """Ask the node's agent to start, stop or restart *svc*'s container (the agent's own allowlist still applies)."""
     _require_approval(svc)
+    if not svc.container or not _CONTAINER_NAME.fullmatch(svc.container):
+        raise ActionError(f"cannot {action} {svc.id}: {svc.container!r} is not a container name", 409)
     node = broker.config.nodes.get(svc.node)
     if node is None:
         raise ActionError(f"cannot {action} {svc.container}: node {svc.node!r} is not known", 409)
@@ -84,14 +92,14 @@ async def container_action(broker: Broker, svc: ServiceConfig, action: Literal["
             f"agent with IRIS_AGENT_NODE={svc.node} and IRIS_BROKER_URL set to this broker, or put the node in iris.yaml",
             409,
         )
-    token = os.environ.get(broker.config.agent_token_env, "")
+    token = os.environ.get(broker.config.agent_token_env, "").strip()
     if not token:
         raise ActionError(
             f"cannot {action} {svc.container}: {broker.config.agent_token_env} is not set on the broker", 503
         )
     try:
         resp = await broker.client.post(
-            f"{node.agent_url}/containers/{svc.container}/{action}",
+            f"{node.agent_url}/containers/{quote(svc.container, safe='')}/{action}",
             headers={"Authorization": f"Bearer {token}"},
             timeout=httpx.Timeout(60.0),
         )

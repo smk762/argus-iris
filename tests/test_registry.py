@@ -14,7 +14,14 @@ from argus_cortex.gpu_wire import TenantManifest
 from fastapi.testclient import TestClient
 
 from argus_iris.broker.config import BrokerConfig, RegisteredService
-from argus_iris.broker.registry import NodeConflict, OperatorConflict, RegistrationError, Registry, _same_id
+from argus_iris.broker.registry import (
+    NodeConflict,
+    OperatorConflict,
+    RegistrationError,
+    Registry,
+    _same_id,
+    loopback_publish,
+)
 from argus_iris.broker.state import Broker
 from argus_iris.models import ContainerEntry, GpuInfo, NodeSnapshot, PortMap
 from argus_iris.server.app import create_app
@@ -940,3 +947,30 @@ async def test_refreshing_a_forgotten_node_is_a_clean_not_found() -> None:
     with pytest.raises(LookupError, match="no node 'gtx1070': it was forgotten"):
         await broker.refresh("gtx1070")
     assert "gtx1070" not in broker.nodes
+
+
+def test_loopback_publish_returns_none_when_port_is_not_published_over_tcp() -> None:
+    unpublished = ContainerEntry(id="a" * 12, name="svc", running=True, ports=[])
+    udp_only = ContainerEntry(
+        id="b" * 12,
+        name="svc",
+        running=True,
+        ports=[PortMap(private=8080, public=8080, proto="udp", ips=["127.0.0.1"])],
+    )
+    other_tcp = ContainerEntry(
+        id="c" * 12,
+        name="svc",
+        running=True,
+        ports=[PortMap(private=9090, public=9090, proto="tcp", ips=["127.0.0.1"])],
+    )
+    lan_tcp = ContainerEntry(
+        id="d" * 12, name="svc", running=True, ports=[PortMap(private=8080, public=8080, proto="tcp", ips=["0.0.0.0"])]
+    )
+    loopback_port = PortMap(private=8080, public=8080, proto="tcp", ips=["127.0.0.1"])
+    loopback_tcp = ContainerEntry(id="e" * 12, name="svc", running=True, ports=[loopback_port])
+
+    assert loopback_publish(unpublished, 8080) is None
+    assert loopback_publish(udp_only, 8080) is None
+    assert loopback_publish(other_tcp, 8080) is None
+    assert loopback_publish(lan_tcp, 8080) is None
+    assert loopback_publish(loopback_tcp, 8080) == loopback_port

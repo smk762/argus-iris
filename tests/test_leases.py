@@ -235,6 +235,24 @@ def test_a_tenant_without_a_manifest_cannot_claim_realtime(monkeypatch):
     assert ask(low, tenant="nobody", target="ollama:x").priority == "batch"
 
 
+def test_a_request_can_tighten_but_never_loosen_the_kinds_constraints(world):
+    book, _, _ = world
+    strict = TenantManifest(
+        tenant="strict",
+        kinds=[{"kind": "job", "vram_mb": 1000, "constraints": {"node": "rtx4060", "min_cc": 8.0, "bf16": True}}],
+    )
+    book.register(strict)
+    # A request that tries to move the pinned node, lower the compute floor and drop bf16 keeps the manifest's.
+    rec = ask(book, tenant="strict", kind="job", constraints=GpuConstraints(node="gtx1070", min_cc=6.0, bf16=False))
+    assert rec.node == "rtx4060"
+    assert book._constraints[rec.lease_id] == GpuConstraints(node="rtx4060", min_cc=8.0, bf16=True)
+    # A stricter floor from the request is kept.
+    tighter = ask(book, tenant="strict", kind="job", constraints=GpuConstraints(min_cc=8.6))
+    assert book._constraints[tighter.lease_id].min_cc == 8.6
+    # Where the manifest sets nothing, the request's constraints apply as before.
+    assert ask(book, tenant="other", constraints=GpuConstraints(node="gtx1070")).node == "gtx1070"
+
+
 def test_register_says_whether_the_manifest_changed(world):
     book, _, _ = world
     assert book.register(MANIFEST) is True
@@ -670,3 +688,54 @@ async def test_the_stream_sends_a_queued_lease_again_when_only_waiting_moved_it(
     finally:
         await stream.aclose()
     assert sorted(seen) == [("new", 1), ("old", 0)]
+
+
+def test_candidates_skip_services_whose_node_was_removed_from_config() -> None:
+    from argus_iris.broker.config import NodeConfig
+    from argus_iris.models import ContainerEntry, PortMap
+
+    cfg = BrokerConfig.model_validate({"nodes": {"rtx4060": {"agent_url": "http://192.0.2.11:9110"}}})
+    broker = Broker(cfg)
+    broker.registry.put_operator_node("extra", NodeConfig(agent_url="http://192.0.2.12:9110"))
+    broker.registry.register(
+        TenantManifest.model_validate(
+            {
+                "tenant": "t",
+                "node": "extra",
+                "residents": [{"name": "svc", "adapter": "argus-http", "port": 8000, "container": "svc"}],
+            }
+        )
+    )
+    broker.registry.observe(
+        "extra",
+        [
+            ContainerEntry(
+                id="1" * 12,
+                name="svc",
+                running=True,
+                ports=[PortMap(private=8000, public=8000, proto="tcp", ips=["0.0.0.0"])],
+            )
+        ],
+    )
+    broker.reconcile()
+    approval_ids = [p.approval for p in broker.registry.placements if p.tenant == "t" and p.approval]
+    broker.registry.approve_tenant("t", approval_ids)
+    broker.reconcile()
+    assert any(s.id == "svc" and s.node == "extra" and not s.pending for s in broker.config.services)
+
+    # Removing the operator node drops it from config.nodes while the registered service still sits in config.services
+    # until the next reconcile().
+    assert broker.registry.delete_operator_node("extra") is True
+    assert "extra" not in broker.config.nodes
+    rec = broker.leases.request(LeaseRequest(tenant="t", target="svc", vram_mb=0))
+    assert rec.node is None
+    assert rec.reason is not None and "no configured service" in rec.reason
+
+    # When another configured service also serves the target, placement skips the removed node and picks the live one.
+    broker.config.services.append(
+        broker.config.services[0].model_copy(
+            update={"id": "svc-live", "node": "rtx4060", "serves": ["svc"], "base_url": "http://192.0.2.11:8000"}
+        )
+    )
+    rec_live = broker.leases.request(LeaseRequest(tenant="t", target="svc", vram_mb=0))
+    assert rec_live.node == "rtx4060"
