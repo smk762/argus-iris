@@ -129,4 +129,4 @@ def test_the_design_says_what_holds_for_registrations_resumes_and_stalls() -> No
     assert "What stays open until tenants have a credential each" in text
     assert "A resumed lease is granted without admission" in text and "admits nothing new there until" in text
     assert "`lease_stall_reclaim` is off by default" in text and "it ends the lease's protection" in text
-    assert "may raise it above either ceiling. That is deliberate" in text
+    assert "but never above either ceiling: a window matches on the tenant name the caller sends" in text

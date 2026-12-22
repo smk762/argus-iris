@@ -15,6 +15,11 @@ Notable changes to `argus-iris`. Versions come from git tags via `hatch-vcs`.
 - An agent joined with the dashboard's command or `install.sh agent` keeps its token in its environment until you remove
   it (`docker rm -f iris-agent`) and join it again. The dashboard's command is now two lines.
 
+- A policy window no longer raises a lease above its class ceiling (#282, ADR-0030). **If a window in your policy
+  names a class higher than its tenant may ask for**, such as `class: realtime` for a tenant with no manifest, its
+  leases now get the ceiling instead. To keep the higher class, declare it on the kind in the tenant's manifest, or
+  raise `unregistered_priority_ceiling`. A window that lowers a class works as before.
+
 ### Added
 
 - `IRIS_AGENT_TOKEN_FILE`, and `argus-iris agent-token` to write that file.
