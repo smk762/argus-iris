@@ -32,25 +32,25 @@ The records below were backfilled from `CLAUDE.md`, `DESIGN.md` and merged PRs (
 | [0008](0008-place-a-registered-service-from-the-agents-inventory.md) | Place a registered service from the agents' inventory, never from what the caller says | accepted | 2026-11-23 |
 | [0009](0009-build-the-suites-service-directory-from-container-labels.md) | Build the suite's service directory from `argus.peer` container labels, read-only (amended by [0028](0028-serve-a-loopback-only-port-only-on-its-own-machine.md)) | accepted | 2026-11-23 |
 | [0010](0010-deploy-through-octopus-with-a-report-only-staging-broker.md) | Deploy through Octopus Deploy, staged through a report-only broker that holds no secrets | accepted | 2026-11-27 |
-| [0011](0011-the-broker-reads-its-tokens-from-a-broker-only-file.md) | The broker reads its tokens from a broker-only file, never its container environment or the suite file | proposed | 2026-12-07 |
+| [0011](0011-the-broker-reads-its-tokens-from-a-broker-only-file.md) | The broker reads its tokens from a broker-only file, never its container environment or the suite file | accepted | 2026-12-07 |
 | [0012](0012-an-announced-node-keeps-its-url-until-it-is-forgotten.md) | An announced node keeps its agent URL until an operator forgets it; a lapse does not free the name | accepted | 2026-12-13 |
-| [0013](0013-close-every-write-route-while-the-caller-token-is-unset.md) | Close every route that changes something while the caller token is unset | proposed | 2026-12-13 |
-| [0014](0014-a-standalone-broker-generates-its-own-caller-token.md) | A standalone broker generates its own caller token, kept in its state volume | proposed | 2026-12-13 |
-| [0015](0015-operators-edit-services-and-nodes-with-their-own-token.md) | Operators add services and nodes from the dashboard, with a token callers never hold (amended by [0019](0019-the-operator-pairs-an-agent-with-one-command.md)) | proposed | 2026-12-13 |
-| [0016](0016-outside-clients-read-a-versioned-surface.md) | Outside clients read a versioned surface, checked against a committed schema | proposed | 2026-12-14 |
-| [0017](0017-ingress-relaxes-the-write-guard-and-grants-nothing.md) | Behind ingress the broker accepts same-host writes and the dashboard stops asking for tokens; nothing is granted | proposed | 2026-12-14 |
-| [0018](0018-the-broker-advertises-itself-over-zeroconf-only-when-asked.md) | The broker advertises itself over zeroconf only when asked, never on loopback, and never with a token | proposed | 2026-12-16 |
-| [0019](0019-the-operator-pairs-an-agent-with-one-command.md) | An operator pairs an agent with one command, which holds a generated agent token and never one set by hand (amended by [0029](0029-the-agent-reads-its-token-from-a-file.md)) | proposed | 2026-12-16 |
+| [0013](0013-close-every-write-route-while-the-caller-token-is-unset.md) | Close every route that changes something while the caller token is unset | accepted | 2026-12-13 |
+| [0014](0014-a-standalone-broker-generates-its-own-caller-token.md) | A standalone broker generates its own caller token, kept in its state volume | accepted | 2026-12-13 |
+| [0015](0015-operators-edit-services-and-nodes-with-their-own-token.md) | Operators add services and nodes from the dashboard, with a token callers never hold (amended by [0019](0019-the-operator-pairs-an-agent-with-one-command.md)) | accepted | 2026-12-13 |
+| [0016](0016-outside-clients-read-a-versioned-surface.md) | Outside clients read a versioned surface, checked against a committed schema | accepted | 2026-12-14 |
+| [0017](0017-ingress-relaxes-the-write-guard-and-grants-nothing.md) | Behind ingress the broker accepts same-host writes and the dashboard stops asking for tokens; nothing is granted | accepted | 2026-12-14 |
+| [0018](0018-the-broker-advertises-itself-over-zeroconf-only-when-asked.md) | The broker advertises itself over zeroconf only when asked, never on loopback, and never with a token | accepted | 2026-12-16 |
+| [0019](0019-the-operator-pairs-an-agent-with-one-command.md) | An operator pairs an agent with one command, which holds a generated agent token and never one set by hand (amended by [0029](0029-the-agent-reads-its-token-from-a-file.md)) | accepted | 2026-12-16 |
 | [0020](0020-forgetting-an-announced-node-takes-the-operator-token.md) | Forgetting an announced node takes the operator token | accepted | 2026-12-16 |
 | [0021](0021-an-operator-approves-an-announced-node-before-it-gets-admin-tokens.md) | An operator approves an announced node before it gets any tenant's admin token | accepted | 2026-12-16 |
-| [0022](0022-ask-lower-classes-to-yield-and-end-them-after-a-grace.md) | A waiting higher class asks preemptible leases to yield, and ends them after a grace, only when switched on | proposed | 2026-12-20 |
+| [0022](0022-ask-lower-classes-to-yield-and-end-them-after-a-grace.md) | A waiting higher class asks preemptible leases to yield, and ends them after a grace, only when switched on | accepted | 2026-12-20 |
 | [0023](0023-answer-only-to-private-host-names.md) | The broker and agent answer only to names nobody outside the network can point at them | accepted | 2026-12-20 |
 | [0024](0024-admin-reads-and-agent-snapshots-need-a-token.md) | The routes that describe the install, and the agent's snapshot, need a token | accepted | 2026-12-20 |
 | [0025](0025-an-operator-approves-a-tenants-services.md) | A tenant's service gets no request until an operator approves where it is and which paths it uses | superseded | 2026-12-20 |
 | [0026](0026-an-approval-covers-the-lease-targets-a-service-claims.md) | An approval covers where a tenant's service is, which paths it uses and which lease targets it claims | accepted | 2026-12-20 |
 | [0027](0027-a-token-less-agent-shows-its-inventory-to-its-own-machine.md) | An agent with no token shows its container inventory to callers on its own machine only | accepted | 2026-12-20 |
 | [0028](0028-serve-a-loopback-only-port-only-on-its-own-machine.md) | A port published only on loopback is used on a node marked `same_machine`, and given only to callers on that machine | accepted | 2026-12-20 |
-| [0029](0029-the-agent-reads-its-token-from-a-file.md) | The agent reads its token from a file, never its container environment | proposed | 2026-12-22 |
+| [0029](0029-the-agent-reads-its-token-from-a-file.md) | The agent reads its token from a file, never its container environment | accepted | 2026-12-22 |
 | [0030](0030-a-policy-window-never-raises-a-lease-above-its-class-ceiling.md) | A policy window sets a lease's class, never above the ceiling its manifest or `unregistered_priority_ceiling` gives | accepted | 2026-12-22 |
 
 `0000-template.md` is cortex's template, not a decision; its link to ADR-0001 points at cortex's record.
