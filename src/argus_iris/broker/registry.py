@@ -1044,8 +1044,8 @@ def loopback_publish(entry: ContainerEntry, port: int) -> PortMap | None:
     """*entry*'s published host *port* when it is bound to loopback only, else None."""
     if entry.host_network:
         return None
-    hit = next(p for p in entry.ports if p.public == port and p.proto == "tcp")
-    return hit if _loopback_only(hit) else None
+    hit = next((p for p in entry.ports if p.public == port and p.proto == "tcp"), None)
+    return hit if hit is not None and _loopback_only(hit) else None
 
 
 def _pick_port(entry: ContainerEntry | None, want: int | None, hint: str) -> tuple[int | None, str | None]:

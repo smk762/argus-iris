@@ -461,3 +461,106 @@ def test_a_policy_with_crons_serialises_for_get_policy():
     )
     data = json.loads(p.model_dump_json(by_alias=True))
     assert data["windows"][0]["cron"] == "0 1 * * *" and data["residents"][0]["keepalive"]["cron"] == "0 2 * * *"
+
+
+async def test_restart_guard_checks_other_services_sharing_the_same_container(monkeypatch):
+    monkeypatch.setenv("IRIS_AGENT_TOKEN", "agent-tok")
+    shared_cfg = {
+        "nodes": {"rtx4060": {"agent_url": "http://rtx4060:9110"}},
+        "services": [
+            {
+                "id": "svc-a",
+                "node": "rtx4060",
+                "adapter": "argus-http",
+                "base_url": "http://rtx4060:9151",
+                "container": "shared-box",
+            },
+            {
+                "id": "svc-b",
+                "node": "rtx4060",
+                "adapter": "argus-http",
+                "base_url": "http://rtx4060:9152",
+                "container": "shared-box",
+            },
+        ],
+    }
+    state = {"busy": True, "calls": []}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        url, method = str(request.url), request.method
+        if method == "POST":
+            state["calls"].append(f"POST {url}")
+        if url.endswith(":9110/snapshot"):
+            from argus_iris.models import GpuInfo, GpuProcess, NodeSnapshot
+
+            t0 = datetime(2026, 11, 16, tzinfo=UTC)
+            snap = NodeSnapshot(
+                node="rtx4060",
+                taken_at=t0,
+                agent_version="t",
+                gpus=[GpuInfo(index=0, name="g", uuid="rtx4060", total_mb=8192, free_mb=7000, used_mb=1192)],
+                processes=[
+                    GpuProcess(
+                        pid=1, gpu=0, vram_mb=94, container="shared-box", service="svc-a", first_seen=t0, idle_s=60
+                    ),
+                    GpuProcess(
+                        pid=2, gpu=0, vram_mb=1098, container="shared-box", service="svc-b", first_seen=t0, idle_s=60
+                    ),
+                ],
+            )
+            return httpx.Response(200, json=snap.model_dump(mode="json"))
+        if url == "http://rtx4060:9151/health":
+            return httpx.Response(200, json={"model_state": "unloaded", "busy": False, "idle_s": 60.0})
+        if url == "http://rtx4060:9152/health":
+            return httpx.Response(200, json={"model_state": "gpu", "busy": state["busy"], "idle_s": 60.0})
+        if url == "http://rtx4060:9110/containers/shared-box/restart" and method == "POST":
+            return httpx.Response(200, json={"container": "shared-box", "action": "restart", "ok": True})
+        raise httpx.ConnectError(f"unexpected {method} {url}")
+
+    policy = Policy.model_validate(
+        {
+            "residents": [
+                {"match": {"resident": "rtx4060/svc-a"}, "idle_kill": "30s", "restart_residual_mb": 64, "enforce": True}
+            ]
+        }
+    )
+    broker = Broker(
+        BrokerConfig.model_validate(shared_cfg),
+        policy=policy,
+        client=httpx.AsyncClient(transport=httpx.MockTransport(handler)),
+    )
+    await broker.poll_once()
+    assert view(broker, "rtx4060/svc-a").next == "restart"
+    await broker.residency.step()
+    assert state["calls"] == []  # svc-b in the same container is busy
+
+    # A pinned resident in the sibling service also blocks restart.
+    state["busy"] = False
+    broker.policy = Policy.model_validate(
+        {
+            "residents": [
+                {
+                    "match": {"resident": "rtx4060/svc-a"},
+                    "idle_kill": "30s",
+                    "restart_residual_mb": 64,
+                    "enforce": True,
+                },
+                {"match": {"resident": "rtx4060/svc-b"}, "keepalive": "always", "enforce": True},
+            ]
+        }
+    )
+    broker.residency.policy = broker.policy
+    broker.residency._cooldown.clear()
+    await broker.poll_once()
+    assert view(broker, "rtx4060/svc-a").next == "restart"
+    await broker.residency.step()
+    assert state["calls"] == []
+
+    # Once svc-b is neither busy nor pinned, restarting the shared container proceeds.
+    broker.policy = policy
+    broker.residency.policy = policy
+    broker.residency._cooldown.clear()
+    await broker.poll_once()
+    assert view(broker, "rtx4060/svc-a").next == "restart"
+    await broker.residency.step()
+    assert state["calls"] == ["POST http://rtx4060:9110/containers/shared-box/restart"]
