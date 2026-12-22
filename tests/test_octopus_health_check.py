@@ -20,7 +20,7 @@ _ASSIGN = re.compile(r"^([A-Za-z0-9_.]+)\s*=\s*(.+)$")
 
 def _extract_block(text: str, header: str) -> str:
     """Return the body of a top-level `<header> { ... }` OCL block."""
-    match = re.search(rf"(?m)^\s*{re.escape(header)}\s*\{{", text)
+    match = re.search(rf"(?m)^{re.escape(header)}\s*\{{", text)
     assert match is not None, f"missing `{header} {{ ... }}` block"
     depth = 1
     index = match.end()
@@ -28,7 +28,9 @@ def _extract_block(text: str, header: str) -> str:
     in_string = False
     while index < len(text) and depth > 0:
         char = text[index]
-        if char == '"' and (index == 0 or text[index - 1] != "\\"):
+        if in_string and char == "\\":
+            index += 1  # the escaped character can't end the string
+        elif char == '"':
             in_string = not in_string
         elif not in_string:
             if char == "{":
@@ -73,3 +75,13 @@ def test_health_check_runbook_targets_iris_broker_without_guided_failure() -> No
 
     process = _extract_block(text, "process")
     assert re.search(r'(?m)^\s*Octopus\.Action\.TargetRoles\s*=\s*"iris-broker"\s*$', process) is not None
+
+
+def test_extract_block_skips_a_nested_block_with_the_same_header() -> None:
+    text = 'step "x" {\n    policy {\n        a = 1\n    }\n}\n\npolicy {\n    a = 2\n}\n'
+    assert _parse_assignments(_extract_block(text, "policy")) == {"a": "2"}
+
+
+def test_extract_block_ends_a_string_after_an_escaped_backslash() -> None:
+    text = 'policy {\n    path = "C:\\\\"\n}\n\nother {\n    note = "}"\n}\n'
+    assert _extract_block(text, "policy") == '\n    path = "C:\\\\"\n'
