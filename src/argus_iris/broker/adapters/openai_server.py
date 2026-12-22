@@ -171,14 +171,22 @@ class VllmAdapter(_OpenAIServerAdapter):
 
     async def wake(self, client: httpx.AsyncClient) -> None:
         resp = await self._post(client, "/wake_up")
-        if resp.status_code >= 400:
+        if not resp.is_success:
             raise SleepRefused(f"{self.service.id} /wake_up: HTTP {resp.status_code} {resp.text[:200]}")
         try:
-            status = resp.json().get("status")
-        except (ValueError, AttributeError):
-            status = None
-        if status != "awake":
-            raise SleepRefused(f"{self.service.id} /wake_up did not leave it awake: {resp.text[:200]}")
+            metrics = (await self._get(client, "/metrics")).text
+            samples = _samples(metrics, "vllm:engine_sleep_state")
+            awake = (
+                all((v == 1) if 'sleep_state="awake"' in labels else (v == 0) for labels, v in samples)
+                if samples
+                else bool(_samples(metrics, "vllm:num_requests_running"))
+            )
+        except (httpx.HTTPError, ValueError, LookupError) as exc:
+            raise SleepRefused(
+                f"{self.service.id} /metrics could not be read after /wake_up: {type(exc).__name__}: {exc}"
+            ) from exc
+        if not awake:
+            raise SleepRefused(f"{self.service.id} /wake_up did not leave it awake")
 
 
 class SglangAdapter(_OpenAIServerAdapter):
