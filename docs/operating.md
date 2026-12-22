@@ -27,7 +27,8 @@ IRIS_AGENT_NODE=rtx3090 IRIS_AGENT_TOKEN=... IRIS_AGENT_CONTAINERS=comfyui argus
 
 It listens on localhost unless `IRIS_AGENT_HOST` is set (the broker: `IRIS_HOST`; compose: `HOST_IP`).
 The agent needs `pid: host`, `cgroup: host`, NVML, the Docker socket and `/sys/fs/cgroup` read-only. Container actions are disabled
-unless `IRIS_AGENT_TOKEN` is set, and apply only to containers in `IRIS_AGENT_CONTAINERS`.
+unless the agent has a token, and apply only to containers in `IRIS_AGENT_CONTAINERS`. The token is `IRIS_AGENT_TOKEN`, or
+better, in a file that `IRIS_AGENT_TOKEN_FILE` names; the compose file reads only the file ([The agent's token](#the-agents-token)).
 
 The broker, on one host (see [deploy/iris.example.yaml](../deploy/iris.example.yaml)):
 
@@ -117,11 +118,12 @@ sudo -E scripts/deploy/deploy-broker.sh
 given stay in that file as they are: to remove one, delete its line and restart the broker. On each GPU host:
 
 ```bash
-IRIS_TAG=0.6.0 IRIS_AGENT_NODE=<node name in iris.yaml> HOST_IP=<LAN address> IRIS_BROKER_URL=http://<broker>:8120 \
-  IRIS_AGENT_TOKEN=<agent token> scripts/deploy/deploy-agent.sh
+export IRIS_TAG=0.6.0 IRIS_AGENT_NODE=<node name in iris.yaml> HOST_IP=<LAN address> IRIS_BROKER_URL=http://<broker>:8120
+export IRIS_AGENT_TOKEN=<agent token>   # only the first time, or to change it
+sudo -E scripts/deploy/deploy-agent.sh
 ```
 
-It replaces the running agent and waits until it reports that version. `IRIS_ENV=staging` runs the report-only
+It writes the token to [its file](#the-agents-token), replaces the running agent and waits until it reports that version. `IRIS_ENV=staging` runs the report-only
 broker on `:8121` instead; with `IRIS_AGENT_TOKEN` exported, the script gives it the read-only token it needs.
 
 ### Octopus Deploy (optional)
@@ -158,7 +160,7 @@ For iris to start or restart a registered container, the host's agent must allow
 where the agent sets `IRIS_AGENT_MANAGE_LABEL=1`, labelled `argus.iris.manage: "true"` in the service's own compose file.
 Neither the broker nor a manifest can widen that.
 
-A new GPU host runs `iris-agent` with `IRIS_AGENT_NODE`, `IRIS_AGENT_TOKEN` and `IRIS_BROKER_URL`. It announces itself
+A new GPU host runs `iris-agent` with `IRIS_AGENT_NODE`, `IRIS_BROKER_URL` and the [agent token](#the-agents-token). It announces itself
 every minute (`POST /nodes`, authenticated with the agent token) and becomes a node at the address it called from
 (`IRIS_AGENT_URL` overrides that). Configured nodes win on name; `DELETE /nodes/{name}` forgets an announced one. An announced node keeps its address,
 lapsed or not: if a host's address changes (a re-IP, a new DHCP lease, often without `IRIS_AGENT_URL`), its
@@ -187,7 +189,8 @@ again (0.4.0 does not keep the mark): check the list.
 ### Pairing a GPU machine
 
 The dashboard's **Connect** tab has one command under **Add a GPU host** ([ADR-0019](adr/0019-the-operator-pairs-an-agent-with-one-command.md)).
-Run it on the GPU machine: it starts the agent in Docker with this broker's address, a node name and the agent token,
+Run it on the GPU machine. Its first line saves the agent token in a Docker volume, `iris-agent-token`, and its second
+starts the agent in Docker with this broker's address and a node name, reads the token from that volume,
 publishes port 9110 on the machine's LAN address only (type it in; Docker's published ports bypass ufw), and the node appears on the GPUs tab within a minute. If it will run services with an admin token, then press **Approve**
 for it under **Services**.
 
@@ -213,13 +216,15 @@ If the node does not show up, run `docker logs iris-agent` on the GPU machine. T
 
 | It says | Do this |
 |---|---|
+| `agent_token_file_missing`, `agent_token_file_refused` | It has no usable token. Run the command's first line again, then `docker restart iris-agent`. |
 | `announce_failed` | It cannot reach the broker: check the address, the broker's bind and the firewall. |
 | `announce_refused`, 401 | The token is not this broker's agent token. Copy the command again. |
 | `announce_refused`, 403 | The broker has no agent token. Press the button on the Connect tab, or set `IRIS_AGENT_TOKEN`. |
 | `announce_refused`, 409 | Another agent holds that node name. Use another name, or forget the old node (ADR-0012). |
 | Nothing, but the node is unreachable | The broker cannot open port 9110 on the GPU machine. |
 
-To run the command again, remove the old container first: `docker rm -f iris-agent`.
+To run the command again, remove the old container first: `docker rm -f iris-agent`. To take the token off the machine
+as well, `docker volume rm iris-agent-token`.
 
 ### Adding services and nodes without editing the config
 
@@ -318,7 +323,7 @@ answers 200. `GET /health?checks=0` skips the checks.
 `token_env`) from an env file (`argus_cortex.settings`) when the environment leaves them unset or blank. The
 environment wins, nothing else is taken from the file, and only the names are printed. `ARGUS_ENV_FILE` names the file
 (`off` disables it); unset, it is the suite file (`~/.config/argus/suite.env`, or `/etc/argus/suite.env`). The agent
-does not read either.
+reads neither ([The agent's token](#the-agents-token)).
 
 In a container the broker reads a file of its own, never the suite file ([ADR-0011](adr/0011-the-broker-reads-its-tokens-from-a-broker-only-file.md)):
 `deploy/broker.compose.yaml` mounts `${IRIS_SECRETS_DIR:-/etc/argus/iris}` read-only at `/etc/argus/iris`, sets
@@ -340,6 +345,26 @@ With `IRIS_GENERATE_CALLER_TOKEN=1`, no caller token set, and a state directory,
 `argus-iris token` (in compose: `docker compose exec broker argus-iris token`), then enter it in the dashboard and give
 it to callers as `ARGUS_GPU_BROKER_TOKEN`. A token that is set always wins and nothing is written. To rotate it, delete
 the file and restart. `/health` says whether the broker has a caller token (`caller_token`), never what it is.
+
+### The agent's token
+
+Every agent holds the same token, the broker's `IRIS_AGENT_TOKEN`. In a container the agent reads it from a file, so
+`docker inspect` does not show it ([ADR-0029](adr/0029-the-agent-reads-its-token-from-a-file.md)). `deploy/agent.compose.yaml` mounts
+`${IRIS_AGENT_SECRETS_DIR:-/etc/argus/iris-agent}` read-only and reads the file `token` there. On each GPU host:
+
+```bash
+sudo install -d -m 0700 /etc/argus/iris-agent
+sudo install -m 0600 /dev/null /etc/argus/iris-agent/token   # then put the token in it as root, and nothing else
+docker restart iris-agent
+```
+
+The file must belong to root and be closed to everyone else (mode 600), or the agent refuses it and logs
+`agent_token_file_refused`. `deploy-agent.sh` writes it for you. `GET :9110/health` shows `actions_enabled: true` once the
+agent has a token. An `IRIS_AGENT_TOKEN` line left in `deploy/.env` does nothing now: move its value to the file and
+delete the line.
+
+An agent you run without a container takes `IRIS_AGENT_TOKEN`, which wins, or `IRIS_AGENT_TOKEN_FILE`, a file of the same
+kind owned by the user it runs as. `argus-iris agent-token --file PATH` writes one from standard input.
 
 ### Leases
 

@@ -135,9 +135,15 @@ def test_the_address_is_one_the_gpu_machine_can_use():
 @needs_node
 def test_the_command_starts_an_agent_that_announces_itself():
     given = {"name": "gpu1", "broker": "http://192.0.2.10:8120", "token": "tok", "version": "0.4.0"}
-    words = shlex.split(js(f"pairCommand({json.dumps(given)})"))
+    save, run = js(f"pairCommand({json.dumps(given)})").split("\n")
+    words = shlex.split(run)
     env = dict(words[i + 1].split("=", 1) for i, w in enumerate(words) if w == "-e")
-    assert env["IRIS_AGENT_NODE"] == "gpu1" and env["IRIS_AGENT_TOKEN"] == "tok"
+    assert env["IRIS_AGENT_NODE"] == "gpu1"
+    # The first line saves the token where the second one's agent reads it; the agent's own line never has it (ADR-0029).
+    assert shlex.split(save)[-4:] == ["ghcr.io/smk762/argus-iris:0.4.0", "argus-iris", "agent-token", "tok"]
+    assert "tok" not in words and "IRIS_AGENT_TOKEN" not in env
+    folder = env["IRIS_AGENT_TOKEN_FILE"].rsplit("/", 1)[0]
+    assert f"iris-agent-token:{folder}" in shlex.split(save) and f"iris-agent-token:{folder}:ro" in words
     assert env["IRIS_BROKER_URL"] == "http://192.0.2.10:8120"
     assert words[-3:] == ["ghcr.io/smk762/argus-iris:0.4.0", "argus-iris", "agent"]
     blank = js("pairCommand({ name: '', broker: '', token: null, version: '0.4.1.dev3+gabc' })")

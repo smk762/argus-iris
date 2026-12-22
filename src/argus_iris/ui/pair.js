@@ -24,12 +24,18 @@ function freeName(taken) {
   for (let i = 0; ; i++) if (!taken.includes(`gpu${i}`)) return `gpu${i}`;
 }
 
-/** The command, on one line so it pastes into bash, PowerShell and cmd alike. A missing part shows as a capitalised
+/** Two lines, each a whole command, so they paste into bash, PowerShell and cmd alike: the first saves the token in a
+ * volume, so that `docker inspect` on the agent does not show it (ADR-0029). A missing part shows as a capitalised
  * placeholder. `name`, `address` and `broker` must have passed their fields' patterns: nothing else is quoted. */
 function pairCommand({ name, address, broker, token, version }) {
   // The agent of this broker's own release; a development build has no image of its own.
   const tag = /^\d+\.\d+\.\d+$/.test(version) ? version : "latest";
-  return [
+  const image = `ghcr.io/smk762/argus-iris:${tag}`;
+  const save = [
+    "docker run --rm --user root --cap-drop ALL --network none -v iris-agent-token:/etc/argus/iris-agent",
+    `${image} argus-iris agent-token ${token || "PASTE-THE-AGENT-TOKEN"}`,
+  ].join(" ");
+  const run = [
     "docker run -d --name iris-agent --restart unless-stopped",
     "--user root --gpus all --pid host --cgroupns host",
     "--read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges",
@@ -38,12 +44,13 @@ function pairCommand({ name, address, broker, token, version }) {
     "-v /var/run/docker.sock:/var/run/docker.sock -v /sys/fs/cgroup:/sys/fs/cgroup:ro",
     "-e NVIDIA_DRIVER_CAPABILITIES=utility,compute",
     `-e IRIS_AGENT_NODE=${name || "NAME-FOR-THIS-GPU"}`,
-    `-e IRIS_AGENT_TOKEN=${token || "PASTE-THE-AGENT-TOKEN"}`,
+    "-v iris-agent-token:/etc/argus/iris-agent:ro -e IRIS_AGENT_TOKEN_FILE=/etc/argus/iris-agent/token",
     `-e "IRIS_BROKER_URL=${broker || "http://BROKER-ADDRESS:8120"}"`,
     // The broker would otherwise poll the address the announcement came from, which need not be the published one.
     `-e IRIS_AGENT_URL=http://${address || "GPU-MACHINE-ADDRESS"}:9110`,
-    `ghcr.io/smk762/argus-iris:${tag} argus-iris agent`,
+    `${image} argus-iris agent`,
   ].join(" ");
+  return `${save}\n${run}`;
 }
 
 const form = $("#pair-form");

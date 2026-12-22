@@ -1,0 +1,145 @@
+"""The agent's token reaches it in a file, never in its container environment (ADR-0029)."""
+
+from __future__ import annotations
+
+import os
+import shutil
+import stat
+import subprocess
+from pathlib import Path
+
+import pytest
+import yaml
+from fastapi.testclient import TestClient
+from typer.testing import CliRunner
+
+from argus_iris.agent.app import AgentSettings, create_app
+from argus_iris.cli import app as cli
+from argus_iris.token_file import read_token
+
+ROOT = Path(__file__).resolve().parents[1]
+TOKEN = "agent-secret"  # noqa: S105
+
+pytestmark = pytest.mark.skipif(os.name != "posix", reason="file modes")
+
+
+@pytest.fixture
+def token_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    path = tmp_path / "token"
+    monkeypatch.delenv("IRIS_AGENT_TOKEN", raising=False)
+    monkeypatch.setenv("IRIS_AGENT_TOKEN_FILE", str(path))
+    return path
+
+
+def _write(path: Path, text: str = TOKEN + "\n", mode: int = 0o600) -> None:
+    path.write_text(text)
+    path.chmod(mode)
+
+
+def test_the_agent_takes_its_token_from_the_file(token_file: Path) -> None:
+    _write(token_file)
+    with TestClient(create_app(poll=False), base_url="http://127.0.0.1") as client:
+        assert client.get("/health").json()["actions_enabled"] is True
+        # Past the token check with the file's token, and only with it: "x" is not on the (empty) allowlist.
+        wrong = client.post("/containers/x/stop", headers={"Authorization": "Bearer other"})
+        right = client.post("/containers/x/stop", headers={"Authorization": f"Bearer {TOKEN}"})
+    assert wrong.status_code == 401
+    assert right.status_code == 403 and "disabled" not in right.json()["detail"]
+
+
+def test_the_environment_wins_over_the_file(token_file: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _write(token_file)
+    monkeypatch.setenv("IRIS_AGENT_TOKEN", "from-env")
+    assert AgentSettings.from_env().token == "from-env"
+    monkeypatch.setenv("IRIS_AGENT_TOKEN", " ")  # blank is unset
+    assert AgentSettings.from_env().token == TOKEN
+
+
+@pytest.mark.parametrize(("text", "mode"), [(TOKEN, 0o640), (TOKEN, 0o604), ("two words", 0o600), ("", 0o600)])
+def test_a_file_the_agent_may_not_trust_gives_no_token(token_file: Path, capsys, text: str, mode: int) -> None:
+    _write(token_file, text, mode)
+    assert AgentSettings.from_env().token is None
+    out = capsys.readouterr().out
+    assert "agent_token_file_refused" in out and TOKEN not in out
+
+
+def test_a_missing_file_gives_no_token_and_says_so(token_file: Path, capsys) -> None:
+    assert AgentSettings.from_env().token is None
+    assert "agent_token_file_missing" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("args", [["agent-token", TOKEN], ["agent-token"]])
+def test_the_command_saves_what_the_agent_reads(token_file: Path, args: list[str]) -> None:
+    _write(token_file, "old")
+    done = CliRunner().invoke(cli, args, input=TOKEN + "\n")
+    assert done.exit_code == 0 and TOKEN not in done.output
+    assert stat.S_IMODE(token_file.stat().st_mode) == 0o600
+    assert AgentSettings.from_env().token == TOKEN
+
+
+def test_the_command_keeps_the_old_file_when_given_no_token(token_file: Path) -> None:
+    _write(token_file)
+    assert CliRunner().invoke(cli, ["agent-token"], input="\n").exit_code == 1
+    assert read_token(token_file) == TOKEN and list(token_file.parent.iterdir()) == [token_file]
+
+
+def test_the_agent_compose_file_passes_a_path_not_the_token() -> None:
+    spec = yaml.safe_load((ROOT / "deploy/agent.compose.yaml").read_text())["services"]["iris-agent"]
+    env = spec["environment"]
+    assert "IRIS_AGENT_TOKEN" not in env and "env_file" not in spec
+    assert not [k for k, v in env.items() if "IRIS_AGENT_TOKEN" in str(v)]
+    folder, name = env["IRIS_AGENT_TOKEN_FILE"].rsplit("/", 1)
+    assert name == "token"
+    assert f"${{IRIS_AGENT_SECRETS_DIR:-/etc/argus/iris-agent}}:{folder}:ro" in spec["volumes"]
+
+
+@pytest.fixture
+def deploy(tmp_path: Path):
+    """deploy-agent.sh against stand-ins for docker, which records its calls and environment, and curl (/health)."""
+    if shutil.which("bash") is None:
+        pytest.skip("needs bash")
+    bin_dir, log = tmp_path / "bin", tmp_path / "docker.log"
+    bin_dir.mkdir()
+    docker = f'#!/usr/bin/env bash\n{{ echo "ARGS $*"; env; }} >>"{log}"\n[ "$1" != inspect ]\n'
+    curl = '#!/usr/bin/env bash\necho "{\\"version\\": \\"0.0.0\\", \\"actions_enabled\\": $STUB_ACTIONS}"\n'
+    for name, body in {"docker": docker, "curl": curl}.items():
+        (bin_dir / name).write_text(body)
+        (bin_dir / name).chmod(0o755)
+
+    def run(actions: str = "true", **env: str) -> tuple[subprocess.CompletedProcess[str], str]:
+        log.write_text("")
+        environ = {
+            "PATH": f"{bin_dir}:{os.environ['PATH']}",
+            "IRIS_TAG": "0.0.0",
+            "IRIS_AGENT_NODE": "gpu0",
+            "IRIS_AGENT_SECRETS_DIR": str(tmp_path / "secrets"),
+            "REPO_DIR": str(ROOT),
+            "STUB_ACTIONS": actions,
+            **env,
+        }
+        script = str(ROOT / "scripts/deploy/deploy-agent.sh")
+        done = subprocess.run(["bash", script], env=environ, capture_output=True, text=True, check=False)
+        return done, log.read_text()
+
+    return run, tmp_path / "secrets" / "token"
+
+
+def test_deploy_puts_the_token_in_the_file_and_nowhere_else(deploy) -> None:
+    run, path = deploy
+    done, calls = run(IRIS_AGENT_TOKEN=TOKEN)
+    assert done.returncode == 0, done.stderr
+    assert read_token(path) == TOKEN and stat.S_IMODE(path.parent.stat().st_mode) == 0o700
+    assert "ARGS compose" in calls and TOKEN not in calls + done.stdout + done.stderr
+    assert "--force-recreate" in calls
+
+    assert "--force-recreate" not in run(IRIS_AGENT_TOKEN=TOKEN)[1]  # the same token restarts nothing
+    assert "--force-recreate" not in run()[1] and read_token(path) == TOKEN  # none given: the file stays
+    assert "--force-recreate" in run(IRIS_AGENT_TOKEN="rotated")[1] and read_token(path) == "rotated"
+    assert list(path.parent.iterdir()) == [path]
+
+
+def test_deploy_fails_when_the_agent_did_not_take_the_token(deploy) -> None:
+    run, _ = deploy
+    done, _ = run(actions="false", IRIS_AGENT_TOKEN=TOKEN)
+    assert done.returncode == 1 and "did not take its token" in done.stderr
+    assert run(actions="false")[0].returncode == 0  # an agent meant to have none is fine

@@ -4,6 +4,20 @@ Notable changes to `argus-iris`. Versions come from git tags via `hatch-vcs`.
 
 ## [Unreleased]
 
+### Security: read before upgrading
+
+- The agent reads its token from a file, so `docker inspect` no longer shows it (ADR-0029). **If you run
+  `deploy/agent.compose.yaml` by hand, move the token first**: put the value of `IRIS_AGENT_TOKEN` in
+  `/etc/argus/iris-agent/token` on each GPU host (root, mode 600; `docs/operating.md` "The agent's token") and delete the
+  line from `deploy/.env`. Until then that agent starts without a token: no container actions, no announcement, and the
+  broker sees none of its containers. `deploy-agent.sh` and the Octopus process write the file themselves, as root.
+- An agent joined with the dashboard's command or `install.sh agent` keeps its token in its environment until you remove
+  it (`docker rm -f iris-agent`) and join it again. The dashboard's command is now two lines.
+
+### Added
+
+- `IRIS_AGENT_TOKEN_FILE`, and `argus-iris agent-token` to write that file.
+
 ### Fixed
 
 - `/health` no longer echoes userinfo from `IRIS_PAIRING_URL`. The route needs no token, so a URL written as

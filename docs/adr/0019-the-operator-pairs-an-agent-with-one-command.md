@@ -69,7 +69,8 @@ empty, and under ingress it is the page's host at port 8120. Both cases say what
 - Bad: whoever holds the operator token can now read a generated agent token. ADR-0015 withholds the agent token from a
   host an operator names, and for a generated token that no longer keeps it from the operator. The agent's own
   allowlist still decides which containers it touches (ADR-0004), and the command allows none.
-- Bad: the token is in the GPU machine's shell history and in `docker inspect` there, as with the agent compose file.
+- Bad: the token is in the GPU machine's shell history. It was also in `docker inspect` there until ADR-0029, which
+  made the command two lines.
 - Bad: one agent token is shared by every agent, so replacing it means pairing them all again.
 
 ## When to revisit

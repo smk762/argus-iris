@@ -70,6 +70,28 @@ def agent(
     uvicorn.run(create_app(), host=host, port=port)
 
 
+@app.command("agent-token")
+def agent_token(
+    token: str = typer.Argument(None, help="The agent token. Leave it out to read it from standard input."),
+    file: Path = typer.Option(
+        "/etc/argus/iris-agent/token", envvar="IRIS_AGENT_TOKEN_FILE", help="Where the agent will read it."
+    ),
+) -> None:
+    """Save the agent token to the file the agent reads (IRIS_AGENT_TOKEN_FILE, ADR-0029), mode 600, so that it is not
+    in the agent container's environment. Prints the path, never the token. Restart a running agent afterwards."""
+    import sys  # noqa: PLC0415
+
+    from argus_iris.token_file import MAX_BYTES, TokenFileRefused, write_token  # noqa: PLC0415
+
+    raw = token.encode() if token is not None else sys.stdin.buffer.read(MAX_BYTES + 1)
+    try:
+        write_token(file, raw)
+    except (TokenFileRefused, OSError) as exc:
+        typer.echo(f"not saved: {exc}", err=True)
+        raise typer.Exit(1) from None
+    typer.echo(f"agent token saved to {file}")
+
+
 @app.command()
 def token(
     config: Path = typer.Option(None, "--config", "-c", envvar="IRIS_CONFIG", help="Broker YAML config."),
@@ -78,8 +100,9 @@ def token(
     """Print the caller token the broker generated (IRIS_GENERATE_CALLER_TOKEN=1, ADR-0014), for the dashboard and
     for callers' ARGUS_GPU_BROKER_TOKEN; ``--operator`` prints the operator token instead. Run it where the broker
     runs: ``docker compose exec broker argus-iris token``."""
-    from argus_iris.broker.caller_token import TokenFileRefused, read_token, token_path  # noqa: PLC0415
+    from argus_iris.broker.caller_token import token_path  # noqa: PLC0415
     from argus_iris.broker.config import load_config  # noqa: PLC0415
+    from argus_iris.token_file import TokenFileRefused, read_token  # noqa: PLC0415
 
     path = token_path(load_config(config), operator=operator)
     if path is None:
