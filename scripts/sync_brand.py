@@ -236,6 +236,12 @@ def sync(cortex: Path, repo: Path) -> dict:
         raise SystemExit(f"{DEST} is a symlink")
     dest.mkdir(parents=True, exist_ok=True)
 
+    # Before anything is copied, so a refusal leaves the tree as it was. Not removed: nothing here put it there.
+    for dest_rel in COPY:
+        dst = dest / dest_rel
+        if dst.is_dir() and not dst.is_symlink():
+            raise SystemExit(f"{DEST}/{dest_rel} is a directory, not a file: remove it, then sync again")
+
     files: dict[str, str] = {}
     updated: list[str] = []
     for dest_rel, src_rel in COPY.items():

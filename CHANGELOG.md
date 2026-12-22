@@ -8,6 +8,13 @@ Notable changes to `argus-iris`. Versions come from git tags via `hatch-vcs`.
 
 - `/health` no longer echoes userinfo from `IRIS_PAIRING_URL`. The route needs no token, so a URL written as
   `user:password@host` is returned without the credentials (#250).
+- The Octopus runbooks "Evict resident" and "Warm service" no longer pass the caller token as a `curl` argument, where
+  any local user could read it in the process list.
+- `make brand-sync` names a directory that sits where a brand file goes, and copies nothing, instead of crashing
+  partway.
+- The docs say what `IRIS_INGRESS` leaves open on a directly reachable port, how to bind the broker to one LAN address,
+  and how a client recovers a lost `lease` event.
+
 ### Changed
 
 - Requires argus-cortex 0.23 (`>=0.23.0,<0.24`; was 0.22), and CI calls argus-ci at `v1.4.0`. The suite-rules baseline

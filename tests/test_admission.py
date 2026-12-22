@@ -755,3 +755,15 @@ def test_resuming_a_lease_mid_eviction_keeps_its_plan_until_the_evictor_reports(
     w.book.evictions_done(rec.lease_id, failed=[], confirmed=["rtx4060/ollama-rtx4060/old:7b"])  # the task ends
     assert w.book._evicting == {}
     assert dict(w.book.evictions) == {("rtx4060", "confirmed"): 1}
+
+
+def test_a_resumed_lease_that_overfills_a_node_keeps_new_work_off_it():
+    """After a restart the book is empty: a resume is granted without admission, and then counts like any grant."""
+    w = World()  # only rtx4060 (4000 MB) serves xtts
+    first = w.ask(target="xtts", vram_mb=3000, resume="before-the-restart-1")
+    second = w.ask(target="xtts", vram_mb=3000, resume="before-the-restart-2")
+    assert (first.state, second.state, second.fits) == ("granted", "granted", False)
+    waiting = w.ask(target="xtts", vram_mb=500)
+    assert (waiting.state, waiting.node) == ("queued", "rtx4060")
+    w.book.release(second.lease_id, LeaseRelease())
+    assert waiting.state == "granted"
