@@ -118,8 +118,8 @@ sudo -E scripts/deploy/deploy-broker.sh
 given stay in that file as they are: to remove one, delete its line and restart the broker. On each GPU host:
 
 ```bash
-export IRIS_TAG=0.6.0 IRIS_AGENT_NODE=<node name in iris.yaml> HOST_IP=<LAN address> IRIS_BROKER_URL=http://<broker>:8120
-export IRIS_AGENT_TOKEN=<agent token>   # only the first time, or to change it
+export IRIS_TAG=<a release after 0.6.0> IRIS_AGENT_NODE=<node name in iris.yaml> HOST_IP=<LAN address> IRIS_BROKER_URL=http://<broker>:8120
+export IRIS_AGENT_TOKEN=<agent token>   # the first deploy after 0.6.0, and to change it
 sudo -E scripts/deploy/deploy-agent.sh
 ```
 
@@ -188,7 +188,7 @@ again (0.4.0 does not keep the mark): check the list.
 
 ### Pairing a GPU machine
 
-The dashboard's **Connect** tab has one command under **Add a GPU host** ([ADR-0019](adr/0019-the-operator-pairs-an-agent-with-one-command.md)).
+The dashboard's **Connect** tab has a command, two lines to paste together, under **Add a GPU host** ([ADR-0019](adr/0019-the-operator-pairs-an-agent-with-one-command.md)).
 Run it on the GPU machine. Its first line saves the agent token in a Docker volume, `iris-agent-token`, and its second
 starts the agent in Docker with this broker's address and a node name, reads the token from that volume,
 publishes port 9110 on the machine's LAN address only (type it in; Docker's published ports bypass ufw), and the node appears on the GPUs tab within a minute. If it will run services with an admin token, then press **Approve**
@@ -355,11 +355,12 @@ Every agent holds the same token, the broker's `IRIS_AGENT_TOKEN`. In a containe
 ```bash
 sudo install -d -m 0700 /etc/argus/iris-agent
 sudo install -m 0600 /dev/null /etc/argus/iris-agent/token   # then put the token in it as root, and nothing else
-docker restart iris-agent
+docker compose up -d iris-agent                              # `docker restart iris-agent` once it already reads the file
 ```
 
 The file must belong to root and be closed to everyone else (mode 600), or the agent refuses it and logs
-`agent_token_file_refused`. `deploy-agent.sh` writes it for you. `GET :9110/health` shows `actions_enabled: true` once the
+`agent_token_file_refused`. `deploy-agent.sh` writes it for you. Releases up to 0.6.0 do not read it, so set
+`IRIS_TAG` to a later one. `GET :9110/health` shows `actions_enabled: true` once the
 agent has a token. An `IRIS_AGENT_TOKEN` line left in `deploy/.env` does nothing now: move its value to the file and
 delete the line.
 

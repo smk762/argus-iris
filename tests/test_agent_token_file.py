@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import stat
 import subprocess
@@ -68,6 +69,24 @@ def test_a_missing_file_gives_no_token_and_says_so(token_file: Path, capsys) -> 
     assert "agent_token_file_missing" in capsys.readouterr().out
 
 
+def test_a_directory_in_the_files_place_gives_no_token(token_file: Path) -> None:
+    token_file.mkdir()  # what Docker makes of a bind mount whose file is missing
+    assert AgentSettings.from_env().token is None
+
+
+def test_the_command_takes_a_token_that_starts_with_a_dash(token_file: Path) -> None:
+    done = CliRunner().invoke(cli, ["agent-token", "--", "-abc_TOK"])  # token_urlsafe makes these
+    assert done.exit_code == 0 and read_token(token_file) == "-abc_TOK"
+
+
+def test_the_command_refuses_the_pairing_placeholder(token_file: Path) -> None:
+    placeholder = re.search(
+        r'agent-token -- \$\{token \|\| "([^"]+)"', (ROOT / "src/argus_iris/ui/pair.js").read_text()
+    )
+    assert placeholder
+    assert CliRunner().invoke(cli, ["agent-token", "--", placeholder[1]]).exit_code == 1 and not token_file.exists()
+
+
 @pytest.mark.parametrize("args", [["agent-token", TOKEN], ["agent-token"]])
 def test_the_command_saves_what_the_agent_reads(token_file: Path, args: list[str]) -> None:
     _write(token_file, "old")
@@ -100,7 +119,17 @@ def deploy(tmp_path: Path):
         pytest.skip("needs bash")
     bin_dir, log = tmp_path / "bin", tmp_path / "docker.log"
     bin_dir.mkdir()
-    docker = f'#!/usr/bin/env bash\n{{ echo "ARGS $*"; env; }} >>"{log}"\n[ "$1" != inspect ]\n'
+    docker = f"""#!/usr/bin/env bash
+{{ echo "ARGS $*"; env | grep -v ^STUB_; }} >>"{log}"
+case "$*" in
+  *Config.Env*) echo "$STUB_AGENT_ENV" ;;
+  *Config.Labels*) echo iris-agent ;;
+  inspect*) [ -n "${{STUB_AGENT_ENV:-}}" ] ;;
+  *"agent-token --help") exit "${{STUB_PROBE_EXIT:-0}}" ;;
+  *"test -r"*) exit "${{STUB_READ_EXIT:-0}}" ;;
+  *" up "*) exit "${{STUB_UP_EXIT:-0}}" ;;
+esac
+"""
     curl = '#!/usr/bin/env bash\necho "{\\"version\\": \\"0.0.0\\", \\"actions_enabled\\": $STUB_ACTIONS}"\n'
     for name, body in {"docker": docker, "curl": curl}.items():
         (bin_dir / name).write_text(body)
@@ -143,3 +172,36 @@ def test_deploy_fails_when_the_agent_did_not_take_the_token(deploy) -> None:
     done, _ = run(actions="false", IRIS_AGENT_TOKEN=TOKEN)
     assert done.returncode == 1 and "did not take its token" in done.stderr
     assert run(actions="false")[0].returncode == 0  # an agent meant to have none is fine
+
+
+def test_a_retry_after_a_failed_start_still_replaces_the_agent(deploy) -> None:
+    run, path = deploy
+    assert run(IRIS_AGENT_TOKEN=TOKEN, STUB_UP_EXIT="1")[0].returncode != 0
+    assert "--force-recreate" in run(IRIS_AGENT_TOKEN=TOKEN)[1]  # the file already holds it, the agent does not
+    assert "--force-recreate" not in run(IRIS_AGENT_TOKEN=TOKEN)[1]
+    path.chmod(0o644)
+    run(IRIS_AGENT_TOKEN=TOKEN)
+    assert read_token(path) == TOKEN  # a wrong mode is repaired
+
+
+@pytest.mark.parametrize(
+    ("env", "said"),
+    [
+        ({"IRIS_AGENT_TOKEN": "", "STUB_AGENT_ENV": "IRIS_AGENT_TOKEN=old"}, "has a token in its environment"),
+        ({"IRIS_AGENT_TOKEN": TOKEN, "STUB_PROBE_EXIT": "2"}, "cannot read a token file"),
+        ({"IRIS_AGENT_TOKEN": TOKEN, "STUB_READ_EXIT": "1"}, "run this as root"),
+        ({"IRIS_AGENT_TOKEN": "two words"}, "whitespace"),
+        ({"IRIS_AGENT_TOKEN": TOKEN, "IRIS_AGENT_SECRETS_DIR": "secrets"}, "must start with /"),
+    ],
+)
+def test_deploy_stops_before_it_replaces_an_agent_that_would_lose_its_token(deploy, env, said) -> None:
+    done, calls = deploy[0](**env)
+    assert done.returncode != 0 and said in done.stderr
+    assert " up -d" not in calls and "=old" not in done.stdout + done.stderr
+
+
+def test_a_blank_token_is_none_and_keeps_the_file(deploy) -> None:
+    run, path = deploy
+    run(IRIS_AGENT_TOKEN=TOKEN)
+    assert run(IRIS_AGENT_TOKEN=" \n")[0].returncode == 0 and read_token(path) == TOKEN
+    assert run(IRIS_AGENT_TOKEN="", STUB_AGENT_ENV="IRIS_AGENT_TOKEN=old")[0].returncode == 0  # the file has it

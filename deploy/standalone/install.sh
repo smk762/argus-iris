@@ -132,7 +132,10 @@ at an old address, forget it first on the dashboard's Manage tab."
 
     # The token goes in on standard input and stays in a volume, so `docker inspect` does not show it (ADR-0029).
     secrets=$name-token
-    if docker run --rm "$image" argus-iris agent-token --help >/dev/null 2>&1; then
+    status=0
+    docker run --rm "$image" argus-iris agent-token --help >/dev/null 2>&1 || status=$?
+    case $status in 0 | 2) ;; *) die "could not run $image (docker run exited $status)" ;; esac
+    if [ "$status" = 0 ]; then # 2: no such command, a release from before it
         printf '%s\n' "$token" | docker run --rm -i --user root --cap-drop ALL --network none \
             -v "$secrets:/etc/argus/iris-agent" "$image" argus-iris agent-token >/dev/null ||
             die "could not save the agent token in the Docker volume $secrets"

@@ -29,7 +29,7 @@ a non-loopback bind. The dashboard has the same exposure, because the browser se
 replace `BROKER` with the broker's host name or IP, and `gpu0` with your node's name
 (it is `gpu0` in the standalone install, and shown on the dashboard's GPUs tab).
 
-To add a GPU machine to the broker, open its dashboard's **Connect** tab and copy the one command under **Add a GPU
+To add a GPU machine to the broker, open its dashboard's **Connect** tab and copy the command (two lines) under **Add a GPU
 host** ([operating.md](operating.md#pairing-a-gpu-machine)).
 
 ## Sensors

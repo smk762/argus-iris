@@ -83,6 +83,9 @@ def agent_token(
 
     from argus_iris.token_file import MAX_BYTES, TokenFileRefused, write_token  # noqa: PLC0415
 
+    if token == "PASTE-THE-AGENT-TOKEN":  # noqa: S105 - the pairing command's placeholder (ui/pair.js)
+        typer.echo("not saved: put the broker's agent token in place of PASTE-THE-AGENT-TOKEN", err=True)
+        raise typer.Exit(1)
     raw = token.encode() if token is not None else sys.stdin.buffer.read(MAX_BYTES + 1)
     try:
         write_token(file, raw)

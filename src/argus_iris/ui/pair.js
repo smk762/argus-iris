@@ -1,4 +1,4 @@
-// Connect → "Add a GPU host": one command that starts an agent which announces itself to this broker (ADR-0019).
+// Connect → "Add a GPU host": two lines to paste that start an agent which announces itself to this broker (ADR-0019).
 // The page fills in what it knows and the person checks it. The address is the one this page was opened at, which is
 // a guess when that is this machine (localhost) or Home Assistant's ingress. The agent token goes in only when asked
 // for, with the operator token; it is kept in this page's memory and nowhere else. The caller and operator tokens are
@@ -33,7 +33,7 @@ function pairCommand({ name, address, broker, token, version }) {
   const image = `ghcr.io/smk762/argus-iris:${tag}`;
   const save = [
     "docker run --rm --user root --cap-drop ALL --network none -v iris-agent-token:/etc/argus/iris-agent",
-    `${image} argus-iris agent-token ${token || "PASTE-THE-AGENT-TOKEN"}`,
+    `${image} argus-iris agent-token -- ${token || "PASTE-THE-AGENT-TOKEN"}`,
   ].join(" ");
   const run = [
     "docker run -d --name iris-agent --restart unless-stopped",

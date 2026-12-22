@@ -41,10 +41,11 @@ def read_token(path: Path) -> str | None:
         return None
     except OSError as exc:
         raise TokenFileRefused(f"{path} cannot be opened: {exc.strerror}") from exc
+    st = os.fstat(fd)
+    if not stat.S_ISREG(st.st_mode):  # before fdopen, which raises its own error for a directory
+        os.close(fd)
+        raise TokenFileRefused(f"{path} is not a regular file")
     with os.fdopen(fd, "rb") as fh:
-        st = os.fstat(fh.fileno())
-        if not stat.S_ISREG(st.st_mode):
-            raise TokenFileRefused(f"{path} is not a regular file")
         if st.st_uid != os.geteuid():
             raise TokenFileRefused(f"{path} belongs to uid {st.st_uid}, not this process's {os.geteuid()}")
         if stat.S_IMODE(st.st_mode) & 0o077:
