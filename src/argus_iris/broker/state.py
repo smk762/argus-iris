@@ -313,7 +313,7 @@ class Broker:
         if not self.registry.agent_token_allowed(name):
             return {}
         token = os.environ.get(agent_read.READ_TOKEN_ENV, "").strip()
-        if not token and (agent_token := os.environ.get(self.config.agent_token_env, "")):
+        if not token and (agent_token := os.environ.get(self.config.agent_token_env, "").strip()):
             token = agent_read.read_token(agent_token)
         return {"Authorization": f"Bearer {token}"} if token else {}
 

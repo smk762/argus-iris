@@ -171,3 +171,36 @@ def test_token_checks_strip_whitespace_consistently(monkeypatch, tmp_path):
         ).status_code
         == 403
     )
+
+
+async def test_agent_token_reads_strip_whitespace_consistently(monkeypatch):
+    import httpx
+
+    from argus_iris import agent_read
+    from argus_iris.agent.app import AgentSettings
+    from argus_iris.broker.actions import ActionError, container_action
+    from argus_iris.broker.config import ServiceConfig
+    from argus_iris.broker.state import Broker
+
+    seen_auth: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen_auth.append(request.headers["Authorization"])
+        return httpx.Response(200, json={"container": "svc", "action": "restart", "ok": True})
+
+    svc = ServiceConfig(id="svc", node="gpu0", adapter="argus-http", base_url="http://127.0.0.1:8000", container="svc")
+    broker = Broker(config(), client=httpx.AsyncClient(transport=httpx.MockTransport(handler)))
+
+    monkeypatch.delenv(agent_read.READ_TOKEN_ENV, raising=False)
+    monkeypatch.setenv("IRIS_AGENT_TOKEN", "agent-tok\n")
+    assert broker._read_headers("gpu0") == {"Authorization": f"Bearer {agent_read.read_token('agent-tok')}"}
+    assert AgentSettings.from_env().token == "agent-tok"
+    await container_action(broker, svc, "restart")
+    assert seen_auth == ["Bearer agent-tok"]
+
+    monkeypatch.setenv("IRIS_AGENT_TOKEN", " \n")
+    assert broker._read_headers("gpu0") == {}
+    assert AgentSettings.from_env().token is None
+    with pytest.raises(ActionError) as exc:
+        await container_action(broker, svc, "restart")
+    assert exc.value.status == 503

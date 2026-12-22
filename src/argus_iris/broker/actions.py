@@ -84,7 +84,7 @@ async def container_action(broker: Broker, svc: ServiceConfig, action: Literal["
             f"agent with IRIS_AGENT_NODE={svc.node} and IRIS_BROKER_URL set to this broker, or put the node in iris.yaml",
             409,
         )
-    token = os.environ.get(broker.config.agent_token_env, "")
+    token = os.environ.get(broker.config.agent_token_env, "").strip()
     if not token:
         raise ActionError(
             f"cannot {action} {svc.container}: {broker.config.agent_token_env} is not set on the broker", 503
