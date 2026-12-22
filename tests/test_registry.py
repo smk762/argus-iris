@@ -974,3 +974,33 @@ def test_loopback_publish_returns_none_when_port_is_not_published_over_tcp() -> 
     assert loopback_publish(other_tcp, 8080) is None
     assert loopback_publish(lan_tcp, 8080) is None
     assert loopback_publish(loopback_tcp, 8080) == loopback_port
+
+
+def test_loopback_publish_checks_all_matching_tcp_bindings() -> None:
+    mixed = ContainerEntry(
+        id="f" * 12,
+        name="svc",
+        running=True,
+        ports=[
+            PortMap(private=8080, public=8080, proto="tcp", ips=["127.0.0.1"]),
+            PortMap(private=8080, public=8080, proto="tcp", ips=["0.0.0.0"]),
+        ],
+    )
+    assert loopback_publish(mixed, 8080) is None
+
+
+def test_grandfathered_resident_cannot_be_auto_approved_on_a_second_node() -> None:
+    from argus_iris.broker.registry import Grandfathered, Registration
+
+    resident = ECHO.residents[0]
+    reg = Registration(manifest=ECHO, registered_at=T0)
+    old = Grandfathered(
+        until=T0 + timedelta(hours=1),
+        residents=[resident.model_dump_json()],
+        node=ECHO.node,
+        containers=["a" * 64],
+    )
+    assert old.covers(reg, resident, "rtx3090", "a" * 64) is True
+    old.done.append(f"{resident.name}@rtx3090")
+    assert old.covers(reg, resident, "rtx3090", "a" * 64) is False
+    assert old.covers(reg, resident, "rtx4060", "a" * 64) is False

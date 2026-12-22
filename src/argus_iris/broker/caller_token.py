@@ -23,6 +23,7 @@ routes closed, as with no token at all.
 
 from __future__ import annotations
 
+import contextlib
 import os
 import secrets
 import stat
@@ -86,7 +87,9 @@ def read_token(path: Path) -> str | None:
             raise TokenFileRefused(f"{path} belongs to uid {st.st_uid}, not this process's {os.geteuid()}")
         if stat.S_IMODE(st.st_mode) & 0o077:
             raise TokenFileRefused(f"{path} is mode {stat.S_IMODE(st.st_mode):o}: others may read it (want 600)")
-        raw = fh.read(4096)
+        raw = fh.read(4097)
+    if len(raw) > 4096:
+        raise TokenFileRefused(f"{path} is too large to hold one token")
     try:
         token = raw.decode("ascii").strip()
     except UnicodeDecodeError:
@@ -99,9 +102,17 @@ def read_token(path: Path) -> str | None:
 def _create(path: Path) -> str:
     path.parent.mkdir(parents=True, exist_ok=True)
     token = secrets.token_urlsafe(32)
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)  # never over a file another start just made
-    with os.fdopen(fd, "w") as fh:
-        fh.write(token + "\n")
+    tmp = path.parent / f".{path.name}.{secrets.token_hex(8)}.tmp"
+    try:
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, "w") as fh:
+            fh.write(token + "\n")
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.link(tmp, path)  # atomic, never overwrites a file another start just made
+    finally:
+        with contextlib.suppress(FileNotFoundError):
+            os.unlink(tmp)
     return token
 
 

@@ -179,7 +179,7 @@ class Grandfathered:
         on the saved node: only a registrant that had no container was one."""
         if resident.model_dump_json() not in self.residents or reg.manifest.node != self.node:
             return False
-        if f"{resident.name}@{node}" in self.done:
+        if any(d.rsplit("@", 1)[0] == resident.name for d in self.done):
             return False
         if resident.container:
             return True
@@ -1041,11 +1041,11 @@ def container_port(
 
 
 def loopback_publish(entry: ContainerEntry, port: int) -> PortMap | None:
-    """*entry*'s published host *port* when it is bound to loopback only, else None."""
+    """*entry*'s published host *port* when every TCP binding for it is loopback-only, else None."""
     if entry.host_network:
         return None
-    hit = next((p for p in entry.ports if p.public == port and p.proto == "tcp"), None)
-    return hit if hit is not None and _loopback_only(hit) else None
+    hits = [p for p in entry.ports if p.public == port and p.proto == "tcp"]
+    return hits[0] if hits and all(_loopback_only(p) for p in hits) else None
 
 
 def _pick_port(entry: ContainerEntry | None, want: int | None, hint: str) -> tuple[int | None, str | None]:

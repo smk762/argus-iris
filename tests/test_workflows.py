@@ -321,15 +321,29 @@ def test_a_tag_gets_a_github_release_after_pypi() -> None:
     assert "CHANGELOG.md" in run and "gh release create" in run and "gh release edit" in run
 
 
+def _extract_awk_program(run: str) -> str:
+    """Extract the full single-quoted awk program from a workflow ``run:`` block (including continuation lines)."""
+    joined = re.sub(r"\\\n\s*", " ", run)
+    match = re.search(r"\bawk\b[^'\n]*'([^']*)'", joined)
+    assert match is not None, f"no single-quoted awk program found in:\n{run}"
+    return match.group(1)
+
+
 def _release_notes(changelog: str, version: str) -> str:
     """The workflow's awk extraction of one version's section, run on *changelog*."""
     job = _load(WORKFLOWS / "release.yml")["jobs"]["github-release"]
     [step] = [s for s in job["steps"] if "awk" in s.get("run", "")]
-    awk = next(line for line in step["run"].splitlines() if "awk" in line).strip().removesuffix("\\").strip()
-    program = awk.split("'")[1]
+    program = _extract_awk_program(step["run"])
     return subprocess.run(
         ["awk", "-v", f"head=## [{version}]", program], input=changelog, capture_output=True, text=True, check=True
     ).stdout
+
+
+def test_extract_awk_program_handles_multiline_continuations() -> None:
+    run = (
+        "awk -v head=\"## [1.0.0]\" \\\n  'index($0, head) == 1 {found = 1; next} found' \\\n  CHANGELOG.md > notes.md"
+    )
+    assert _extract_awk_program(run) == "index($0, head) == 1 {found = 1; next} found"
 
 
 def test_release_notes_are_the_versions_changelog_section() -> None:
