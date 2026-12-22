@@ -97,13 +97,14 @@ def test_ingress_says_the_direct_port_is_not_protected() -> None:
     assert "safe only while the proxy is the one way to reach the broker's port" in ingress
     assert "`IRIS_ALLOWED_HOSTS`" in ingress and "session storage" in ingress
     pairing = text[text.index("### Pairing a GPU machine") : text.index("### Adding services and nodes")]
-    assert "directly reachable with `IRIS_INGRESS=1` set" in pairing
+    assert "directly reachable with `IRIS_INGRESS=1` set" in pairing and "has no setting that narrows this" in pairing
 
 
 def test_pairing_offers_one_lan_address_before_every_interface() -> None:
     text = _words("docs/operating.md")
     pairing = text[text.index("### Pairing a GPU machine") : text.index("### Adding services and nodes")]
     assert pairing.index("IRIS_BIND=<this machine's LAN address>") < pairing.index("IRIS_BIND=0.0.0.0")
+    assert "`ARGUS_PLAIN_HTTP_KEY_HOSTS=<that address>:8120`" in pairing
     assert "allow port 8120 only from the GPU machine's address" in pairing
 
 

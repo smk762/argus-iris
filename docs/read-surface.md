@@ -110,8 +110,8 @@ matches.
   and reconnect.
 - **A slow reader loses the oldest events,** never the newest, once 100 are waiting. Each `node` body is the node's
   whole state, so the next one puts you right. A lost `lease` event is not sent again, and when it was the lease's
-  last, nothing later says the lease ended. Read `GET /leases` every few minutes and drop any lease it does not list,
-  or reconnect: the replay does the same.
+  last, nothing later says the lease ended. Read `GET /leases` every few minutes and replace the leases you hold with
+  what it returns, or reconnect: the replay does the same.
 - **Behind a proxy,** turn off response buffering for this route.
 
 ## Checking a caller token

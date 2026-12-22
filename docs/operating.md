@@ -197,14 +197,16 @@ for it under **Services**.
 - **The broker must be reachable from the GPU machine.** A standalone broker listens on `127.0.0.1`. Put
   `IRIS_BIND=<this machine's LAN address>` in the `.env` file beside `compose.yaml` and run `docker compose up -d`; the
   dashboard is then at that address, no longer at `localhost`, so point anything on this machine that uses
-  `127.0.0.1:8120` there too. `IRIS_BIND=0.0.0.0` keeps `localhost` working but
+  `127.0.0.1:8120` there too, and give each service among them `ARGUS_PLAIN_HTTP_KEY_HOSTS=<that address>:8120`, or it
+  stops using the broker ([why](#adding-a-service-or-a-gpu-host)). `IRIS_BIND=0.0.0.0` keeps `localhost` working but
   listens on every interface, a VPN's included. Either opens the
   broker (8120) to your network, not the local agent, which stays on `127.0.0.1`. Anyone there can read the broker,
   with no token; changing anything still needs one. To narrow that, allow port 8120 only from the GPU machine's
   address in this machine's firewall. The Home Assistant
   add-on's port 8120 is closed until you set it under the add-on's **Configuration → Network**. Opening it makes the
-  port directly reachable with `IRIS_INGRESS=1` set ([Run](#run) says what that leaves open): allow it only from the GPU
-  machine's address, or set `IRIS_ALLOWED_HOSTS`, listing every name you open Home Assistant by as well.
+  port directly reachable with `IRIS_INGRESS=1` set: anyone who can reach it can read the broker, and it does not check
+  the `Host` name ([Run](#run)). The add-on has no setting that narrows this, so open the port only on a network you
+  trust, and close it if you stop using it.
 - **The GPU machine's port 9110 must be reachable from the broker.** The broker polls the agent there.
 
 If the node does not show up, run `docker logs iris-agent` on the GPU machine. The agent tries again every minute:
@@ -261,7 +263,8 @@ A changed address, port, container, path or lease target needs approving again. 
 development build of 0.6.0 whose approvals did not cover lease targets.
 
 Services registered with 0.5.0 or earlier are approved as they are first placed after the upgrade, with the lease targets
-they were saved with; a target claimed after that needs an operator. Nobody has reviewed those targets: check them on the
+they were saved with; a target claimed after that needs an operator. So does a service first placed later than
+`registration_ttl_s` after the upgraded broker's first start. Nobody has reviewed the targets approved this way: check them on the
 **Services** tab. To withdraw such an approval, press **Forget** on the tenant; when it registers again, it waits for
 approval.
 
