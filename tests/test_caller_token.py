@@ -204,3 +204,38 @@ async def test_agent_token_reads_strip_whitespace_consistently(monkeypatch):
     with pytest.raises(ActionError) as exc:
         await container_action(broker, svc, "restart")
     assert exc.value.status == 503
+
+
+def test_oversized_token_file_is_refused(standalone):
+    from argus_iris.broker.caller_token import TokenFileRefused, read_token
+
+    standalone.write_bytes(b"a" * 4097)
+    standalone.chmod(0o600)
+    with pytest.raises(TokenFileRefused, match="too large"):
+        read_token(standalone)
+
+
+def test_create_leaves_no_partial_file_on_write_failure(tmp_path, monkeypatch):
+    from argus_iris.broker import caller_token
+
+    target = tmp_path / "caller-token"
+    real_fdopen = os.fdopen
+
+    class FailingWriter:
+        def __init__(self, fh):
+            self._fh = fh
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            self._fh.close()
+
+        def write(self, _data):
+            raise OSError("disk full")
+
+    monkeypatch.setattr(caller_token.os, "fdopen", lambda fd, mode: FailingWriter(real_fdopen(fd, mode)))
+    with pytest.raises(OSError, match="disk full"):
+        caller_token._create(target)
+    assert not target.exists()
+    assert list(tmp_path.iterdir()) == []
