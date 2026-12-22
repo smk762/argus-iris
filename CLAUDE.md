@@ -88,14 +88,6 @@ Run one test: `uv run --no-sync pytest tests/test_x.py::test_name -q`.
 - **Don't 4xx for "busy"** on lease routes: cortex's client treats any 4xx other than 404 as a caller error. Busy is
   `queued` (ADR-0003).
 
-## Must never happen (gaps)
-
-No test fully covers these yet.
-
-| Never | Enforced by |
-|---|---|
-| A 4xx for "busy" on a lease route | **Partial**: `tests/test_admission.py::test_without_an_evictor_a_lease_waits_instead_of_sticking_in_evicting` shows the lease book queues it, and `tests/test_leases.py::test_routes_and_auth` the route's 4xx set, but no route test posts a request that has to wait. |
-
 ## Branches
 
 `dev` is the default branch and the base for every PR, as in the rest of the suite. Cut feature branches from

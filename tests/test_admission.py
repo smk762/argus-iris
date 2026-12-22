@@ -8,11 +8,13 @@ from datetime import UTC, datetime, timedelta
 import httpx
 import pytest
 from argus_cortex.gpu_wire import GpuConstraints, LeaseRelease, LeaseRequest
+from fastapi.testclient import TestClient
 
 from argus_iris.broker.config import BrokerConfig
 from argus_iris.broker.leases import LeaseBook
 from argus_iris.broker.state import Broker
 from argus_iris.models import GpuInfo, NodeLedger, NodeState, Resident, ResidentSource, ServiceState
+from argus_iris.server.app import create_app
 
 BASE = {
     "nodes": {"rtx4060": {"agent_url": "http://rtx4060:9110"}, "gtx1070": {"agent_url": "http://gtx1070:9110"}},
@@ -769,3 +771,32 @@ def test_a_resumed_lease_that_overfills_a_node_keeps_new_work_off_it():
     assert (waiting.state, waiting.node) == ("queued", "rtx4060")
     w.book.release(second.lease_id, LeaseRelease())
     assert waiting.state == "granted"
+
+
+def test_a_lease_that_has_to_wait_is_a_200_queued_on_every_lease_route(monkeypatch):
+    # Busy is `queued`, never a 4xx (ADR-0003): cortex's client treats any 4xx but 404 as its own error and stops.
+    monkeypatch.setenv("ARGUS_GPU_BROKER_TOKEN", "tok")
+    broker = Broker(config(), client=httpx.AsyncClient(transport=httpx.MockTransport(lambda r: httpx.Response(503))))
+    broker.nodes.update({"rtx4060": node("rtx4060", 1000), "gtx1070": node("gtx1070", 0)})
+    client = TestClient(create_app(broker=broker, poll=False), headers={"Authorization": "Bearer tok"})
+    body = {"tenant": "t", "target": "ollama:qwen3:8b", "vram_mb": 4000, "request_id": "job-1"}
+
+    first = client.post("/leases", json=body)
+    assert (first.status_code, first.json()["state"]) == (200, "queued")
+    assert "waiting for 3000 MB on rtx4060" in first.json()["reason"]
+    lid = first.json()["lease_id"]
+    # Asking again, long-polling and reading it all answer 200 with the same queued lease.
+    again = client.post("/leases", json={**body, "wait_s": 0.01})
+    assert (again.status_code, again.json()["state"], again.json()["lease_id"]) == (200, "queued", lid)
+    polled = client.get(f"/leases/{lid}", params={"wait_s": 0.01})
+    assert (polled.status_code, polled.json()["state"]) == (200, "queued")
+    assert [(r["lease_id"], r["state"]) for r in client.get("/queue").json()] == [(lid, "queued")]
+    # A second caller behind it waits too.
+    behind = client.post("/leases", json={**body, "request_id": "job-2"})
+    assert (behind.status_code, behind.json()["state"]) == (200, "queued")
+
+    broker.nodes["rtx4060"] = node("rtx4060", 4500)  # the memory frees
+    broker.leases.tick()
+    assert client.get(f"/leases/{lid}").json()["state"] == "granted"
+    released = client.post(f"/leases/{lid}/release", json={})
+    assert (released.status_code, released.json()["state"]) == (200, "released")
