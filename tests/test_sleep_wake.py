@@ -1,6 +1,7 @@
 """``evict_by: sleep`` for vLLM and SGLang (ADR-0031): iris puts the server to sleep with its own route and wakes it
-when it grants a lease there. No real server was run: the routes and replies are written from the vLLM and SGLang
-sources as of 2026-12-22, and the VRAM beside them is made up."""
+when it grants a lease there. These servers are fakes: their routes and replies are written from the vLLM and SGLang
+sources as of 2026-12-22, and match what vLLM 0.35.0 and SGLang 1.0.1 answered when tried that day
+(docs/compatibility.md). The VRAM beside them is made up."""
 
 from __future__ import annotations
 

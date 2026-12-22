@@ -221,10 +221,10 @@ class SglangAdapter(_OpenAIServerAdapter):
     async def sleep(self, client: httpx.AsyncClient) -> None:
         await self._keeps_weights(client)
         resp = await self._post(client, "/release_memory_occupation", json={})
-        if resp.status_code == 403:
+        if resp.status_code in (401, 403):  # 403: no admin key on the server; 401: iris sent none, or another
             raise SleepRefused(
-                f"{self.service.id} /release_memory_occupation: HTTP 403: start SGLang with --admin-api-key and give "
-                "iris that key in token_env"
+                f"{self.service.id} /release_memory_occupation: HTTP {resp.status_code}: start SGLang with "
+                "--admin-api-key and give iris that key in token_env"
             )
         if resp.status_code >= 400:
             # SGLang refuses while requests run or wait, as an error like any other: tell it by its words.

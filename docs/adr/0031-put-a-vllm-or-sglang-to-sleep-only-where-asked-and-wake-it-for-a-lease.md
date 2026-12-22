@@ -57,14 +57,16 @@ adapter (`broker/adapters/openai_server.py`). Without that setting iris calls ne
 ## Consequences
 
 - Good: an idle vLLM or SGLang gives its VRAM back in seconds and returns in seconds, without Docker or the agent.
-- Bad: with `evict_by: sleep`, a client that takes no lease gets no answer from a sleeping server. The docs say so;
+- Bad: with `evict_by: sleep`, a client that takes no lease gets no answer from a sleeping server: its request is
+  held until something else wakes it. The docs say so;
   #210 is the place to close that.
 - Bad: vLLM's routes need `VLLM_SERVER_DEV_MODE=1`, which exposes its other development routes without a key.
 - Bad: the weights sit in host RAM while asleep, and iris does not check there is room for them.
 - Bad: a wake needs the VRAM back. In `enforce`, admission makes that room first, since a sleeping server's model
   does not count as loaded; in `observe` nothing does, and the wake can fail.
 - Bad: iris cannot see whether an SGLang it did not release itself is released.
-- Not yet tried against a real server: the routes follow both projects' sources as of 2026-12-22 (#207, #209).
+- Tried on 2026-12-22 against vLLM 0.35.0 and SGLang 1.0.1 with one small model on one GPU (docs/compatibility.md
+  has what was seen). Both hold a request that arrives while asleep and answer it after the wake.
 
 ## Sources
 

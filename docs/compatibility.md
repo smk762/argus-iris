@@ -133,7 +133,8 @@ services:
 
 **A sleeping server answers nothing until it is woken.** iris wakes it when it grants a lease on it, before the
 caller is told, and when you press **Warm**. A client that calls the server without a lease (Open WebUI, a script)
-wakes nothing: its requests wait or fail until something else does. Use `sleep` for a server whose clients take
+wakes nothing: both servers hold its request, unanswered, until something else wakes them, and iris does not see a
+held request as work. Use `sleep` for a server whose clients take
 leases, and `stop` or nothing for one they call directly.
 
 What iris does:
@@ -171,9 +172,20 @@ If something else puts a vLLM to sleep with its weights off the GPU, iris shows 
 `evict_by` says. Without `evict_by: sleep` iris does not wake it, so a lease on it is still granted and its requests
 wait until you do.
 
-Neither adapter has been tried against a real server yet. The read routes follow the source of vLLM v0.35.0 and
-SGLang v1.0.0; the sleep and wake routes follow both projects' sources as of 2026-12-22, and the tests use replies
-written from them.
+**Tried on real servers** on 2026-12-22: vLLM 0.35.0 and SGLang 1.0.1, each serving Qwen3-0.6B on an RTX 3090, with
+iris evicting, leasing and warming through its own routes.
+
+| Seen | vLLM 0.35.0 | SGLang 1.0.1 |
+|---|---|---|
+| Evict, confirmed by NVML | 4736 MB to 836 MB, in about 1 s | 6432 MB to 1740 MB, in about 1 s |
+| A lease on the sleeping server | woke it; granted in 0.13 s | resumed it; granted in 0.37 s |
+| A request sent while asleep | held, then answered after the wake | held, then answered after the resume |
+| Evict while a request runs | waits for it (`mode=wait`), then sleeps | refused with HTTP 400; iris reports busy |
+| Answers after a wake | as before | the same text as before the release |
+
+What stays on the card while asleep (836 MB and 1740 MB here) is the server's CUDA context and buffers, and only
+stopping it returns that. Larger models, LoRA adapters, several engines or GPUs per server, and vLLM's sleep level 2
+were not tried. The unit tests still use replies written from both projects' sources.
 
 ## Workloads without their own adapter
 
