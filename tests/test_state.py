@@ -42,3 +42,33 @@ async def test_cancelled_eviction_task_does_not_call_evictions_done(monkeypatch)
     with __import__("pytest").raises(asyncio.CancelledError):
         await task
     broker.leases.evictions_done.assert_not_called()
+
+
+async def test_unconfirmed_stop_eviction_is_still_recorded_in_stopped(monkeypatch) -> None:
+    import asyncio
+    from unittest.mock import MagicMock
+
+    from argus_iris.broker import actions
+    from argus_iris.broker.config import BrokerConfig
+    from argus_iris.broker.state import Broker
+
+    broker = Broker(BrokerConfig.model_validate({"nodes": {"rtx4060": {"agent_url": "http://192.0.2.1:9110"}}}))
+    broker.leases.evictions_done = MagicMock()
+    broker.leases.leases["L1"] = type("Rec", (), {"state": "queued"})()
+
+    async def unconfirmed_stop(*_args, **_kwargs):  # noqa: ANN002, ANN003
+        return actions.EvictResult(
+            resident="rtx4060/svc",
+            node="rtx4060",
+            service="svc",
+            action="stop",
+            route="/containers/svc/stop",
+            before_mb=1000,
+            after_mb=1000,
+            confirmed=False,
+        )
+
+    monkeypatch.setattr(actions, "evict_resident", unconfirmed_stop)
+    await asyncio.create_task(broker._evict_for("L1", ["rtx4060/svc"]))
+    assert broker.stopped == {"svc": "L1"}
+    broker.leases.evictions_done.assert_called_once_with("L1", ["rtx4060/svc"], [])

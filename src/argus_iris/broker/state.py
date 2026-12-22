@@ -611,13 +611,14 @@ class Broker:
                     failed.extend(resident_ids[i:])
                     break
                 else:
+                    if result.action == "stop" or result.route in SLEEP_ROUTES:
+                        # Record even when unconfirmed: the stop/sleep call already went out, so residency must
+                        # restart or wake it once room is free.
+                        self.stopped[result.service] = lease_id
                     if not result.confirmed:
                         failed.append(rid)
                         continue
                     confirmed.append(rid)
-                    if result.action == "stop" or result.route in SLEEP_ROUTES:
-                        # Residency starts it, or wakes it, again once the room is free.
-                        self.stopped[result.service] = lease_id
         except asyncio.CancelledError:
             cancelled = True
             raise

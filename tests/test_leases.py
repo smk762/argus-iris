@@ -797,3 +797,29 @@ def test_candidates_skip_services_whose_node_was_removed_from_config() -> None:
     )
     rec_live = broker.leases.request(LeaseRequest(tenant="t", target="svc", vram_mb=0))
     assert rec_live.node == "rtx4060"
+
+
+def test_loopback_guard_fails_closed_when_this_machine_only_attribute_is_missing() -> None:
+    from argus_iris.broker.leases import candidates
+
+    class ServiceWithoutFlag:
+        id = "local-svc"
+        node = "rtx4060"
+        base_url = "http://127.0.0.1:8000"
+        pending = False
+
+        def answers(self, name: str | None) -> bool:
+            return name == "local-svc"
+
+    cfg = BrokerConfig.model_validate({"nodes": {"rtx4060": {"agent_url": "http://127.0.0.1:9110"}}})
+    cfg.services.append(ServiceWithoutFlag())  # type: ignore[arg-type]
+    rec = LeaseRequest(tenant="t", target="local-svc", vram_mb=0)
+    with pytest.raises(AttributeError, match="this_machine_only"):
+        candidates(
+            SimpleNamespace(target=rec.target),  # type: ignore[arg-type]
+            GpuConstraints(),
+            None,
+            cfg,
+            {"rtx4060": node("rtx4060")},
+            local=False,
+        )

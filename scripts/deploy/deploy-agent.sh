@@ -70,12 +70,13 @@ if [ -n "$token" ]; then
     echo "cannot write $file: run this as root (sudo -E)" >&2; exit 1
   fi
   printf '%s\n' "$token" >"$next"  # mktemp made it mode 600
-  mv -f "$next" "$file"
-  # As the agent will: root with no capability reads only what root owns.
+  # Verify as the agent will (root with no capability) BEFORE replacing the live token file.
   if ! docker run --rm --user root --cap-drop ALL --network none -v "$IRIS_AGENT_SECRETS_DIR:/token:ro" "$image" \
-    test -r /token/token; then
+    test -r "/token/$(basename "$next")"; then
+    rm -f "$next"
     echo "the agent could not read $file: run this as root (sudo -E). The running agent was left alone." >&2; exit 1
   fi
+  mv -f "$next" "$file"
   echo "agent token: in $file"
 elif [ -s "$file" ]; then
   echo "agent token: none given, $file left as it is"
