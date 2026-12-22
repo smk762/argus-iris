@@ -242,7 +242,8 @@ whom it would ask.
 
 **Placement.** A lease names a target, not a host:
 
-- `comfyui`: the node(s) running ComfyUI (rtx3090).
+- `comfyui`: the node(s) running ComfyUI (rtx3090). Of several, the one with fewer jobs goes first: its granted
+  leases, or its own queue when that is longer, since a ComfyUI also runs prompts from clients that take no lease.
 - `ollama:<model>`: rtx4060 first, spill to gtx1070 when rtx4060 cannot admit it and the model fits gtx1070. Where both fit, the Ollama serving
   fewer granted leases goes first (then the one with the model loaded), so concurrent jobs spread over the two; an
   Ollama whose `/api/tags` lacks the model is skipped unless none has it. A lease that fits nowhere waits on the node

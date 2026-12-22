@@ -156,6 +156,31 @@ def test_concurrent_leases_spread_over_the_services(world):
     assert ask(book, target="ollama:qwen3:8b", vram_mb=1000).node == "rtx4060"  # idle again, and warm
 
 
+def test_a_comfyui_busy_with_prompts_iris_did_not_grant_is_passed_over():
+    # Two ComfyUIs; the first is working through prompts from clients that take no lease (#27).
+    second = {"id": "comfyui-b", "node": "rtx4060", "adapter": "comfyui", "base_url": "http://rtx4060:8188"}
+    config = BrokerConfig.model_validate(
+        {**CONFIG.model_dump(), "services": [*CONFIG.model_dump()["services"], second]}
+    )
+
+    def comfy(name: str, sid: str, running: int, pending: int) -> NodeState:
+        state = node(name)
+        svc = ServiceState(
+            id=sid, node=name, adapter="comfyui", base_url="", up=True, queue_running=running, queue_pending=pending
+        )
+        return state.model_copy(update={"services": [svc]})
+
+    nodes = {"rtx3090": comfy("rtx3090", "comfyui", 1, 2), "rtx4060": comfy("rtx4060", "comfyui-b", 0, 0)}
+    book = LeaseBook(config, lambda: nodes, clock=Clock())
+    assert ask(book, target="comfyui", vram_mb=1000).node == "rtx4060"
+    # A lease's own prompt is in the queue too, so it is not counted twice: one lease and one prompt is a load of 1.
+    nodes["rtx3090"] = comfy("rtx3090", "comfyui", 0, 0)
+    nodes["rtx4060"] = comfy("rtx4060", "comfyui-b", 1, 0)
+    assert ask(book, target="comfyui", vram_mb=1000).node == "rtx3090"
+    nodes["rtx3090"] = comfy("rtx3090", "comfyui", 1, 0)
+    assert ask(book, target="comfyui", vram_mb=1000).node == "rtx3090"  # 1 and 1: config order
+
+
 def test_full_node_is_still_granted_but_marked(world):
     book, nodes, _ = world
     nodes["rtx4060"] = node("rtx4060", admissible=1000)
