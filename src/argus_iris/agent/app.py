@@ -88,7 +88,7 @@ class AgentSettings:
         return cls(
             node=env("IRIS_AGENT_NODE") or socket.gethostname(),
             poll_s=float(env("IRIS_AGENT_POLL_S", "5")),
-            token=env("IRIS_AGENT_TOKEN") or None,
+            token=(env("IRIS_AGENT_TOKEN") or "").strip() or None,
             containers=_csv(env("IRIS_AGENT_CONTAINERS", "")),
             docker_socket=env("IRIS_AGENT_DOCKER_SOCKET", DEFAULT_SOCKET),
             proc_root=Path(env("IRIS_AGENT_PROC", "/proc")),

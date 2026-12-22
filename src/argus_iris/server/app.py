@@ -287,6 +287,10 @@ async def event_stream(
                 yield chunk
 
 
+def _env_token(name: str) -> str:
+    return os.environ.get(name, "").strip()
+
+
 def _from_loopback(request: Request) -> bool:
     """Whether the caller is on the broker's own loopback, so a 127.0.0.1 URL means the same machine to both."""
     return is_loopback(request.client.host) if request.client else False
@@ -381,8 +385,8 @@ def create_app(
             "report_only": report_only(),
             # Whether the broker has a caller token, so the dashboard knows if its write buttons can work. Never
             # the value.
-            "caller_token": bool(os.environ.get(config.caller_token_env, "").strip()),
-            "operator_token": bool(os.environ.get(config.operator_token_env, "").strip()),
+            "caller_token": bool(_env_token(config.caller_token_env)),
+            "operator_token": bool(_env_token(config.operator_token_env)),
             # A proxy in front adds the tokens (IRIS_INGRESS): the dashboard need not ask for them. Grants nothing.
             "ingress": behind_ingress,
             # Where another machine reaches this broker, when the operator's setup knows better than the browser.
@@ -443,7 +447,7 @@ def create_app(
         """Every route that changes something needs the caller token, and is closed while it is unset (ADR-0013).
         Closed is a 403, not cortex bearer()'s 503: cortex's client reads a 5xx as "broker down" and runs the work
         through its fallback, where a 4xx surfaces the misconfiguration to the caller."""
-        token = os.environ.get(config.caller_token_env, "")
+        token = _env_token(config.caller_token_env)
         if not token:
             raise HTTPException(403, f"this route is closed: {config.caller_token_env} is not set on the broker")
         if not check_bearer(authorization, token):
@@ -459,7 +463,7 @@ def create_app(
     def check_operator(authorization: str | None) -> None:
         """The /operator routes change iris's own services and nodes, and probe where they are told: the operator
         token, which callers never hold, and closed while it is unset (ADR-0015)."""
-        token = os.environ.get(config.operator_token_env, "")
+        token = _env_token(config.operator_token_env)
         if not token:
             raise HTTPException(403, f"this route is closed: {config.operator_token_env} is not set on the broker")
         if not check_bearer(authorization, token):
@@ -468,11 +472,7 @@ def create_app(
     def check_reader(authorization: str | None) -> None:
         """The config, policy, registry and tenant manifests say how this install is put together: the caller or the
         operator token (ADR-0024), and closed while neither is set."""
-        held = [
-            t
-            for name in (config.caller_token_env, config.operator_token_env)
-            if (t := os.environ.get(name, "").strip())
-        ]
+        held = [t for name in (config.caller_token_env, config.operator_token_env) if (t := _env_token(name))]
         if not held:
             raise HTTPException(
                 403, f"this route is closed: neither {config.caller_token_env} nor {config.operator_token_env} is set"
@@ -601,7 +601,7 @@ def create_app(
     ) -> dict:
         """An agent announces its node. Authenticated with the agent token, so only an agent that already holds the
         secret the broker sends to agents can add one. 409 when the name is held at another URL, lapsed or not."""
-        token = os.environ.get(config.agent_token_env, "")
+        token = _env_token(config.agent_token_env)
         if not token:
             raise HTTPException(403, f"node announcements are disabled: {config.agent_token_env} is not set")
         scheme, _, presented = (authorization or "").partition(" ")
