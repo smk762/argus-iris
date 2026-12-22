@@ -11,6 +11,8 @@ nodes:
     agent_url: http://rtx4060:9110
   gtx1070:
     agent_url: http://gtx1070:9110
+  # same_machine: true on a node says its agent runs on the broker's own machine, reached at 127.0.0.1 or localhost:
+  # iris then uses ports its containers publish only on loopback. Never set it for an agent reached through a tunnel.
 
 # Services that hold residents. `container` matches the agent's GPU processes to the service; without it the
 # service's VRAM shows up as an unclaimed "process" resident instead. A lease target names a service by its id, its

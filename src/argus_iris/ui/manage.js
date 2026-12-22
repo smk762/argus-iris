@@ -278,6 +278,7 @@ function openNode(row = null) {
     f.port.value = u.port;
     f.gpu.value = row.gpu ?? 0;
     f.reserve_mb.value = row.reserve_mb ?? "";
+    f.same_machine.checked = Boolean(row.same_machine);
     nodeForm.dataset.headroom = row.headroom_mb ?? "";
   }
   for (const x of fields(nodeForm)) { x.setAttribute("aria-invalid", "false"); linkError(x, false); }
@@ -294,7 +295,7 @@ nodeForm.addEventListener("submit", async (e) => {
   e.preventDefault();
   const f = nodeForm.elements;
   const name = f.name.value.trim();
-  const body = { agent_url: nodeAgentUrl(), gpu: Number(f.gpu.value || 0) };
+  const body = { agent_url: nodeAgentUrl(), gpu: Number(f.gpu.value || 0), same_machine: f.same_machine.checked };
   if (f.reserve_mb.value !== "") body.reserve_mb = Number(f.reserve_mb.value);
   if (nodeForm.dataset.headroom !== "") body.headroom_mb = Number(nodeForm.dataset.headroom); // kept, not edited here
   await save(`operator/nodes/${encodeURIComponent(name)}`, body, nodeDlg, $("#node-error"), `Saved ${name}.`);

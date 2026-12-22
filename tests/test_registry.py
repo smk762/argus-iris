@@ -586,16 +586,32 @@ def test_a_loopback_only_port_is_not_placed_and_says_why() -> None:
 
 
 def test_a_loopback_only_port_is_placed_on_a_one_machine_loopback_node() -> None:
-    reg, _ = registry(nodes={"local": {"agent_url": "http://127.0.0.1:9110"}}, services=[])
+    reg, _ = registry(nodes={"local": {"agent_url": "http://127.0.0.1:9110", "same_machine": True}}, services=[])
     reg.register(ECHO)
     xtts = entry("argus-echo-xtts", (8141, 8141))
     xtts.ports[0].ips = ["127.0.0.1"]
     reg.observe("local", [xtts])
     reg.reconcile()
-    assert [(s.id, s.base_url) for s in reg.services] == [("xtts", "http://127.0.0.1:8141")]
+    assert [(s.id, s.base_url, s.this_machine_only) for s in reg.services] == [("xtts", "http://127.0.0.1:8141", True)]
     placed = {p.resident: p for p in reg.placements}
     assert placed["xtts"].service == "xtts"
     assert placed["xtts"].reason is None
+    # The port moves to the LAN: same URL, so the service object is kept, but it is no longer this machine's only.
+    xtts.ports[0].ips = ["0.0.0.0"]
+    assert not reg.reconcile()
+    assert [s.this_machine_only for s in reg.services] == [False]
+
+
+def test_a_loopback_agent_url_alone_is_not_the_brokers_machine() -> None:
+    # `ssh -L 19110:127.0.0.1:9110 gpubox`: the agent is elsewhere, and its 127.0.0.1 is not the broker's (#249).
+    reg, _ = registry(nodes={"tunnelled": {"agent_url": "http://127.0.0.1:19110"}}, services=[])
+    reg.register(ECHO)
+    xtts = entry("argus-echo-xtts", (8141, 8141))
+    xtts.ports[0].ips = ["127.0.0.1"]
+    reg.observe("tunnelled", [xtts])
+    reg.reconcile()
+    assert reg.services == []
+    assert "set same_machine: true on the node" in {p.resident: p for p in reg.placements}["xtts"].reason
 
 
 @pytest.mark.parametrize(
@@ -609,7 +625,7 @@ def test_a_loopback_only_port_is_placed_on_a_one_machine_loopback_node() -> None
     ],
 )
 def test_a_loopback_only_port_must_be_on_the_address_iris_dials(agent_url: str, bound: str, placed: bool) -> None:
-    reg, _ = registry(nodes={"local": {"agent_url": agent_url}}, services=[])
+    reg, _ = registry(nodes={"local": {"agent_url": agent_url, "same_machine": True}}, services=[])
     reg.register(ECHO)
     xtts = entry("argus-echo-xtts", (8141, 8141))
     xtts.ports[0].ips = [bound]

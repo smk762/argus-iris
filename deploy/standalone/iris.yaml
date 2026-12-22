@@ -7,6 +7,7 @@
 nodes:
   gpu0:                                   # the agent's IRIS_AGENT_NODE in compose.yaml
     agent_url: http://127.0.0.1:9110
+    same_machine: true                    # the agent shares this machine, so ports published only on 127.0.0.1 work
     # reserve_mb: 1500                    # VRAM iris never hands out, e.g. what your desktop display uses
 
 services:

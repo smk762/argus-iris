@@ -479,7 +479,8 @@ async def test_a_re_addressed_entry_drops_its_old_health_and_is_probed_next(labe
 
 async def test_a_loopback_only_publish_is_served_to_callers_on_loopback_only(monkeypatch) -> None:
     monkeypatch.setenv("ARGUS_GPU_BROKER_TOKEN", CALLER)
-    config = BrokerConfig.model_validate({"nodes": {"local": {"agent_url": "http://127.0.0.1:9110"}}})
+    node = {"agent_url": "http://127.0.0.1:9110", "same_machine": True}
+    config = BrokerConfig.model_validate({"nodes": {"local": node}})
     broker = Broker(config)
     lens = c("lens", (8100, 8100), labels={"argus.peer": "lens"}, ips=["127.0.0.1"])
     broker.directory.rebuild({"local": [lens]})

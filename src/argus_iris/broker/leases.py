@@ -316,11 +316,16 @@ def candidates(
     config: BrokerConfig,
     nodes: dict[str, NodeState],
     load: Mapping[str, int] | None = None,
+    *,
+    local: bool = True,
 ) -> tuple[list[Candidate], str | None]:
     """Where *rec* could run, best first, or ``([], why)`` when nowhere.
 
     *load* counts the granted leases on each service: of two that are up and have the model, the one serving fewer
     goes first, ahead of the one that has it loaded already (a load costs seconds, waiting behind a job far more).
+    *local* is whether the caller reached the broker over loopback: one that did not is never placed on a service
+    whose port is published only on the broker's loopback, where the lease's ``base_url`` would point the caller at
+    itself (ADR-0028).
     """
     wanted = constraints.node
     if rec.target == IN_PROCESS:
@@ -341,6 +346,14 @@ def candidates(
     ]
     if not services:
         return [], f"no configured service serves {rec.target}" + (f" on {wanted}" if wanted else "")
+    if not local:
+        reachable = [s for s in services if not getattr(s, "this_machine_only", False)]
+        if not reachable:
+            return [], (
+                f"{services[0].id} is published only on the broker machine's loopback, and this caller is not on "
+                "that machine: publish its port on the LAN"
+            )
+        services = reachable
     model = _model_key(target_model(rec.target))
     load = load or {}
 
@@ -395,6 +408,7 @@ class LeaseBook:
         self.leases: dict[str, LeaseRecord] = {}
         self._by_request: dict[tuple[str, str], str] = {}
         self._constraints: dict[str, GpuConstraints] = {}  # per lease: the manifest's, merged with the request's
+        self._remote: set[str] = set()  # leases whose caller did not reach the broker over loopback (ADR-0028)
         self._waiters: dict[str, asyncio.Event] = {}
         self.ended: Counter[tuple[str, str, str]] = Counter()  # (tenant, kind, how it ended) -> count
         # Admission. *evict* is asked to evict residents for a lease and must call evictions_done when finished.
@@ -435,18 +449,19 @@ class LeaseBook:
 
     # --- requests ------------------------------------------------------------------------------------------------
 
-    def request(self, req: LeaseRequest) -> LeaseRecord:
+    def request(self, req: LeaseRequest, *, local: bool = True) -> LeaseRecord:
+        """File *req*. *local* is whether the caller reached the broker over loopback (see :func:`candidates`)."""
         now = self._clock()
         if req.resume:
             if req.resume in self._reclaimed:
                 return self._refuse_reclaimed(req, now)
-            return self._resume(req, now)
+            return self._resume(req, now, local=local)
         if req.request_id and (known := self._by_request.get((req.tenant, req.request_id))) in self.leases:
             rec = self.leases[known]
             rec.last_poll = now
             return rec
 
-        rec = self._record(req, uuid.uuid4().hex, now)
+        rec = self._record(req, uuid.uuid4().hex, now, local=local)
         if req.request_id:
             self._by_request[(req.tenant, req.request_id)] = rec.lease_id
         if rec.deadline and rec.deadline <= now:
@@ -458,7 +473,9 @@ class LeaseBook:
             self._serve_queue(now)
         return rec
 
-    def _record(self, req: LeaseRequest, lease_id: str, now: datetime, **override: object) -> LeaseRecord:
+    def _record(
+        self, req: LeaseRequest, lease_id: str, now: datetime, *, local: bool = True, **override: object
+    ) -> LeaseRecord:
         """A queued record for *req*, its unset fields filled from the tenant manifest's kind, and filed."""
         manifest = self.tenants.get(req.tenant)
         kind = manifest.kind_for(req.kind) if manifest else None
@@ -497,6 +514,9 @@ class LeaseBook:
         rec = LeaseRecord(**(fields | override))
         self.leases[lease_id] = rec
         self._constraints[lease_id] = constraints
+        self._remote.discard(lease_id)
+        if not local:
+            self._remote.add(lease_id)
         return rec
 
     def _not_owner(self, req: LeaseRequest) -> None:
@@ -517,7 +537,7 @@ class LeaseBook:
             self._end(rec, "refused", now, reason=self._reclaimed[req.resume][1])
         return rec
 
-    def _resume(self, req: LeaseRequest, now: datetime) -> LeaseRecord:
+    def _resume(self, req: LeaseRequest, now: datetime, *, local: bool = True) -> LeaseRecord:
         """Re-attach running work under its old id: granted at once, whatever the book says (DESIGN.md, API)."""
         assert req.resume
         self._not_owner(req)
@@ -525,7 +545,7 @@ class LeaseBook:
         if rec is not None and rec.state == "granted":
             self._beat(rec, now)
             return rec
-        rec = self._record(req, req.resume, now, resumed=True, not_before=None, deadline=None)
+        rec = self._record(req, req.resume, now, local=local, resumed=True, not_before=None, deadline=None)
         cands, why = self._candidates(rec)  # the work is already running: account for it where it is likeliest
         self._grant(rec, now, cands[0] if cands else None, why=why)
         self._beat(rec, now)  # the work is running: it has, in effect, just heartbeaten
@@ -541,6 +561,7 @@ class LeaseBook:
             self.config,
             self._nodes(),
             Counter(self._services.get(o.lease_id) for o in self._granted()),
+            local=rec.lease_id not in self._remote,
         )
 
     def _granted(self) -> list[LeaseRecord]:
@@ -1286,6 +1307,7 @@ class LeaseBook:
         self.leases.pop(rec.lease_id, None)
         self._services.pop(rec.lease_id, None)
         self._constraints.pop(rec.lease_id, None)
+        self._remote.discard(rec.lease_id)
         self._owner[rec.lease_id] = (rec.tenant, now)
         self._would = {pair for pair in self._would if rec.lease_id not in pair}
         # Only its own entry: a resumed record carries its request_id without owning it, and a newer lease made under
