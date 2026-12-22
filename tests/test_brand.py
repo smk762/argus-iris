@@ -226,6 +226,14 @@ def test_sync_replaces_a_symlinked_destination_file(tmp_path: Path) -> None:
     assert outside.read_bytes() == b"<outside>\n"
 
 
+def test_file_hash_normalises_crlf_without_utf8_decode(tmp_path: Path) -> None:
+    raw = tmp_path / "latin1.js"
+    raw.write_bytes(b"// caf\xe9\r\n")
+    lf = tmp_path / "latin1-lf.js"
+    lf.write_bytes(b"// caf\xe9\n")
+    assert sync_brand.file_hash(raw) == sync_brand.file_hash(lf)
+
+
 def test_sync_names_a_directory_in_a_files_place_and_changes_nothing(tmp_path: Path) -> None:
     cortex = _cortex(tmp_path)
     repo = tmp_path / "iris"

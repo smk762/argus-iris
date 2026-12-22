@@ -76,7 +76,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     env:
-      BRAND_CHECKER_SHA256: 8fc2d836e0b0d6d45193c62acce18a2e440a707beb7232e66eb07ea918dcd9f3
+      BRAND_CHECKER_SHA256: 3996f37975ac5f6a5409865a8a3e540cdc40d1cbf33f3a0c14af1feb71154395
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
