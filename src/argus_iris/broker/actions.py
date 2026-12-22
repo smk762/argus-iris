@@ -10,7 +10,9 @@ Evicting a resident frees its VRAM through its adapter (DESIGN.md, "Adapters"): 
 the model, ComfyUI ``POST /free`` (all its models: it is one resident), and an argus-http service its ``evict_path``
 (GPU to CPU, kept warm) or ``unload_path``, and a llama.cpp router ``POST /models/unload`` for each model it runs. An
 external service, vLLM, SGLang or a single-model llama.cpp server has no such route: one configured with
-``evict_by: stop`` is freed by having its node's agent stop its container, and every other is refused. A busy
+``evict_by: stop`` is freed by having its node's agent stop its container, a vLLM or SGLang configured with
+``evict_by: sleep`` is put to sleep with its own route and woken by a warm or a lease (ADR-0031), and every other is
+refused. A busy
 resident is refused with 409, never interrupted. iris then re-polls the node until the memory is back by the agent's
 NVML view, and reports what the resident still holds: an unloaded
 service often keeps its CUDA context (modernbert, about 94 MB) or allocator cache (Miso, about 2 GB), which only a
@@ -31,8 +33,9 @@ import structlog
 from argus_cortex.gpu_wire import ResidentActionReply, ResidentBusyReply
 from pydantic import BaseModel, ValidationError
 
+from argus_iris.broker.adapters.openai_server import SleepRefused
 from argus_iris.broker.config import RegisteredService, ServiceConfig
-from argus_iris.broker.resident_facts import RESIDUAL_SLACK_MB, no_unload, on_gpu
+from argus_iris.broker.resident_facts import RESIDUAL_SLACK_MB, no_unload, on_gpu, sleepable
 from argus_iris.models import NodeState, Resident, ResidentSource
 
 if TYPE_CHECKING:
@@ -59,7 +62,7 @@ class WarmResult(BaseModel):
     service: str
     node: str
     started_container: bool = False  # the agent started it
-    warmed: bool = False  # warm_path was called
+    warmed: bool = False  # warm_path was called, or a sleeping vLLM or SGLang was woken
     model_state: str | None = None  # from the wake reply (ResidentActionReply), when the service sends one
     up: bool
     waited_s: float = 0.0
@@ -197,11 +200,27 @@ async def warm_service(
             result.model_state = reply.model_state
         else:
             log.warning("resident_off_contract", service=svc.id, route=svc.warm_path, body=resp.text[:200])
+    if svc.evict_by == "sleep":
+        await wake_service(broker, svc)
+        result.warmed = True
     broker.stopped.pop(svc.id, None)  # up again: nothing left for residency to bring back
     if not result.started_container and not result.warmed:
         result.detail = "already up"
     log.info("warm_done", **result.model_dump())
     return result
+
+
+async def wake_service(broker: Broker, svc: ServiceConfig) -> None:
+    """Wake a vLLM or SGLang with ``evict_by: sleep``, then re-poll its node so the ledger counts its weights again.
+    Does nothing to one that is awake."""
+    _require_approval(svc)
+    try:
+        await broker.adapter(svc.id).wake(broker.client)
+    except SleepRefused as exc:
+        raise ActionError(str(exc)) from exc
+    log.info("service_woken", service=svc.id, node=svc.node)
+    if svc.node in broker.config.nodes:
+        await _refresh(broker, svc.node)
 
 
 # --- evict ---------------------------------------------------------------------------------------------------------
@@ -245,6 +264,10 @@ def _plan(
         if mode == "evict":
             raise ActionError(f"{svc.id} has no CPU stage: evicting it stops its container", 422)
         return "stop", f"/containers/{svc.container}/stop", None
+    if sleepable(resident):
+        if mode == "unload":
+            raise ActionError(f"{svc.id} has no unload: evicting it puts it to sleep, its weights in host RAM", 422)
+        return "evict", "", None  # the adapter names its route
     if resident.source == ResidentSource.LLAMA_CPP:
         if mode == "evict":
             raise ActionError("llama.cpp has no CPU stage: use unload", 422)
@@ -319,6 +342,15 @@ async def evict_resident(
         # Its clients fall back elsewhere (evict_by's premise); iris cannot see its work in flight, so a stop only
         # follows the agent's idle reading: admission and idle-kill both wait for idle_s first.
         await container_action(broker, svc, "stop")
+    elif sleepable(resident):
+        adapter = broker.adapter(svc.id)
+        route = adapter.sleep_route
+        try:
+            await adapter.sleep(broker.client)
+        except SleepRefused as exc:
+            if exc.busy:
+                raise ActionError(f"{svc.id} is busy: nothing was done; retry after the work finishes", 409) from exc
+            raise ActionError(str(exc)) from exc
     elif resident.source == ResidentSource.LLAMA_CPP:
         await _llama_unload(broker.client, svc, _llama_models(resident))
     else:

@@ -793,6 +793,7 @@ def create_app(
             raise HTTPException(409, str(exc)) from exc
         if rec.state == "queued" and req.wait_s > 0:
             rec = await leases.wait(rec.lease_id, min(req.wait_s, MAX_WAIT_S)) or rec
+        await broker.wake_for(rec)  # a server iris put to sleep answers nothing until woken (ADR-0031)
         return status_of(rec)
 
     @app.get("/leases", response_model=list[ListedLease])
@@ -812,6 +813,7 @@ def create_app(
         rec = await leases.wait(lease_id, min(wait_s, MAX_WAIT_S))
         if rec is None:
             raise HTTPException(404, f"no lease {lease_id!r}")
+        await broker.wake_for(rec)
         return status_of(rec)
 
     @app.post("/leases/{lease_id}/heartbeat", response_model=HeartbeatReply)
