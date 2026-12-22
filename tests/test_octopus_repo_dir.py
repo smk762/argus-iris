@@ -154,7 +154,9 @@ def test_missing_script_file_is_not_executed(tmp_path: Path) -> None:
     nested = tmp_path / "nested"
     (nested / "pkg" / "scripts" / "deploy").mkdir(parents=True)
     for extract in (rootish, nested):
-        for run in run_steps(tmp_path, str(extract)):
+        runs = list(run_steps(tmp_path, str(extract)))
+        assert runs
+        for run in runs:
             assert run.returncode != 0, (extract, run.stderr)
             assert run.invoked == (), run.invoked
             assert "missing " in run.stderr and run.name in run.stderr
