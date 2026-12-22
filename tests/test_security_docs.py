@@ -85,3 +85,42 @@ def test_fail_open_does_not_hold_for_auth_failures() -> None:
     assert "fail-open guarantee does not hold for auth failures" in text
     assert "auth misconfiguration is" in text and "hard failure" in text
     assert "stops GPU jobs" in text
+
+
+def _words(path: str) -> str:
+    return " ".join((ROOT / path).read_text().split())
+
+
+def test_ingress_says_the_direct_port_is_not_protected() -> None:
+    text = _words("docs/operating.md")
+    ingress = text[text.index("`IRIS_INGRESS=1` is for") : text.index("`IRIS_PAIRING_URL` is")]
+    assert "safe only while the proxy is the one way to reach the broker's port" in ingress
+    assert "`IRIS_ALLOWED_HOSTS`" in ingress and "session storage" in ingress
+    adr = _words("docs/adr/0023-answer-only-to-private-host-names.md")
+    assert "a rebound page gets nothing, wherever the check runs" in adr
+
+
+def test_pairing_offers_one_lan_address_before_every_interface() -> None:
+    text = _words("docs/operating.md")
+    pairing = text[text.index("### Pairing a GPU machine") : text.index("### Adding services and nodes")]
+    assert pairing.index("IRIS_BIND=<this machine's LAN address>") < pairing.index("IRIS_BIND=0.0.0.0")
+    assert "allow port 8120 only from the GPU machine's address" in pairing
+
+
+def test_the_pairing_adr_says_which_tokens_count_as_generated() -> None:
+    adr = _words("docs/adr/0019-the-operator-pairs-an-agent-with-one-command.md")
+    assert "A token someone writes there by hand counts as generated and is returned" in adr
+
+
+def test_the_read_surface_says_how_to_recover_a_lost_lease_event() -> None:
+    text = _words("docs/read-surface.md")
+    assert "A lost `lease` event is not sent again" in text and "Read `GET /leases` every few minutes" in text
+
+
+def test_the_design_says_what_holds_for_registrations_resumes_and_stalls() -> None:
+    text = _words("DESIGN.md")
+    assert "Iris sends a registered service nothing, that token included, until an operator approves" in text
+    assert "What stays open until tenants have a credential each" in text
+    assert "A resumed lease is granted without admission" in text and "nothing new is admitted there until" in text
+    assert "`lease_stall_reclaim` is off by default" in text
+    assert "may raise it above that ceiling. That is deliberate" in text

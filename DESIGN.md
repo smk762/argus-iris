@@ -82,6 +82,9 @@ scheduler and uses `croniter` for windows. No Redis.
 One instance, on one host. Holds the authoritative state in memory (appending lease and job events to SQLite is
 planned). After a restart, a client whose heartbeat gets `404` re-attaches with `POST /leases` and `resume=<id>` (the
 heartbeat carries only `peak_vram_mb`, not the lease's fields), so no external queue store is needed.
+A resumed lease is granted without admission, because its work already holds the memory, but it counts in the node's
+ledger like any other grant. If that puts the node over its total, nothing new is admitted there until enough is
+released.
 
 **Restart grace.** For one heartbeat interval after start-up iris does not know which leases are still running, so it
 admits only against NVML free memory (no ledger credit) until the interval has passed. Queued requests are lost on a
@@ -231,7 +234,9 @@ whom it would ask.
   its heartbeat replies set `yield_requested`. With `lease_stall_reclaim` it is ended `refused` ("reclaimed") once it
   has ignored that for `lease_stall_s / 2`, and a `resume` of it stays refused, so a keepalive loop that outlived its
   job cannot hold the reservation (2026-11-18: a 17 GB proof-eval lease beat for 1h38m with ComfyUI idle, blocking
-  an atlas bake).
+  an atlas bake). `lease_stall_reclaim` is off by default (ADR-0006). It takes back the reservation and stops no
+  process, but iris cannot tell a long CPU or I/O phase from a stuck client: before turning it on, have clients with
+  such phases send `progress` or `stage` in their heartbeats, or release the lease for the phase.
 
 **Placement.** A lease names a target, not a host:
 
@@ -306,14 +311,17 @@ with the broker→agent token, and it is not on an open `/snapshot`), and a resi
 the node whose agent has its container, at that node's host and the container's published port (`port` disambiguates).
 The caller's host is never trusted, so a registration cannot point the broker, or a token, anywhere but a node. The
 admin token for `admin_auth` routes comes with the registration (`X-Argus-Admin-Token`) and goes only to that tenant's
-services. The caller token is shared and the container id (`X-Argus-Container-Id`) is the caller's word, so neither
+services. Iris sends a registered service nothing, that token included, until an operator approves its address (port
+included), container, paths and lease targets, and a change to any of them needs approving again (ADR-0025, ADR-0026).
+The caller token is shared and the container id (`X-Argus-Container-Id`) is the caller's word, so neither
 proves who is registering. What holds instead: a token goes only where its own sender's registration pointed it. A
 process that registered from a container gets its own token there or none, and a manifest that changes the tenant's
 residents inherits no token from the one before (an earlier sender's still goes to that sender's own container, unless
 that is on the host's network, where the manifest's port could be any process on the host). So a
 caller using another tenant's name can disturb that tenant's services, but cannot have its token sent to a container of
-the caller's choosing. Configured entries win. A sign-off (`DELETE /tenants/{t}`, sent on every client shutdown) lapses the
-registration; its services stay while their containers exist, since iris may have stopped them, and go when the
+the caller's choosing. What stays open until tenants have a credential each: a caller can replace another tenant's
+kinds, take its services out of use until they are approved again, or purge it. Configured entries win. A
+sign-off (`DELETE /tenants/{t}`, sent on every client shutdown) lapses the registration; its services stay while their containers exist, since iris may have stopped them, and go when the
 container is removed. Agents announce themselves the same way (`POST /nodes`, with the agent token), so a new GPU host
 needs no broker config. An announcement cannot move a known node to another URL, lapsed or not (409): the node's
 services and their admin tokens would follow it, and the shared agent token does not say it is the same agent. An
@@ -379,8 +387,9 @@ than falling open, stopping GPU jobs so security misconfigurations are noticed a
 `LeaseRequest.priority` and `.preemptible` are `None` unless the caller set them; iris fills them from the manifest's
 kind, else `interactive` and not preemptible. For a tenant with a manifest, the kind's class (`interactive` for a kind
 it does not declare) is a ceiling: a higher class asked for is clamped down to it, so only a kind that declares
-`realtime` gets it, and a preemptible kind stays preemptible whatever the caller sends. An open policy window still
-sets the class.
+`realtime` gets it, and a preemptible kind stays preemptible whatever the caller sends. An open policy window sets the
+class instead, and may raise it above that ceiling. That is deliberate: the ceiling limits what a caller can ask for,
+while a window is the operator's own decision. A window may name any class.
 
 ## Client: argus-cortex
 

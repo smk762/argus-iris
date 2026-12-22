@@ -34,6 +34,9 @@ host is whatever the user calls Home Assistant, so the check runs there only whe
 
 ## Consequences
 
-- Good: a rebound page gets nothing.
+- Good: a rebound page gets nothing, wherever the check runs: every install except one with `IRIS_INGRESS=1` and no
+  `IRIS_ALLOWED_HOSTS`.
 - Bad: an install reached by another DNS name (a tailnet or public-style name) gets 421 until the name is listed.
-- Bad: with `IRIS_INGRESS=1` and no list, the direct port has no `Host` check.
+- Bad: with `IRIS_INGRESS=1` and no list, the direct port has no `Host` check, so the default does not protect it: a
+  rebound page that can reach that port reads iris. Keep the port reachable only through the proxy, or set the list
+  (`docs/operating.md`).

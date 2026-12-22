@@ -38,9 +38,9 @@ when the tenant is purged. Config-file and operator services need none. An id is
 the paths, so a shortened one could be searched for two manifests that share it.
 
 A registration saved before approvals existed (0.5.0 and earlier) is approved as its services are first placed, as in
-ADR-0025: the same resident and manifest node, once per node, within `registration_ttl_s` of the first start, whatever
-targets it then claims, since it already receives those leases. An approval given by a development build that did not
-cover targets no longer matches: the operator approves again.
+ADR-0025: the same resident and manifest node, once per node, within `registration_ttl_s` of the first start, with the
+targets it was saved with, since it already receives those leases. A target it claims after that needs an operator.
+An approval given by a development build that did not cover targets no longer matches: the operator approves again.
 
 ## Consequences
 
@@ -48,7 +48,8 @@ cover targets no longer matches: the operator approves again.
 - Bad: a changed `target`, like a changed port or path, takes the service out until an operator approves it.
 - Bad: services approved on a development build of 0.6.0 need approving once more.
 - Bad: a registration saved before approvals keeps any target it claimed then without an operator seeing it; it is
-  listed under **Services**.
+  listed under **Services**. Forgetting the tenant there ends that approval: when it registers again, an operator has
+  to approve it.
 - Bad: an approval covers what a service is and which leases it takes, not the manifest's other fields.
 
 ## Sources

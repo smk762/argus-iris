@@ -19,7 +19,8 @@ esac
 
 body=$(mktemp)
 trap 'rm -f "$body"' EXIT
-code=$(curl -sS -o "$body" -w '%{http_code}' -X POST -H "Authorization: Bearer $token" "$url$path")
+# The header goes in on stdin: any local user can read a process's arguments.
+code=$(curl -sS -o "$body" -w '%{http_code}' -X POST -H @- "$url$path" <<<"Authorization: Bearer $token")
 python3 -m json.tool "$body" 2>/dev/null || cat "$body"
 echo "POST $path -> $code"
 [ "${code:0:1}" = 2 ]
