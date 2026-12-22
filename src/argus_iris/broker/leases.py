@@ -323,6 +323,7 @@ def candidates(
 
     *load* counts the granted leases on each service: of two that are up and have the model, the one serving fewer
     goes first, ahead of the one that has it loaded already (a load costs seconds, waiting behind a job far more).
+    A ComfyUI's own queue counts too, where it is longer than its leases.
     *local* is whether the caller reached the broker over loopback: one that did not is never placed on a service
     whose port is published only on the broker's loopback, where the lease's ``base_url`` would point the caller at
     itself (ADR-0028).
@@ -369,10 +370,19 @@ def candidates(
     if model and not all(lacks(s) for s in services):  # none has it: leave them all, the caller may mean to pull
         services = [s for s in services if not lacks(s)]
 
+    def busy(svc) -> int:
+        """The jobs on *svc*: its granted leases, or its own queue when that is longer. A ComfyUI also runs prompts
+        from clients that take no lease, and its queue is the only place they show (#27). A lease holder's prompt is
+        in that queue too, so the two are not added."""
+        st, leases = state_of(svc), load.get(svc.id, 0)
+        if svc.adapter != "comfyui" or st is None:
+            return leases
+        return max(leases, (st.queue_running or 0) + (st.queue_pending or 0))
+
     def order(svc) -> tuple[bool, int, bool]:
         state, st = nodes.get(svc.node), state_of(svc)
         warm = bool(model and state and any(r.service == svc.id and model in _model_keys(r) for r in state.residents))
-        return (not (st and st.up), load.get(svc.id, 0), not warm)  # stable sort keeps config order within a group
+        return (not (st and st.up), busy(svc), not warm)  # stable sort keeps config order within a group
 
     services.sort(key=order)
     return [Candidate(s.node, config.nodes[s.node].gpu, s.base_url, s.id) for s in services], None

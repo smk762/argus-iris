@@ -30,6 +30,8 @@ Notable changes to `argus-iris`. Versions come from git tags via `hatch-vcs`.
 ### Added
 
 - `IRIS_AGENT_TOKEN_FILE`, and `argus-iris agent-token` to write that file.
+- A `comfyui` lease goes to the ComfyUI with fewer jobs, counting prompts queued by clients that take no lease, not
+  only the leases iris granted (#27).
 
 ### Fixed
 
