@@ -782,10 +782,13 @@ def create_app(
         return list(leases.tenants.values())
 
     @app.post("/leases", response_model=LeaseStatus)
-    async def request_lease(req: LeaseRequest, authorization: str | None = Header(default=None)) -> LeaseStatus:
+    async def request_lease(
+        req: LeaseRequest, request: Request, authorization: str | None = Header(default=None)
+    ) -> LeaseStatus:
         check_caller(authorization)
         try:
-            rec = leases.request(req)
+            # A caller off the broker's loopback is not placed on a loopback-only service (ADR-0028).
+            rec = leases.request(req, local=_from_loopback(request))
         except LeaseConflict as exc:
             raise HTTPException(409, str(exc)) from exc
         if rec.state == "queued" and req.wait_s > 0:

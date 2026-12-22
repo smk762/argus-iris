@@ -6,8 +6,8 @@ whose compose file labels it ``argus.peer: <name>`` (argus-cortex#210, #212) is 
 
 - **URL:** the node agent's host and the container's published port, by the same rules as a registered resident
   (:func:`~argus_iris.broker.registry.container_port`): ``argus.port`` picks the container port when it publishes
-  several. A loopback-only bind is served only when the node's ``agent_url`` is that loopback address, and only to
-  callers on loopback (ADR-0028); otherwise it is reported, not served. Nobody supplies a host.
+  several. A loopback-only bind is served only when the node is marked ``same_machine`` and its ``agent_url`` is that
+  loopback address, and only to callers on loopback (ADR-0028); otherwise it is reported, not served. Nobody supplies a host.
 - **Health:** read every ``directory_health_s`` from ``argus.health`` (default ``/health``), tolerantly. An
   argus-cortex ``ServiceHealth`` body gives version, wire versions, capabilities and checks; anything else is up or
   down by its HTTP status. Only those fields are kept, never the body.
@@ -198,8 +198,7 @@ class Directory:
                 want = None
                 with contextlib.suppress(ValueError):
                     want = int(c.labels[PORT]) if c.labels.get(PORT) else None
-                agent_host = urlsplit(self.config.nodes[node].agent_url).hostname or ""
-                port, why = container_port(c, want, "set the argus.port label", agent_host=agent_host)
+                port, why = container_port(c, want, "set the argus.port label", node=self.config.nodes[node])
                 path = c.labels.get(HEALTH) or "/health"
                 if not path.startswith("/"):
                     path = f"/{path}"

@@ -12,7 +12,7 @@ from argus_cortex.gpu_broker import BrokerCoordinator, BrokerError
 from argus_cortex.gpu_wire import LEASE_VERSION, GpuConstraints, Heartbeat, LeaseRelease, LeaseRequest, TenantManifest
 from fastapi.testclient import TestClient
 
-from argus_iris.broker.config import BrokerConfig
+from argus_iris.broker.config import BrokerConfig, RegisteredService
 from argus_iris.broker.leases import AGING_S, LeaseBook
 from argus_iris.broker.policy import Policy
 from argus_iris.broker.state import Broker
@@ -233,6 +233,39 @@ def test_a_tenant_without_a_manifest_cannot_claim_realtime(monkeypatch):
     low = LeaseBook(CONFIG.model_copy(update={"unregistered_priority_ceiling": "batch"}), dict, clock=Clock())
     assert ask(low, tenant="nobody", target="ollama:x", priority="realtime").priority == "batch"
     assert ask(low, tenant="nobody", target="ollama:x").priority == "batch"
+
+
+def test_a_caller_off_the_brokers_machine_is_not_placed_on_a_loopback_only_service(monkeypatch):
+    # A registered service published only on the broker machine's loopback gets base_url http://127.0.0.1:<port>,
+    # which sends a caller elsewhere to itself (#249, ADR-0028). That caller is given no URL, and no 4xx.
+    monkeypatch.setenv("ARGUS_GPU_BROKER_TOKEN", "tok")
+    xtts = RegisteredService(
+        id="xtts",
+        node="rtx4060",
+        adapter="argus-http",
+        base_url="http://127.0.0.1:8141",
+        tenant="argus-echo",
+        resident="xtts",
+        approved=True,
+    )
+    xtts._this_machine_only = True  # noqa: SLF001 - as the registry sets it at placement
+    config = CONFIG.model_copy(update={"services": [*CONFIG.services, xtts]})
+    broker = Broker(config, client=httpx.AsyncClient(transport=httpx.MockTransport(lambda r: httpx.Response(503))))
+    broker.nodes.update({n: node(n) for n in CONFIG.nodes})
+    app = create_app(broker=broker, poll=False)
+    auth = {"Authorization": "Bearer tok"}
+    body = {"tenant": "caller", "target": "xtts", "vram_mb": 100}
+    here = TestClient(app, base_url="http://127.0.0.1", client=("127.0.0.1", 50000), headers=auth)
+    got = here.post("/leases", json=body).json()
+    assert (got["state"], got["base_url"]) == ("granted", "http://127.0.0.1:8141")
+    away = TestClient(app, base_url="http://192.0.2.1", client=("192.0.2.50", 50000), headers=auth)
+    resp = away.post("/leases", json=body)
+    # Like a target iris does not manage: granted without a node or a URL, and it says why.
+    got = resp.json()
+    assert (resp.status_code, got["state"], got["node"], got["base_url"]) == (200, "granted", None, None)
+    assert "published only on the broker machine's loopback" in got["reason"]
+    # A service on the LAN is unaffected, wherever the caller is.
+    assert away.post("/leases", json={**body, "target": "comfyui"}).json()["state"] == "granted"
 
 
 def test_a_request_can_tighten_but_never_loosen_the_kinds_constraints(world):

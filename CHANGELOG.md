@@ -14,11 +14,18 @@ Notable changes to `argus-iris`. Versions come from git tags via `hatch-vcs`.
   give the script the token on the first deploy. These deploy files need an image after 0.6.0.
 - An agent joined with the dashboard's command or `install.sh agent` keeps its token in its environment until you remove
   it (`docker rm -f iris-agent`) and join it again. The dashboard's command is now two lines.
-
 - A policy window no longer raises a lease above its class ceiling (#282, ADR-0030). **If a window in your policy
   names a class higher than its tenant may ask for**, such as `class: realtime` for a tenant with no manifest, its
   leases now get the ceiling instead. To keep the higher class, declare it on the kind in the tenant's manifest, or
   raise `unregistered_priority_ceiling`. A window that lowers a class works as before.
+- A node needs `same_machine: true` before iris uses a port published only on `127.0.0.1` (#249, ADR-0028). 0.6.0
+  took any node with a loopback `agent_url` for the broker's own machine, which is also what an agent behind an SSH
+  tunnel looks like. **If you installed on one machine and keep your own `iris.yaml`**, add `same_machine: true` under
+  the node (or tick the box in Manage → GPU hosts), or services published only on loopback stop being registered; the
+  Services tab says so beside each. A new install's `iris.yaml` has it.
+- A lease on a service published only on the broker machine's loopback, asked for from another machine, is granted
+  without a node or a `base_url` and says why. It used to carry `http://127.0.0.1:<port>`, which pointed the caller
+  at itself.
 
 ### Added
 

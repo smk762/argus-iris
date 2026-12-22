@@ -29,6 +29,9 @@ class NodeConfig(BaseModel):
     reserve_mb: int = 0  # memory iris never hands out (rtx3090's desktop display)
     headroom_mb: int = DEFAULT_HEADROOM_MB  # CUDA contexts and estimates that run small
     gpu: int = 0  # NVML index on the host; one node is one GPU
+    # The agent runs on the broker's own machine, so a port its containers publish only on loopback is the broker's
+    # loopback too (ADR-0028). Never guessed from agent_url: a tunnel to another host also ends on 127.0.0.1 (#249).
+    same_machine: bool = False
 
     @field_validator("agent_url")
     @classmethod
@@ -114,6 +117,13 @@ class RegisteredService(ServiceConfig):
     managed: bool | None = None  # the node's agent would start or restart its container; None: agent does not say
     approved: bool = False  # an operator let iris send it requests, at this address and on these paths (ADR-0025)
     _token: str | None = PrivateAttr(default=None)
+    # Its port is published only on the broker machine's loopback: callers elsewhere cannot use it (ADR-0028). Set at
+    # each placement from the agent's inventory, never stored.
+    _this_machine_only: bool = PrivateAttr(default=False)
+
+    @property
+    def this_machine_only(self) -> bool:
+        return self._this_machine_only
 
     @property
     def pending(self) -> bool:

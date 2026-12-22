@@ -544,7 +544,12 @@ class Registry:
         self._approve_placed(services, placements)
         changed = _fingerprint(services) != _fingerprint(self.services)
         if not changed:
-            services = self.services  # keep the objects the adapters already hold
+            # Keep the objects the adapters already hold. A port can move between loopback and the LAN without the
+            # URL changing, so that one fact is carried over.
+            local_only = {s.id for s in services if s.this_machine_only}
+            services = self.services
+            for s in services:
+                s._this_machine_only = s.id in local_only  # noqa: SLF001
         configured_fp = [
             *_fingerprint(self.configured),
             *(f"token:{s.id}:{bool(s.headers())}" for s in self.configured),
@@ -613,7 +618,7 @@ class Registry:
                 p.covered_by = covers[node]
                 out.append((p, None))
                 continue
-            port, why = _port(r, entry, agent_host=_hostname(self.config.nodes[node].agent_url))
+            port, why = _port(r, entry, node=self.config.nodes[node])
             paths = (r.health_path, r.unload_path, r.evict_path, r.warm_path, _scheme_path(r.base_url)[1])
             if not all(x.isascii() and x.isprintable() and " " not in x for x in paths if x):
                 # An operator approves by reading these: invisible or right-to-left characters would disguise them, and
@@ -645,6 +650,7 @@ class Registry:
                 resident=r.name,
                 managed=entry.managed if entry else None,
             )
+            svc._this_machine_only = bool(entry and loopback_publish(entry, port))  # noqa: SLF001 - set at placement
             out.append((p, svc))
         return out
 
@@ -745,6 +751,7 @@ class Registry:
                     "gpu": cfg.gpu,
                     "reserve_mb": cfg.reserve_mb,
                     "headroom_mb": cfg.headroom_mb,
+                    "same_machine": cfg.same_machine,
                     "origin": "agent"
                     if a
                     else "operator"
@@ -1013,30 +1020,35 @@ def _loopback_only(p: PortMap) -> bool:
     return bool(p.ips) and all(ip.startswith("127.") or ip == "::1" for ip in p.ips)
 
 
-def _port(r: TenantResident, entry: ContainerEntry | None, *, agent_host: str) -> tuple[int | None, str | None]:
+def _port(r: TenantResident, entry: ContainerEntry | None, *, node: NodeConfig) -> tuple[int | None, str | None]:
     """The host port that reaches resident *r* in *entry*, or None and why not."""
     want = getattr(r, "port", None) or _url_port(r.base_url)
-    return container_port(entry, want, "set port in the manifest", agent_host=agent_host)
+    return container_port(entry, want, "set port in the manifest", node=node)
 
 
 def container_port(
-    entry: ContainerEntry | None, want: int | None, hint: str, *, agent_host: str
+    entry: ContainerEntry | None, want: int | None, hint: str, *, node: NodeConfig
 ) -> tuple[int | None, str | None]:
     """The host port that reaches *entry* (its container port *want*, else the one it publishes for the LAN), or
     None and why not; *hint* says how to name one. Shared by registered residents and the service directory.
-    A port published only on loopback is accepted when *agent_host*, the host iris dials for this node, is one of the
-    loopback addresses it is published on (ADR-0028)."""
+    A port published only on loopback is accepted when *node* is marked ``same_machine`` and the host iris dials for
+    it is one of the loopback addresses the port is published on (ADR-0028). A loopback ``agent_url`` alone is not
+    enough: it may be the near end of a tunnel (#249)."""
     port, why = _pick_port(entry, want, hint)
     if port is not None and entry is not None and (hit := loopback_publish(entry, port)):
+        agent_host = _hostname(node.agent_url)
         host = agent_host.rstrip(".").lower()
+        only = f"{entry.name} publishes {port} on {', '.join(hit.ips)} only"
         if not is_loopback(host):
-            return None, f"{entry.name} publishes {port} on {', '.join(hit.ips)} only: bind it to the LAN or 0.0.0.0"
+            return None, f"{only}: bind it to the LAN or 0.0.0.0"
+        if not node.same_machine:
+            return None, (
+                f"{only}: if this node's agent runs on the broker's own machine, set same_machine: true on the "
+                "node, else bind the port to the LAN or 0.0.0.0"
+            )
         dialled = ("127.0.0.1", "::1") if host == "localhost" else (str(ipaddress.ip_address(host)),)
         if not set(dialled) & set(hit.ips):
-            return None, (
-                f"{entry.name} publishes {port} on {', '.join(hit.ips)} only, and iris reaches this node at "
-                f"{agent_host}: publish it on that address"
-            )
+            return None, f"{only}, and iris reaches this node at {agent_host}: publish it on that address"
     return port, why
 
 

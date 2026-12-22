@@ -278,11 +278,13 @@ approval.
 Any container whose compose file labels it `argus.peer: <name>` (the name callers ask for: `nudenet`, `singguard`,
 `lens`) is listed in iris's service directory, GPU or not. iris finds it in the node agents' inventories and reaches it
 at the agent's host and the published port. The rules match registered residents: the optional `argus.port` label picks
-one when a container publishes several. A port published only on loopback is used when the node's `agent_url` is that
-same loopback address (`localhost` covers `127.0.0.1` and `::1`), and `/directory/{peer}` and `/directory/sd` give it
-only to callers on loopback; otherwise it is reported and not served. A lease's `base_url` is not filtered this way, so
-publish on the LAN a service that callers elsewhere lease. A tunnelled agent also looks local: don't reach a remote
-agent through a loopback `agent_url` (#249). Health comes from
+one when a container publishes several. A port published only on loopback is used when the node has
+`same_machine: true` and its `agent_url` is that same loopback address (`localhost` covers `127.0.0.1` and `::1`);
+otherwise it is reported and not served. Set `same_machine` only for an agent that runs on the broker's own machine,
+never for one reached through a tunnel: a loopback `agent_url` alone does not say which machine answers. The
+one-machine `iris.yaml` sets it. Such a service is for callers on that machine: `/directory/{peer}` and
+`/directory/sd` give it only to callers on loopback, and a lease asked for from anywhere else is granted without a
+node or a `base_url`, with the reason. Publish on the LAN a service that callers elsewhere use. Health comes from
 `argus.health` (default `/health`) every 30 s. A body that validates as argus-cortex's `ServiceHealth` is read through
 that model (`health.contract` is true); anything else is read field by field and is up or down by its HTTP status.
 `health.capabilities` is always a list of the names that are on, whether the service sent a list or a map of name to
