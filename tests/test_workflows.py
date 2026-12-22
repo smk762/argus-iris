@@ -360,7 +360,7 @@ def test_changelog_has_no_duplicate_headings_within_a_version() -> None:
     for line in lines:
         if line.startswith("## "):
             version = line
-            headings_by_version[version] = []
+            headings_by_version.setdefault(version, [])
         elif line.startswith("### ") and version is not None:
             headings_by_version[version].append(line)
 
