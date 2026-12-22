@@ -13,6 +13,7 @@ from test_openai_server import ENGINES, MODEL, T0, client_for, svc, vllm_metrics
 from test_openai_server import World as ReadOnlyWorld
 
 from argus_iris.broker.actions import ActionError, evict_resident, warm_service
+from argus_iris.broker.adapters import openai_server
 from argus_iris.broker.config import BrokerConfig, ServiceConfig
 from argus_iris.broker.policy import Policy
 from argus_iris.broker.state import Broker
@@ -288,3 +289,37 @@ async def test_admission_never_sleeps_the_server_its_lease_is_for(adapter):
     # Too big to fit beside what the server holds, and it names no model: the server itself is the only thing there.
     rec = broker.leases.request(LeaseRequest(tenant="t", target=adapter, vram_mb=4000))
     assert evicted == [] and rec.state in ("queued", "refused")
+
+
+@pytest.mark.parametrize("adapter", ENGINES)
+async def test_non_2xx_sleep_and_wake_replies_are_refused(adapter, monkeypatch):
+    monkeypatch.setenv("ARGUS_GPU_BROKER_TOKEN", "tok")
+    monkeypatch.setattr("argus_iris.broker.actions.EVICT_POLL_S", 0.01)
+    world = World()
+    broker = await broker_for(world, adapter)
+    client = TestClient(create_app(broker=broker, poll=False), headers={"Authorization": "Bearer tok"})
+
+    world.replies[SLEEP[adapter]] = httpx.Response(302, headers={"location": "/login"})
+    resp = client.post("/residents/gpu0/llm/evict")
+    assert resp.status_code == 502 and "HTTP 302" in resp.json()["detail"]
+    (r,) = broker.nodes["gpu0"].residents
+    assert (r.detail["model_state"], r.detail["models"]) == ("gpu", [MODEL])
+
+    del world.replies[SLEEP[adapter]]
+    assert client.post("/residents/gpu0/llm/evict").status_code == 200
+
+    world.replies[WAKE[adapter]] = httpx.Response(302, headers={"location": "/login"})
+    resp = client.post("/services/llm/warm?force=true")
+    assert resp.status_code == 502 and "HTTP 302" in resp.json()["detail"]
+    (r,) = broker.nodes["gpu0"].residents
+    assert (r.detail["model_state"], r.detail["models"], r.detail["sleeping"]) == ("cpu", [], [MODEL])
+
+
+@pytest.mark.parametrize("status", [302, 400, 500])
+async def test_post_raises_sleep_refused_on_any_non_2xx_status(status):
+    world = World()
+    world.replies["/sleep"] = httpx.Response(status, text="nope")
+    adapter = openai_server._OpenAIServerAdapter(ServiceConfig(**svc("vllm", evict_by="sleep")))
+    async with client_for(world) as client:
+        with pytest.raises(openai_server.SleepRefused, match=f"HTTP {status}"):
+            await adapter._post(client, "/sleep")

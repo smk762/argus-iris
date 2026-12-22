@@ -528,7 +528,8 @@ class Registry:
 
     def reconcile(self) -> bool:
         """Recompute the registered services and put them, after the configured ones, into ``config.services`` (in
-        place: the lease book and residency hold the same list). True when the set of services changed."""
+        place: the lease book and residency hold the same list). True when a service peers can see changed: the set,
+        or a field such as whether its port is published only on this machine's loopback."""
         services: list[RegisteredService] = []
         placements: list[Placement] = []
         if self.config.register_services:
@@ -545,9 +546,11 @@ class Registry:
         changed = _fingerprint(services) != _fingerprint(self.services)
         if not changed:
             # Keep the objects the adapters already hold. A port can move between loopback and the LAN without the
-            # URL changing, so that one fact is carried over.
+            # URL changing, so that one fact is carried over onto them. The move is still a change peers can see:
+            # callers elsewhere can or cannot be placed on the service (ADR-0028).
             local_only = {s.id for s in services if s.this_machine_only}
             services = self.services
+            changed = any(s.this_machine_only != (s.id in local_only) for s in services)
             for s in services:
                 s._this_machine_only = s.id in local_only  # noqa: SLF001
         configured_fp = [
