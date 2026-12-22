@@ -6,7 +6,7 @@ from datetime import UTC, datetime, timedelta
 
 import httpx
 import pytest
-from argus_cortex.gpu_wire import LeaseRequest
+from argus_cortex.gpu_wire import LeaseRequest, TenantManifest
 from pydantic import ValidationError
 from test_evict import CONFIG, SINGGUARD
 from test_evict import World as Rtx4060
@@ -282,6 +282,20 @@ async def test_a_window_sets_the_lease_class():
     assert (rec.priority, rec.window) == ("batch", "always")
 
 
+async def test_a_window_never_raises_a_lease_above_its_class_ceiling():
+    # A window matches on the tenant name the caller sends, so it cannot hand out a class the ceiling withholds.
+    window = {"name": "rush", "cron": "* * * * *", "duration": "1h", "class": "realtime"}
+    _, broker = await make([], windows=[{**window, "tenant": "nobody"}, {**window, "tenant": "declared"}])
+    book = broker.leases
+    assert book.config.unregistered_priority_ceiling == "interactive"
+    rec = book.request(LeaseRequest(tenant="nobody", priority="batch"))
+    assert (rec.priority, rec.window) == ("interactive", "rush")  # raised as far as the ceiling, and no further
+    kinds = [{"kind": "voice", "vram_mb": 100, "priority": "realtime"}, {"kind": "bulk", "vram_mb": 100}]
+    book.register(TenantManifest(tenant="declared", kinds=kinds))
+    assert book.request(LeaseRequest(tenant="declared", kind="voice", priority="batch")).priority == "realtime"
+    assert book.request(LeaseRequest(tenant="declared", kind="bulk")).priority == "interactive"
+
+
 def test_example_policy_loads_and_enforces_nothing():
     from pathlib import Path
 
@@ -429,7 +443,6 @@ async def test_host_ram_restart_waits_for_idle_and_spares_busy_leased_and_pinned
 
 
 async def test_host_ram_limit_defaults_to_the_tenant_manifest_hint():
-    from argus_cortex.gpu_wire import TenantManifest
 
     rtx4060, broker = await make(
         [{"match": {"resident": "rtx3090/comfyui"}, "idle_kill": "1h", "restart_host_ram_idle": 30}]

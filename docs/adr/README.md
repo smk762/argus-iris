@@ -51,5 +51,6 @@ The records below were backfilled from `CLAUDE.md`, `DESIGN.md` and merged PRs (
 | [0027](0027-a-token-less-agent-shows-its-inventory-to-its-own-machine.md) | An agent with no token shows its container inventory to callers on its own machine only | accepted | 2026-12-20 |
 | [0028](0028-serve-a-loopback-only-port-only-on-its-own-machine.md) | A port published only on loopback is used when the node is reached on that address, and listed only to local callers | proposed | 2026-12-20 |
 | [0029](0029-the-agent-reads-its-token-from-a-file.md) | The agent reads its token from a file, never its container environment | proposed | 2026-12-22 |
+| [0030](0030-a-policy-window-never-raises-a-lease-above-its-class-ceiling.md) | A policy window sets a lease's class, never above the ceiling its manifest or `unregistered_priority_ceiling` gives | accepted | 2026-12-22 |
 
 `0000-template.md` is cortex's template, not a decision; its link to ADR-0001 points at cortex's record.

@@ -298,7 +298,7 @@ residents:                         # first matching rule wins
   training session. A window names the tenant (and optionally target or node) it is for and the class its jobs run at:
   `batch` to get through before morning, `background` to use only what is spare. Outside its window the tenant's
   leases run at the class they ask for. A window does not stop other tenants running; it only sets the
-  priority for this one. Jobs can also carry `not_before`.
+  priority for this one, and never above the tenant's class ceiling (see "Tenant manifests"). Jobs can also carry `not_before`.
 
 ## Tenant manifests
 
@@ -394,8 +394,9 @@ it does not declare) is a ceiling: a higher class asked for is clamped down to i
 `realtime` gets it, and a preemptible kind stays preemptible whatever the caller sends. A tenant with no manifest is
 held to `unregistered_priority_ceiling` (default `interactive`) the same way, so a caller that holds only the shared
 token cannot claim `realtime`: the class a caller sends is a request iris clamps, never a grant. An open policy window
-sets the class instead, and may raise it above either ceiling. That is deliberate: a ceiling limits what a caller can
-ask for, while a window is the operator's own decision. A window may name any class.
+sets the class instead, but never above either ceiling: a window matches on the tenant name the caller sends, so one
+that raised a class would hand it to any caller using that name (ADR-0030). A window may name any class, and a class
+above the ceiling gives the ceiling.
 
 ## Client: argus-cortex
 

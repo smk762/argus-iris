@@ -109,23 +109,32 @@ def _rank(priority: str) -> int:
     return PRIORITY_CLASSES.index(priority)
 
 
+def _ceiling(manifest: TenantManifest | None, kind: TenantKind | None, unregistered: PriorityClass) -> PriorityClass:
+    """The highest class a lease of this tenant and kind may hold, whoever asks for it (ADR-0030).
+
+    The manifest's kind sets it, ``interactive`` for a kind it does not declare, so ``realtime`` is only for a kind
+    that declares it. A tenant with no manifest is held to *unregistered* (``unregistered_priority_ceiling``).
+    """
+    if manifest is None:
+        return unregistered
+    return kind.priority if kind else "interactive"
+
+
+def _clamp(priority: PriorityClass, ceiling: PriorityClass) -> PriorityClass:
+    """*priority*, or *ceiling* when it is the lower of the two."""
+    return priority if _rank(priority) >= _rank(ceiling) else ceiling
+
+
 def _class_for(
     req: LeaseRequest, manifest: TenantManifest | None, kind: TenantKind | None, unregistered: PriorityClass
 ) -> PriorityClass:
-    """The request's class, held to a ceiling: a tenant may pass a lower class, never a higher one.
+    """The request's class, held to its ceiling: a tenant may pass a lower class, never a higher one.
 
-    The manifest's kind sets the ceiling, ``interactive`` for a kind it does not declare, so ``realtime`` is only for
-    a kind that declares it. A tenant with no manifest is held to *unregistered* (``unregistered_priority_ceiling``),
-    so the class a caller asks for is a request iris clamps, never a grant.
+    The class a caller asks for is a request iris clamps, never a grant. A caller that asks for none gets its kind's
+    class, else ``interactive``, clamped the same way.
     """
     default: PriorityClass = kind.priority if kind else "interactive"
-    ceiling = default
-    if manifest is None:
-        ceiling = unregistered
-        default = default if _rank(default) >= _rank(unregistered) else unregistered
-    if req.priority is None:
-        return default
-    return req.priority if _rank(req.priority) >= _rank(ceiling) else ceiling
+    return _clamp(req.priority or default, _ceiling(manifest, kind, unregistered))
 
 
 class LeaseRecord(BaseModel):
@@ -477,12 +486,14 @@ class LeaseBook:
             "wait_s": req.wait_s,
         }
         constraints = _merge(kind.constraints if kind else GpuConstraints(), req.constraints)
-        # An open policy window sets the tenant's class (DESIGN.md, "windows"), whatever the caller asked for.
+        # An open policy window sets the tenant's class (DESIGN.md, "windows"), whatever the caller asked for, but
+        # never above the ceiling: a window matches on a tenant name the caller sends (ADR-0030).
         window = self.policy.window_class(
             req.tenant, fields["target"], constraints.node or (manifest.node if manifest else None), now
         )
         if window:
-            fields["window"], fields["priority"] = window
+            ceiling = _ceiling(manifest, kind, self.config.unregistered_priority_ceiling)
+            fields["window"], fields["priority"] = window[0], _clamp(window[1], ceiling)
         rec = LeaseRecord(**(fields | override))
         self.leases[lease_id] = rec
         self._constraints[lease_id] = constraints
