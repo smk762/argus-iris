@@ -90,7 +90,10 @@ restart; the client re-POSTs with the same `request_id`.
 **Fail-open is accepted.** When iris is down or unreachable, callers run uncoordinated: the cortex client falls back to
 its local coordinator, which for a remote target like ComfyUI gates nothing. darkroom then behaves as it did before
 iris. A client that cannot reach a live iris runs outside the ledger; the NVML free-memory check is the only guard
-against that.
+against that. The fail-open guarantee does not hold for auth failures: writes are refused with 403 when the broker has
+no caller token configured, and a caller with a wrong or missing token gets 401/403. Auth misconfiguration is
+explicitly a hard failure and accepted that it stops GPU jobs (raising `BrokerError` in the caller rather than
+falling open, ADR-0013).
 
 ### Node agent (`iris-agent`)
 
@@ -370,6 +373,9 @@ broker they are refused with 403 (ADR-0013).
 
 How the client reacts to errors constrains the status codes: a 5xx, a transport error or a `404` on `POST /leases`
 makes it fall back to its local lease; any other 4xx raises in the caller. So "busy" is always `queued`, never a 4xx.
+Auth misconfiguration is explicitly a hard failure: a caller with a wrong or missing token gets 401, and writes while
+the broker has no token configured are refused with 403 (ADR-0013). These raise `BrokerError` in the caller rather
+than falling open, stopping GPU jobs so security misconfigurations are noticed and not silently bypassed.
 `LeaseRequest.priority` and `.preemptible` are `None` unless the caller set them; iris fills them from the manifest's
 kind, else `interactive` and not preemptible. For a tenant with a manifest, the kind's class (`interactive` for a kind
 it does not declare) is a ceiling: a higher class asked for is clamped down to it, so only a kind that declares
@@ -386,8 +392,10 @@ The client lives in cortex so every service gets it through the existing `GpuCoo
   a handle with `should_yield()`, `node` and `base_url`, and runs the heartbeat in the background. An async `alease()`
   serves the FastAPI services.
 - The lease and manifest wire models live in cortex (pydantic only), so client and broker share one definition.
-- **Fails open**: if iris is unreachable, the coordinator logs a warning and falls back to `LeaseCoordinator` (or
-  `NullCoordinator`), and a target lease falls back to the caller's configured URL.
+- **Fails open**: if iris is unreachable (transport errors, 5xx, or 404), the coordinator logs a warning and falls back
+  to `LeaseCoordinator` (or `NullCoordinator`), and a target lease falls back to the caller's configured URL. The
+  fail-open guarantee does not hold for auth failures: auth misconfiguration (401/403) is a hard failure and stops GPU
+  jobs.
 
 ## Who takes which lease
 
@@ -437,7 +445,7 @@ Prometheus `/metrics` remains for Grafana.
 
 Settled 2026-11-15:
 
-- One broker; fail-open when it is down is acceptable (see Broker).
+- One broker; fail-open when it is down is acceptable (see Broker), but auth misconfiguration is a hard failure (ADR-0013).
 - ComfyUI work submitted without a lease is not gated; the comfyui adapter treats it as unannounced load.
 - Auth: a shared bearer token for callers, and a separate one for broker→agent calls. Revisit if the agent or broker
   needs per-caller identity, for example to attribute metrics.

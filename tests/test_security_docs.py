@@ -75,3 +75,11 @@ def test_the_home_assistant_sensors_degrade_when_the_node_is_missing() -> None:
     assert text.count("selectattr('name', 'eq', 'gpu0') | first | default({})") == lookups
     assert "| first | default({})).get('gpu') is not none" in text
     assert ").gpu is not none" not in text
+
+
+def test_fail_open_does_not_hold_for_auth_failures() -> None:
+    """DESIGN.md must document that auth misconfiguration is a hard failure that stops GPU jobs."""
+    text = (ROOT / "DESIGN.md").read_text()
+    assert "fail-open guarantee does not hold for auth failures" in text
+    assert "auth misconfiguration is" in text and "hard failure" in text
+    assert "stops GPU jobs" in text
