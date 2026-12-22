@@ -69,7 +69,7 @@ class _OpenAIServerAdapter:
 
     async def _post(self, client: httpx.AsyncClient, path: str, **kw: object) -> httpx.Response:
         try:
-            return await client.post(
+            resp = await client.post(
                 f"{self.service.base_url}{path}",
                 headers=self.service.headers(),
                 timeout=httpx.Timeout(SLEEP_TIMEOUT_S),
@@ -77,6 +77,12 @@ class _OpenAIServerAdapter:
             )
         except httpx.HTTPError as exc:
             raise SleepRefused(f"{self.service.id} {path} failed: {type(exc).__name__}: {exc}") from exc
+        if not resp.is_success:
+            raise self._refused(path, resp)
+        return resp
+
+    def _refused(self, path: str, resp: httpx.Response) -> SleepRefused:
+        return SleepRefused(f"{self.service.id} {path}: HTTP {resp.status_code} {resp.text[:200]}")
 
     sleep_route = ""  # what evict calls, for the record
 
@@ -158,21 +164,20 @@ class VllmAdapter(_OpenAIServerAdapter):
 
     sleep_route = "/sleep"
 
+    def _refused(self, path: str, resp: httpx.Response) -> SleepRefused:
+        if path == "/sleep" and resp.status_code in (404, 405):
+            return SleepRefused(
+                f"{self.service.id} has no /sleep route: start vLLM with --enable-sleep-mode and VLLM_SERVER_DEV_MODE=1"
+            )
+        return super()._refused(path, resp)
+
     async def sleep(self, client: httpx.AsyncClient) -> None:
         # Level 1 keeps the weights in host RAM, so a wake is a copy, not a load from disk. mode=wait lets requests
         # in flight finish: the default, abort, would cut them off.
-        resp = await self._post(client, "/sleep", params={"level": 1, "mode": "wait"})
-        if resp.status_code in (404, 405):
-            raise SleepRefused(
-                f"{self.service.id} has no /sleep route: start vLLM with --enable-sleep-mode and VLLM_SERVER_DEV_MODE=1"
-            )
-        if resp.status_code >= 400:
-            raise SleepRefused(f"{self.service.id} /sleep: HTTP {resp.status_code} {resp.text[:200]}")
+        await self._post(client, "/sleep", params={"level": 1, "mode": "wait"})
 
     async def wake(self, client: httpx.AsyncClient) -> None:
         resp = await self._post(client, "/wake_up")
-        if resp.status_code >= 400:
-            raise SleepRefused(f"{self.service.id} /wake_up: HTTP {resp.status_code} {resp.text[:200]}")
         try:
             status = resp.json().get("status")
         except (ValueError, AttributeError):
@@ -218,26 +223,26 @@ class SglangAdapter(_OpenAIServerAdapter):
                 f"--enable-weights-cpu-backup (it reports {saver!r} and {backup!r})"
             )
 
+    def _refused(self, path: str, resp: httpx.Response) -> SleepRefused:
+        if path == "/release_memory_occupation":
+            if resp.status_code in (401, 403):  # 403: no admin key on the server; 401: iris sent none, or another
+                return SleepRefused(
+                    f"{self.service.id} /release_memory_occupation: HTTP {resp.status_code}: start SGLang with "
+                    "--admin-api-key and give iris that key in token_env"
+                )
+            # SGLang refuses while requests run or wait, as an error like any other: tell it by its words.
+            if resp.status_code >= 400 and "running or queued" in resp.text:
+                return SleepRefused(
+                    f"{self.service.id} /release_memory_occupation: HTTP {resp.status_code} {resp.text[:200]}",
+                    busy=True,
+                )
+        return super()._refused(path, resp)
+
     async def sleep(self, client: httpx.AsyncClient) -> None:
         await self._keeps_weights(client)
-        resp = await self._post(client, "/release_memory_occupation", json={})
-        if resp.status_code in (401, 403):  # 403: no admin key on the server; 401: iris sent none, or another
-            raise SleepRefused(
-                f"{self.service.id} /release_memory_occupation: HTTP {resp.status_code}: start SGLang with "
-                "--admin-api-key and give iris that key in token_env"
-            )
-        if resp.status_code >= 400:
-            # SGLang refuses while requests run or wait, as an error like any other: tell it by its words.
-            busy = "running or queued" in resp.text
-            raise SleepRefused(
-                f"{self.service.id} /release_memory_occupation: HTTP {resp.status_code} {resp.text[:200]}", busy=busy
-            )
+        await self._post(client, "/release_memory_occupation", json={})
         self.released = True
 
     async def wake(self, client: httpx.AsyncClient) -> None:
-        resp = await self._post(client, "/resume_memory_occupation", json={})
-        if resp.status_code >= 400:
-            raise SleepRefused(
-                f"{self.service.id} /resume_memory_occupation: HTTP {resp.status_code} {resp.text[:200]}"
-            )
+        await self._post(client, "/resume_memory_occupation", json={})
         self.released = False
