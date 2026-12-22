@@ -96,8 +96,8 @@ def test_ingress_says_the_direct_port_is_not_protected() -> None:
     ingress = text[text.index("`IRIS_INGRESS=1` is for") : text.index("`IRIS_PAIRING_URL` is")]
     assert "safe only while the proxy is the one way to reach the broker's port" in ingress
     assert "`IRIS_ALLOWED_HOSTS`" in ingress and "session storage" in ingress
-    adr = _words("docs/adr/0023-answer-only-to-private-host-names.md")
-    assert "a rebound page gets nothing, wherever the check runs" in adr
+    pairing = text[text.index("### Pairing a GPU machine") : text.index("### Adding services and nodes")]
+    assert "directly reachable with `IRIS_INGRESS=1` set" in pairing
 
 
 def test_pairing_offers_one_lan_address_before_every_interface() -> None:
@@ -112,6 +112,11 @@ def test_the_pairing_adr_says_which_tokens_count_as_generated() -> None:
     assert "A token someone writes there by hand counts as generated and is returned" in adr
 
 
+def test_operating_says_an_upgrade_approves_only_the_saved_lease_targets() -> None:
+    text = _words("docs/operating.md")
+    assert "with the lease targets they were saved with; a target claimed after that needs an operator" in text
+
+
 def test_the_read_surface_says_how_to_recover_a_lost_lease_event() -> None:
     text = _words("docs/read-surface.md")
     assert "A lost `lease` event is not sent again" in text and "Read `GET /leases` every few minutes" in text
@@ -121,6 +126,6 @@ def test_the_design_says_what_holds_for_registrations_resumes_and_stalls() -> No
     text = _words("DESIGN.md")
     assert "Iris sends a registered service nothing, that token included, until an operator approves" in text
     assert "What stays open until tenants have a credential each" in text
-    assert "A resumed lease is granted without admission" in text and "nothing new is admitted there until" in text
-    assert "`lease_stall_reclaim` is off by default" in text
+    assert "A resumed lease is granted without admission" in text and "admits nothing new there until" in text
+    assert "`lease_stall_reclaim` is off by default" in text and "it ends the lease's protection" in text
     assert "may raise it above that ceiling. That is deliberate" in text

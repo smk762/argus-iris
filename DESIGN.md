@@ -83,8 +83,8 @@ One instance, on one host. Holds the authoritative state in memory (appending le
 planned). After a restart, a client whose heartbeat gets `404` re-attaches with `POST /leases` and `resume=<id>` (the
 heartbeat carries only `peak_vram_mb`, not the lease's fields), so no external queue store is needed.
 A resumed lease is granted without admission, because its work already holds the memory, but it counts in the node's
-ledger like any other grant. If that puts the node over its total, nothing new is admitted there until enough is
-released.
+ledger like any other grant. If that puts the node over its total, `admission: enforce` admits nothing new there until
+enough is released.
 
 **Restart grace.** For one heartbeat interval after start-up iris does not know which leases are still running, so it
 admits only against NVML free memory (no ledger credit) until the interval has passed. Queued requests are lost on a
@@ -234,9 +234,11 @@ whom it would ask.
   its heartbeat replies set `yield_requested`. With `lease_stall_reclaim` it is ended `refused` ("reclaimed") once it
   has ignored that for `lease_stall_s / 2`, and a `resume` of it stays refused, so a keepalive loop that outlived its
   job cannot hold the reservation (2026-11-18: a 17 GB proof-eval lease beat for 1h38m with ComfyUI idle, blocking
-  an atlas bake). `lease_stall_reclaim` is off by default (ADR-0006). It takes back the reservation and stops no
-  process, but iris cannot tell a long CPU or I/O phase from a stuck client: before turning it on, have clients with
-  such phases send `progress` or `stage` in their heartbeats, or release the lease for the phase.
+  an atlas bake). `lease_stall_reclaim` is off by default (ADR-0006). The reclaim
+  itself stops no process, but it ends the lease's protection: the waiting lease may then unload the job's model, or
+  stop its container where `evict_by: stop` and an enforced rule allow it. Iris cannot tell a long CPU or I/O phase from
+  a stuck client, so before turning it on, have clients with such phases send a `progress` or `stage` that changes at
+  least once every `lease_stall_s`, or release the lease for the phase.
 
 **Placement.** A lease names a target, not a host:
 
@@ -313,6 +315,7 @@ The caller's host is never trusted, so a registration cannot point the broker, o
 admin token for `admin_auth` routes comes with the registration (`X-Argus-Admin-Token`) and goes only to that tenant's
 services. Iris sends a registered service nothing, that token included, until an operator approves its address (port
 included), container, paths and lease targets, and a change to any of them needs approving again (ADR-0025, ADR-0026).
+Registrations saved by 0.5.0 or earlier are the exception: they are approved as first placed.
 The caller token is shared and the container id (`X-Argus-Container-Id`) is the caller's word, so neither
 proves who is registering. What holds instead: a token goes only where its own sender's registration pointed it. A
 process that registered from a container gets its own token there or none, and a manifest that changes the tenant's
@@ -320,7 +323,8 @@ residents inherits no token from the one before (an earlier sender's still goes 
 that is on the host's network, where the manifest's port could be any process on the host). So a
 caller using another tenant's name can disturb that tenant's services, but cannot have its token sent to a container of
 the caller's choosing. What stays open until tenants have a credential each: a caller can replace another tenant's
-kinds, take its services out of use until they are approved again, or purge it. Configured entries win. A
+kinds, take its services out of use until the tenant registers its own manifest again, or purge it, after which an
+operator has to approve it again. Configured entries win. A
 sign-off (`DELETE /tenants/{t}`, sent on every client shutdown) lapses the registration; its services stay while their containers exist, since iris may have stopped them, and go when the
 container is removed. Agents announce themselves the same way (`POST /nodes`, with the agent token), so a new GPU host
 needs no broker config. An announcement cannot move a known node to another URL, lapsed or not (409): the node's

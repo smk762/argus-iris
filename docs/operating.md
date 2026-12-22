@@ -196,12 +196,15 @@ for it under **Services**.
   `<state_dir>/agent-token`, mode 600. An agent token you set yourself (`IRIS_AGENT_TOKEN`) is never shown: paste it in.
 - **The broker must be reachable from the GPU machine.** A standalone broker listens on `127.0.0.1`. Put
   `IRIS_BIND=<this machine's LAN address>` in the `.env` file beside `compose.yaml` and run `docker compose up -d`; the
-  dashboard is then at that address, no longer at `localhost`. `IRIS_BIND=0.0.0.0` keeps `localhost` working but
+  dashboard is then at that address, no longer at `localhost`, so point anything on this machine that uses
+  `127.0.0.1:8120` there too. `IRIS_BIND=0.0.0.0` keeps `localhost` working but
   listens on every interface, a VPN's included. Either opens the
   broker (8120) to your network, not the local agent, which stays on `127.0.0.1`. Anyone there can read the broker,
   with no token; changing anything still needs one. To narrow that, allow port 8120 only from the GPU machine's
   address in this machine's firewall. The Home Assistant
-  add-on's port 8120 is closed until you set it under the add-on's **Configuration → Network**.
+  add-on's port 8120 is closed until you set it under the add-on's **Configuration → Network**. Opening it makes the
+  port directly reachable with `IRIS_INGRESS=1` set ([Run](#run) says what that leaves open): allow it only from the GPU
+  machine's address, or set `IRIS_ALLOWED_HOSTS`, listing every name you open Home Assistant by as well.
 - **The GPU machine's port 9110 must be reachable from the broker.** The broker polls the agent there.
 
 If the node does not show up, run `docker logs iris-agent` on the GPU machine. The agent tries again every minute:
@@ -256,6 +259,11 @@ curl -s -X POST -H "$OP" -H 'Content-Type: application/json' -d '{"approvals": [
 
 A changed address, port, container, path or lease target needs approving again. So does a service approved on a
 development build of 0.6.0 whose approvals did not cover lease targets.
+
+Services registered with 0.5.0 or earlier are approved as they are first placed after the upgrade, with the lease targets
+they were saved with; a target claimed after that needs an operator. Nobody has reviewed those targets: check them on the
+**Services** tab. To withdraw such an approval, press **Forget** on the tenant; when it registers again, it waits for
+approval.
 
 ### Service directory
 
