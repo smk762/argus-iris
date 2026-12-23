@@ -29,7 +29,7 @@ x-gpu: &gpu
           - { driver: nvidia, count: all, capabilities: [gpu] }
 
 services:
-  vllm:
+  vllm:  # nosemgrep: service-peer-label a third-party server, not a suite peer: nothing looks it up by name
     <<: *gpu
     profiles: [vllm]
     image: vllm/vllm-openai:${VLLM_TAG:-v0.35.0}
@@ -45,7 +45,7 @@ services:
       - --gpu-memory-utilization=${LLM_GPU_FRACTION:-0.2}
       - --max-model-len=${LLM_CONTEXT:-8192}
 
-  sglang:
+  sglang:  # nosemgrep: service-peer-label a third-party server, not a suite peer: nothing looks it up by name
     <<: *gpu
     profiles: [sglang]
     image: lmsysorg/sglang:${SGLANG_TAG:-v1.0.1}
