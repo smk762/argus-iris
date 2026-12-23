@@ -130,6 +130,11 @@ A runbook has no release. It takes the newest `iris-src` package, and its own OC
 branch by hand; a schedule always uses the default branch). The hourly schedule is Terraform's: once the runbook is on
 `dev`, set `TF_VAR_health_check_trigger=true` in `.env` and apply.
 
+A runbook run by hand from a branch runs that branch's steps with Production's variables, the sensitive ones
+included, and no PR stands in between: protecting `dev` and `main` keeps what is merged reviewed, not what a branch
+runs. Whoever may run a runbook on Production can therefore read its tokens, so give that permission only to people
+who may.
+
 ## By hand
 
 The same scripts without Octopus, from a checkout on the broker host:

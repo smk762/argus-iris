@@ -211,6 +211,11 @@ for it under **Services**.
   the `Host` name ([Run](#run)). The add-on has no setting that narrows this, so open the port only on a network you
   trust, and close it if you stop using it.
 - **The GPU machine's port 9110 must be reachable from the broker.** The broker polls the agent there.
+- **The tokens cross your network unencrypted** unless the broker is served over https: the operator token you type
+  into the dashboard, the agent token in the command it gives back, and the agent token each agent and the broker
+  send one another. Anyone who can capture traffic between the machines can read them, and the agent token starts and
+  stops the containers each agent allows. Pair on a network you trust, or put a TLS proxy in front of the broker and
+  use its `https://` address in the dashboard and in the command.
 
 If the node does not show up, run `docker logs iris-agent` on the GPU machine. The agent tries again every minute:
 

@@ -22,7 +22,9 @@ services:
   - { id: comfyui, node: rtx3090, adapter: comfyui, base_url: "http://rtx3090:8188", container: comfyui }
 
   # Two Ollamas: placement prefers the one with the model loaded, then config order. The broker must reach them, so
-  # bind them to a LAN address, not 127.0.0.1.
+  # bind them to a LAN address, not 127.0.0.1. Ollama's API has no authentication: whoever reaches port 11434 can
+  # pull, delete and run models. Publish it on that one address, not 0.0.0.0, and allow the port from the broker's
+  # address only (a firewall rule; Docker's published ports bypass ufw), or put a proxy that authenticates in front.
   - { id: ollama-rtx4060, node: rtx4060, adapter: ollama, base_url: "http://rtx4060:11434", container: ollama }
   - { id: ollama-gtx1070, node: gtx1070, adapter: ollama, base_url: "http://gtx1070:11434", container: ollama }
 

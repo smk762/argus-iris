@@ -466,5 +466,5 @@ Settled 2026-11-15:
 - ComfyUI work submitted without a lease is not gated; the comfyui adapter treats it as unannounced load.
 - Auth: a shared bearer token for callers, and a separate one for broker→agent calls. Revisit if the agent or broker
   needs per-caller identity, for example to attribute metrics.
-- Footprints are declared as `model_mb` plus `working_mb` (see Admission). cortex PR #78 has a single `vram_mb` so far; the split (as an optional `model_mb` beside the total) has been asked of cortex.
+- Footprints are declared as `model_mb` plus `working_mb` (see Admission). cortex's wire models carry the total, `vram_mb`, and an optional `model_mb` beside it; `working_mb` is the difference. A request with no `model_mb` is counted whole as working memory: it gets no credit for a model that is already resident, and is never counted for less than it asked.
 - argus-cortex owns rollout step 1 (wire models, schema, `BrokerCoordinator`); iris starts at step 2.
