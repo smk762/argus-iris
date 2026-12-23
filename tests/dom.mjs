@@ -33,23 +33,24 @@ class Node {
     node.parentNode = this;
     return node;
   }
-  append(...kids) { for (const k of kids) this.childNodes.push(this.adopt(k)); }
-  prepend(...kids) { this.childNodes.unshift(...kids.map((k) => this.adopt(k))); }
+  append(...kids) { for (const k of spliced(kids)) this.childNodes.push(this.adopt(k)); }
+  prepend(...kids) { this.childNodes.unshift(...spliced(kids).map((k) => this.adopt(k))); }
   replaceChildren(...kids) {
     for (const k of this.childNodes) k.parentNode = null;
     this.childNodes = [];
     this.append(...kids);
   }
   insertBefore(kid, before) {
-    const node = this.adopt(kid);
+    const nodes = spliced([kid]).map((k) => this.adopt(k));
     const at = before ? this.childNodes.indexOf(before) : this.childNodes.length;
-    this.childNodes.splice(at, 0, node);
+    this.childNodes.splice(at, 0, ...nodes);
   }
   remove() {
     if (!this.parentNode) return;
     this.parentNode.childNodes.splice(this.parentNode.childNodes.indexOf(this), 1);
     this.parentNode = null;
   }
+  cloneKids() { return this.childNodes.map((n) => (n instanceof Element ? n.cloneNode(true) : new Text(n.data))); }
 
   *descendants() {
     for (const kid of this.children) {
@@ -74,6 +75,17 @@ class Text {
   constructor(data) { this.data = data; }
   remove() { Node.prototype.remove.call(this); }
 }
+
+// A template's content. Inserting it moves its children into the parent and leaves it empty.
+class Fragment extends Node {
+  cloneNode(deep) {
+    const copy = new Fragment();
+    if (deep) copy.append(...this.cloneKids());
+    return copy;
+  }
+}
+
+const spliced = (kids) => kids.flatMap((k) => (k instanceof Fragment ? k.childNodes : [k]));
 
 // One compound selector: tag, #id, .class, [attr], [attr=v], [attr^=v] and :not(...) of those.
 const PART = /^(?:([a-z][\w-]*)|#([\w-]+)|\.([\w-]+)|\[([\w-]+)(?:(\^?=)["']?([^"'\]]*)["']?)?\]|:not\(([^()]+)\))/i;
@@ -106,7 +118,7 @@ class Element extends Node {
   constructor(localName) {
     super();
     this.localName = localName;
-    if (localName === "template") this.content = new Element("#content");
+    if (localName === "template") this.content = new Fragment();
     this.dataset = new Proxy({}, {
       get: (_, key) => (typeof key === "string" ? this.getAttribute(`data-${dashed(key)}`) ?? undefined : undefined),
       set: (_, key, value) => (this.setAttribute(`data-${dashed(key)}`, value), true),
@@ -145,7 +157,10 @@ class Element extends Node {
   cloneNode(deep) {
     const copy = new Element(this.localName);
     copy.attributes = new Map(this.attributes);
-    if (deep) copy.append(...this.childNodes.map((n) => (n instanceof Element ? n.cloneNode(true) : new Text(n.data))));
+    if (deep) {
+      copy.append(...this.cloneKids());
+      copy.content?.append(this.content.cloneNode(true));
+    }
     return copy;
   }
 
