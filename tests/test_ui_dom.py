@@ -349,3 +349,69 @@ def test_saving_an_emptied_token_field_clears_the_stored_token(tmp_path: Path) -
         """,
     )
     assert out == ["c", None, None]
+
+
+def test_inner_html_parses_elements_and_template_content_and_serializes_back(tmp_path: Path) -> None:
+    out = dashboard(
+        tmp_path,
+        """
+        document.getElementById("token-btn").click();
+        const help = document.getElementById("token-help");
+        const codes = [...help.querySelectorAll("code")].map((c) => c.textContent);
+
+        const tbody = document.createElement("tbody");
+        tbody.innerHTML = '<!-- row --><tr data-id="r1"><td title="a &quot;b&quot; > c">x &amp; y</td>' +
+          '<td colspan="2"><button type="button" class="btn">Go</button><br>done</td></tr>';
+        let clicked = 0;
+        tbody.querySelector("button.btn").addEventListener("click", () => { clicked += 1; });
+        tbody.querySelector("button.btn").click();
+        const cells = tbody.rows.map((tr) => [tr.dataset.id, ...tr.cells.map((td) => [td.colSpan, td.textContent])]);
+        const title = tbody.querySelector("td").getAttribute("title");
+        const serialized = tbody.innerHTML;
+
+        const tpl = document.createElement("template");
+        tpl.innerHTML = '<tr class="from-tpl"><td>templated</td></tr>';
+        const tplDirectKids = tpl.children.length;
+        const tplHtml = tpl.innerHTML;
+        tbody.append(tpl.content.cloneNode(true));
+        const rowsAfterTpl = tbody.rows.length;
+
+        const wrap = document.createElement("div");
+        wrap.innerHTML = '<template id="nested"><span>in-content</span></template>';
+        const nested = wrap.querySelector("template#nested");
+        const nestedInfo = [nested.children.length, nested.content.querySelector("span").textContent, wrap.innerHTML];
+
+        tbody.innerHTML = "";
+        return {
+          codes,
+          helpText: help.textContent,
+          helpHtml: help.innerHTML,
+          clicked,
+          cells,
+          title,
+          serialized,
+          tplDirectKids,
+          tplHtml,
+          rowsAfterTpl,
+          nestedInfo,
+          cleared: [tbody.childNodes.length, tbody.innerHTML],
+        };
+        """,
+    )
+    assert out["codes"] == ["ARGUS_GPU_BROKER_TOKEN", "argus-iris token"]
+    assert "<code>" not in out["helpText"]
+    assert "ARGUS_GPU_BROKER_TOKEN" in out["helpText"]
+    assert "<code>ARGUS_GPU_BROKER_TOKEN</code>" in out["helpHtml"]
+    assert out["clicked"] == 1
+    assert out["cells"] == [["r1", [1, "x & y"], [2, "Godone"]]]
+    assert out["title"] == 'a "b" > c'
+    assert out["serialized"] == (
+        '<tr data-id="r1"><td title="a &quot;b&quot; > c">x &amp; y</td>'
+        '<td colspan="2"><button type="button" class="btn">Go</button><br>done</td></tr>'
+    )
+    assert out["tplDirectKids"] == 0
+    assert out["tplHtml"] == '<tr class="from-tpl"><td>templated</td></tr>'
+    assert out["rowsAfterTpl"] == 2
+    assert out["nestedInfo"] == [0, "in-content", '<template id="nested"><span>in-content</span></template>']
+    assert out["cleared"] == [0, ""]
+
