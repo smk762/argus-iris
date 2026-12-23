@@ -47,7 +47,8 @@ adapter (`broker/adapters/openai_server.py`). Without that setting iris calls ne
   is confirmed by NVML like any other.
 - **Wake.** A lease granted on the service wakes it before `POST /leases` or `GET /leases/{id}` reports the grant
   (`Broker.wake_for`). The wake runs as the broker's task; the reply waits up to 60 s for it, and a wake that fails
-  or takes longer is logged and the lease stands (fail open). A manual warm wakes it too. A server admission put to
+  or takes longer is logged and the lease stands (fail open). `GET /leases/{id}` stays open to read, but only a poll
+  with the caller token wakes, and a report-only broker (`IRIS_REPORT_ONLY`) never does. A manual warm wakes it too. A server admission put to
   sleep for room is woken again like one it stopped.
 - **What iris knows.** vLLM reports its sleep state in `/metrics`. SGLang reports nothing, so the adapter remembers
   what iris did, and a broker that has not yet woken or released an SGLang resumes it before the first lease it

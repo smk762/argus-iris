@@ -142,7 +142,8 @@ What iris does:
 - **Evict** (the dashboard, idle-kill, or admission in `enforce`) puts an idle server to sleep, and counts it done
   when NVML shows the memory back. A busy server is refused, never interrupted.
 - **A lease** placed on it wakes it first. The reply waits up to 60 s for that; a wake that fails or takes longer is
-  logged and the lease is granted anyway.
+  logged and the lease is granted anyway. A client that polls a queued lease itself must send the caller token on
+  `GET /leases/{id}` too: without it the poll only reads. A report-only broker (`IRIS_REPORT_ONLY`) wakes nothing.
 - A server admission put to sleep for another lease's room is woken again once no lease is active on its node and
   the node has room. One put to sleep by idle-kill or by hand stays asleep until a lease or a warm.
 - Asleep, the resident shows as `cpu` with the model under `detail.sleeping`, and keeps what the server still holds
