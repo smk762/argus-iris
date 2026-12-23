@@ -348,7 +348,7 @@ def candidates(
     if not services:
         return [], f"no configured service serves {rec.target}" + (f" on {wanted}" if wanted else "")
     if not local:
-        reachable = [s for s in services if not getattr(s, "this_machine_only", False)]
+        reachable = [s for s in services if not s.this_machine_only]
         if not reachable:
             return [], (
                 f"{services[0].id} is published only on the broker machine's loopback, and this caller is not on "

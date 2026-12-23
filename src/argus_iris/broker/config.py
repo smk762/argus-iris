@@ -99,6 +99,11 @@ class ServiceConfig(BaseModel):
         """Waiting for an operator's approval (ADR-0025): not placed on, evicted or acted on."""
         return False
 
+    @property
+    def this_machine_only(self) -> bool:
+        """Published only on the broker machine's loopback (ADR-0028): hidden from remote callers."""
+        return False
+
     def answers(self, target: str | None) -> bool:
         """A lease for service target *target* may be placed on this service."""
         return target is not None and target in (self.id, self.adapter, *self.serves)
