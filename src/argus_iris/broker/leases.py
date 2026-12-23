@@ -600,6 +600,8 @@ class LeaseBook:
         # Until the first heartbeat a grant lives only FIRST_BEAT_S (or half its TTL, if longer, so a client that
         # beats every ttl/3 is never reclaimed early).
         rec.expires_at = now + timedelta(seconds=min(rec.ttl_s, max(FIRST_BEAT_S, rec.ttl_s / 2)))
+        # A resumed lease may have been on a service before it ended: it is where this grant puts it, or nowhere.
+        self._services.pop(rec.lease_id, None)
         if where:
             self._services[rec.lease_id] = where.service
             key = (where.node, self._use_key(rec) if where.service else _model_key(target_model(rec.target)) or "")

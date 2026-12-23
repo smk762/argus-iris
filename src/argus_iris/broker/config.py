@@ -22,6 +22,11 @@ DEFAULT_HEADROOM_MB = 512
 RoutePath = Annotated[str, Field(pattern=r"^/\S*$", max_length=200)]
 
 
+# Not a peer's name: GET /directory/sd is the Prometheus service discovery, so a lookup of a peer called "sd" would
+# get that document.
+RESERVED_PEER_NAMES = frozenset({"sd"})
+
+
 class NodeConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -275,6 +280,8 @@ class BrokerConfig(BaseModel):
             # The name callers ask for, as argus-cortex spells it: the directory's wire model refuses any other.
             if len(name) > 100 or not re.fullmatch(PEER_NAME_PATTERN, name):
                 raise ValueError(f"peers.{name}: not a peer name (lowercase letters, digits and single hyphens)")
+            if name in RESERVED_PEER_NAMES:
+                raise ValueError(f"peers.{name}: no peer can be called {name!r}, which is the directory's own route")
             for url in urls:
                 parts = urlsplit(url)
                 if parts.scheme not in ("http", "https") or not parts.hostname or parts.username or parts.password:

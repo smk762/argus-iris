@@ -5,9 +5,11 @@ from __future__ import annotations
 import hashlib
 import os
 import re
+import shlex
 import subprocess
 from pathlib import Path
 
+import pytest
 import yaml
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -322,11 +324,23 @@ def test_a_tag_gets_a_github_release_after_pypi() -> None:
 
 
 def _extract_awk_program(run: str) -> str:
-    """Extract the full single-quoted awk program from a workflow ``run:`` block (including continuation lines)."""
+    """The program of the one awk command a workflow ``run:`` block runs, as the shell would pass it: quoting is
+    parsed (``'\\''``, quoted pieces side by side), and a mention of awk in a comment or an echo is no command."""
     joined = re.sub(r"\\\n\s*", " ", run)
-    match = re.search(r"\bawk\b[^'\n]*'([^']*)'", joined)
-    assert match is not None, f"no single-quoted awk program found in:\n{run}"
-    return match.group(1)
+    programs = []
+    for line in joined.splitlines():
+        words = shlex.split(line, comments=True)  # raises on an unbalanced quote
+        starts = [i for i, w in enumerate(words) if w == "awk" and (i == 0 or words[i - 1] in ("|", "&&", "||", ";"))]
+        for i in starts:
+            args = iter(words[i + 1 :])
+            for arg in args:
+                if arg in ("-v", "-F"):
+                    next(args, None)  # the option's value
+                elif not arg.startswith("-"):
+                    programs.append(arg)
+                    break
+    assert len(programs) == 1, f"expected one awk command with a program, found {len(programs)} in:\n{run}"
+    return programs[0]
 
 
 def _release_notes(changelog: str, version: str) -> str:
@@ -344,6 +358,15 @@ def test_extract_awk_program_handles_multiline_continuations() -> None:
         "awk -v head=\"## [1.0.0]\" \\\n  'index($0, head) == 1 {found = 1; next} found' \\\n  CHANGELOG.md > notes.md"
     )
     assert _extract_awk_program(run) == "index($0, head) == 1 {found = 1; next} found"
+
+
+def test_extract_awk_program_parses_shell_quoting_and_skips_mentions() -> None:
+    run = "echo 'awk is next' # awk 'not this'\nawk -F: '{print $1 \"'\\''\" $2}' in.txt | sort\n"
+    assert _extract_awk_program(run) == """{print $1 "'" $2}"""
+    with pytest.raises(AssertionError, match="found 0"):
+        _extract_awk_program("echo 'awk' 'x'\n")
+    with pytest.raises(ValueError, match="quotation"):
+        _extract_awk_program("awk '{print}\n")
 
 
 def test_release_notes_are_the_versions_changelog_section() -> None:

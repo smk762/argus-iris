@@ -388,6 +388,23 @@ def test_resume_re_attaches_under_the_same_id(world):
     assert ask(book, resume=fresh.lease_id) is fresh and fresh.heartbeats == 2
 
 
+def test_resume_placed_nowhere_forgets_the_service_the_lease_was_on(world):
+    """An expired lease resumed when nothing can take it is placed nowhere: not still on the service it had."""
+    clock = Clock()
+    config = CONFIG.model_copy(deep=True)
+    book = LeaseBook(config, dict, clock=clock)
+    rec = ask(book, target="ollama:qwen3:8b", vram_mb=1000)
+    placed = book.service_of(rec.lease_id)
+    assert placed is not None
+    clock.advance(100)
+    book.tick()
+    assert rec.state == "expired"
+    config.services[:] = [s for s in config.services if s.adapter != "ollama"]  # its service was removed
+    back = ask(book, target="ollama:qwen3:8b", vram_mb=1000, resume=rec.lease_id)
+    assert (back.state, back.node) == ("granted", None)
+    assert book.service_of(rec.lease_id) is None
+
+
 def test_resume_refuses_another_tenants_lease(world):
     book, _, clock = world
     granted = ask(book, target="ollama:qwen3:8b", vram_mb=1000)

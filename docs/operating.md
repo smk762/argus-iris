@@ -293,17 +293,21 @@ boolean (`service_version` 1.1, argus-cortex 0.16.1).
 
 The entries and the lookup reply are argus-cortex's wire models (`argus_cortex.service.DirectoryEntry`, `EntryHealth`,
 `PeerLookup`; `directory_version` 1.0, `service-directory-schema.json`), the ones cortex's `peers` client reads. A peer
-name is lowercase letters, digits and single hyphens (`^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$`). A container labelled with
+name is lowercase letters, digits and single hyphens (`^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$`), and never `sd`, which is
+the directory's own route below. A container labelled with
 anything else, or with a health path that is not a path, is left out of the directory and logged once
 (`directory_label_refused`); a `peers:` key that is not a peer name fails when the config loads.
 
-- `GET /directory`: every entry, with its URL (or why it has none) and health.
+- `GET /directory`: every entry, with its URL (or why it has none) and health. It needs no token, like `GET /nodes`
+  and `GET /services` (ADR-0024): anyone who can reach the broker's port can read which labelled containers run where
+  and at which addresses, so [bind or firewall the port](#pairing-a-gpu-machine) to the network that should see that.
 - `GET /directory/{peer}`: where to reach a peer, best first (healthiest, then node order). Callers use it to find a
   peer (`argus_cortex.peers.peer_url(..., discover=True)`). It decides where work is sent, so it needs
   `ARGUS_GPU_BROKER_TOKEN` set on the broker and presented by the caller. A peer with nothing reachable, or a name no
   peer can have, is a 404.
 - `GET /directory/sd`: Prometheus HTTP service discovery (`http_sd_configs`), one target per reachable service, labelled
-  `argus_peer`, `argus_service`, `node`, `container` and `argus_health_path`.
+  `argus_peer`, `argus_service`, `node`, `container` and `argus_health_path`. It needs no token either, so that
+  Prometheus can read it, and it lists the same addresses as `GET /directory`.
 
 The dashboard's **Suite** view (`/ui/#suite`) lists them, with any failing checks at the top.
 

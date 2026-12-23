@@ -130,7 +130,7 @@ Units: every memory figure on the wire is MiB (NVML bytes / 2^20), named `*_mb` 
 
 | Adapter | Reads | Evicts | Warms |
 |---|---|---|---|
-| comfyui | `/system_stats`, `/queue`, `/object_info` for loaded models | `POST /free {unload_models, free_memory}`; container `restart` when host RAM is high and the queue is empty | container `start`, then wait for `/system_stats` |
+| comfyui | `/system_stats`, `/queue`, `/object_info` for loaded models | `POST /free {unload_models, free_memory}`; container `restart` when host RAM is high and the queue is empty (read again just before the restart; a job sent straight to ComfyUI after that read is still lost) | container `start`, then wait for `/system_stats` |
 | ollama | `/api/ps` (`size_vram`, `expires_at`) | `POST /api/generate {model, keep_alive: 0}` | `POST /api/generate {model, keep_alive: <window>}` |
 | llama-cpp | `/props`, `/models` (router), busy from `/metrics`, else `/slots` | router: `POST /models/unload`; one model: none, or container `stop` with `evict_by: stop` | first request; container `start` |
 | vllm, sglang | `/v1/models`, busy from `/metrics` (vllm) or `/v1/loads` (sglang) | none by default (their release routes leave them unable to serve until woken): container `stop` with `evict_by: stop`, or `POST /sleep` (vllm) or `/release_memory_occupation` (sglang) with `evict_by: sleep` (ADR-0031) | container `start`; after a sleep, `POST /wake_up` or `/resume_memory_occupation`, which a lease granted there calls first |
