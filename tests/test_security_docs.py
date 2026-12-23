@@ -130,3 +130,15 @@ def test_the_design_says_what_holds_for_registrations_resumes_and_stalls() -> No
     assert "A resumed lease is granted without admission" in text and "admits nothing new there until" in text
     assert "`lease_stall_reclaim` is off by default" in text and "it ends the lease's protection" in text
     assert "but never above either ceiling: a window matches on the tenant name the caller sends" in text
+
+
+def test_the_sleep_adr_requires_confining_vllm_dev_mode() -> None:
+    adr = _words("docs/adr/0031-put-a-vllm-or-sglang-to-sleep-only-where-asked-and-wake-it-for-a-lease.md")
+    decision = adr[adr.index("## Decision") : adr.index("## Consequences")]
+    assert "VLLM_SERVER_DEV_MODE=1" in decision
+    assert "without checking `--api-key`" in decision
+    assert "bind the server to a loopback or private interface" in decision
+    assert "front it with an authenticating reverse proxy" in decision
+    assert "does not refuse `evict_by: sleep` on its own" in decision
+    consequences = adr[adr.index("## Consequences") : adr.index("## Sources")]
+    assert "cannot enforce the required bind or proxy mitigation" in consequences
