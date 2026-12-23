@@ -197,7 +197,7 @@ def test_a_deploy_given_some_tokens_keeps_the_others(deploy) -> None:
     assert env_file.read_text() == kept + "IRIS_AGENT_TOKEN=agent-2\n"
     assert stat.S_IMODE(env_file.stat().st_mode) == 0o640
     assert "--force-recreate" in calls
-    assert not any(secret in calls for secret in ("agent-2", "operator\n", "comfy"))
+    assert not any(secret in calls for secret in ("agent-2", "operator", "caller", "comfy"))
     # The same run again changes nothing, so the broker is not restarted.
     assert "--force-recreate" not in run(IRIS_AGENT_TOKEN="agent-2")
 

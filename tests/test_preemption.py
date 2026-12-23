@@ -48,11 +48,24 @@ def beat(w: World, rec, **hb):
 
 def advance(w: World, seconds: float, *alive) -> None:
     """Move the clock in steps, the leases in *alive* heartbeating (or, queued, polling) all the way."""
-    for _ in range(int(seconds // 10)):
-        w.now += timedelta(seconds=10)
+    assert seconds >= 0, f"seconds must be non-negative, got {seconds}"
+    remaining = seconds
+    while remaining > 0:
+        step = min(10, remaining)
+        w.now += timedelta(seconds=step)
+        remaining -= step
         for rec in alive:
             beat(w, rec) if rec.state == "granted" else w.book.get(rec.lease_id)
         w.book.tick()
+
+
+def test_advance_does_not_drop_remainder_seconds():
+    w = world()
+    start = w.now
+    advance(w, 15)
+    assert (w.now - start).total_seconds() == 15
+    advance(w, 9)
+    assert (w.now - start).total_seconds() == 24
 
 
 def test_a_busy_background_lease_is_asked_when_an_interactive_request_cannot_fit():
