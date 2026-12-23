@@ -148,7 +148,8 @@ What iris does:
 - Asleep, the resident shows as `cpu` with the model under `detail.sleeping`, and keeps what the server still holds
   on the card (its CUDA context). There is no further unload: `unload_after` does nothing to it.
 
-What each server needs:
+What each server needs
+([`examples/llm-servers.compose.yaml`](examples/llm-servers.compose.yaml) starts both this way):
 
 | | vLLM | SGLang |
 |---|---|---|
@@ -173,7 +174,8 @@ If something else puts a vLLM to sleep with its weights off the GPU, iris shows 
 wait until you do.
 
 **Tried on real servers** on 2026-12-22: vLLM 0.35.0 and SGLang 1.0.1, each serving Qwen3-0.6B on an RTX 3090, with
-iris evicting, leasing and warming through its own routes.
+iris evicting, leasing and warming through its own routes. The next day both were run again from their
+official images with the example compose file, with the same results.
 
 | Seen | vLLM 0.35.0 | SGLang 1.0.1 |
 |---|---|---|
