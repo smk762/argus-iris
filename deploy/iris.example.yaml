@@ -23,8 +23,9 @@ services:
 
   # Two Ollamas: placement prefers the one with the model loaded, then config order. The broker must reach them, so
   # bind them to a LAN address, not 127.0.0.1. Ollama's API has no authentication: whoever reaches port 11434 can
-  # pull, delete and run models. Publish it on that one address, not 0.0.0.0, and allow the port from the broker's
-  # address only (a firewall rule; Docker's published ports bypass ufw), or put a proxy that authenticates in front.
+  # pull, delete and run models. Publish it on that one address, not 0.0.0.0, and allow the port only from the broker
+  # and from the machines whose services call it: a lease's grant gives the caller this base_url to call itself (a
+  # firewall rule; Docker's published ports bypass ufw). Or put a proxy that authenticates in front.
   - { id: ollama-rtx4060, node: rtx4060, adapter: ollama, base_url: "http://rtx4060:11434", container: ollama }
   - { id: ollama-gtx1070, node: gtx1070, adapter: ollama, base_url: "http://gtx1070:11434", container: ollama }
 
