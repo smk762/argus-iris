@@ -414,4 +414,3 @@ def test_inner_html_parses_elements_and_template_content_and_serializes_back(tmp
     assert out["rowsAfterTpl"] == 2
     assert out["nestedInfo"] == [0, "in-content", '<template id="nested"><span>in-content</span></template>']
     assert out["cleared"] == [0, ""]
-
