@@ -198,7 +198,8 @@ def test_a_shell_variable_does_not_drop_the_flag_line():
 def test_an_agent_the_broker_cannot_read_is_removed(run):
     done, docker = run(*AGENT, STUB_READS="false")
     assert done.returncode != 0 and "firewall" in done.stderr
-    assert "rm -f iris-agent" in docker and "volume rm iris-agent-token" in docker
+    lines = docker.splitlines()
+    assert "rm -f iris-agent" in lines and "volume rm iris-agent-token" in lines
 
 
 def test_an_unreadable_broker_version_is_not_taken_for_latest(run):
@@ -226,7 +227,26 @@ def test_a_machine_can_rejoin_under_its_own_name(run):
 def test_a_container_docker_could_not_start_is_removed(run):
     done, docker = run(*AGENT, STUB_RUN_EXIT="125")
     assert done.returncode != 0 and "could not start" in done.stderr
-    assert "rm -f iris-agent" in docker
+    assert "rm -f iris-agent" in docker.splitlines()
+
+
+def test_agent_accepts_token_file_without_argv_secret(run, tmp_path):
+    token_file = tmp_path / "pairing.token"
+    token_file.write_text("file-agent-tok\n")
+    done, docker = run(
+        "agent",
+        "--broker",
+        "http://192.0.2.5:8120",
+        "--token-file",
+        str(token_file),
+        "--node",
+        "box",
+        "--address",
+        "192.0.2.9",
+    )
+    assert done.returncode == 0, done.stderr
+    assert "file-agent-tok" not in docker.replace("agent-token", "")
+    assert "stdin: file-agent-tok" in (tmp_path / "docker.log.stdin").read_text()
 
 
 @pytest.mark.parametrize(

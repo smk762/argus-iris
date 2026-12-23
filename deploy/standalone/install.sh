@@ -414,9 +414,22 @@ main() {
             eval "${1#--}=\$2"
             shift
             ;;
+        --token-file)
+            [ $# -ge 2 ] || die "$1 needs a value"
+            if [ "$2" = - ]; then
+                token=$(cat)
+            else
+                [ -r "$2" ] || die "cannot read token file: $2"
+                token=$(cat "$2")
+            fi
+            token=$(printf '%s' "$token" | tr -d '\r\n')
+            [ -n "$token" ] || die "token file is empty: $2"
+            shift
+            ;;
         -h | --help)
             say "install.sh [--lan|--local] [--broker-only] [--dir DIR] [--address IP]"
-            say "install.sh agent --broker URL --token TOKEN [--node NAME] [--address IP]"
+            say "install.sh agent --broker URL [--token-file FILE | --token TOKEN] [--node NAME] [--address IP]"
+            say "  (prefer IRIS_AGENT_TOKEN or --token-file FILE so the pairing token stays out of argv)"
             return
             ;;
         *) die "unknown option $1 (see --help)" ;;
