@@ -43,7 +43,7 @@ case $url in
 file://*) cp "${url#file://}" "$out" ;;
 *:11434/*) [ -n "${STUB_OLLAMA:-}" ] ;;
 *:8188/*) exit 7 ;;
-*/health) echo "{\\"version\\":\\"0.6.0\\",\\"agents\\":{\\"gpu0\\":true,\\"box\\":${STUB_READS:-true}}}" ;;
+*/health) echo "{\\"version\\":\\"${STUB_VERSION:-0.6.0}\\",\\"agents\\":{\\"gpu0\\":true,\\"box\\":${STUB_READS:-true}}}" ;;
 */operator/pairing) cat >/dev/null; echo '{"source":"generated","token":"agent-tok"}' ;;
 */nodes) echo "[{\\"name\\":\\"taken\\",\\"agent_url\\":\\"${STUB_TAKEN_URL:-http://192.0.2.7:9110}\\"}]" ;;
 esac
@@ -199,6 +199,15 @@ def test_an_agent_the_broker_cannot_read_is_removed(run):
     done, docker = run(*AGENT, STUB_READS="false")
     assert done.returncode != 0 and "firewall" in done.stderr
     assert "rm -f iris-agent" in docker and "volume rm iris-agent-token" in docker
+
+
+def test_an_unreadable_broker_version_is_not_taken_for_latest(run):
+    dev_build = {"STUB_VERSION": "0.6.1.dev3+g0c7a2e6"}
+    done, docker = run(*AGENT, **dev_build)
+    assert done.returncode != 0 and "IRIS_TAG" in done.stderr
+    assert ":latest" not in docker and "run -d" not in docker
+    done, docker = run(*AGENT, **dev_build, IRIS_TAG="0.6.0")  # said outright: used
+    assert "run -d" in docker and "argus-iris:0.6.0" in docker and ":latest" not in docker
 
 
 def test_a_taken_node_name_is_refused(run):

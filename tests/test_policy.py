@@ -417,6 +417,19 @@ async def test_idle_container_over_its_host_ram_limit_is_restarted(monkeypatch):
     assert broker.residency.actions[("rtx3090", "restart", "ok")] == 1
 
 
+async def test_a_job_that_arrived_since_the_poll_calls_the_restart_off(monkeypatch):
+    """ComfyUI takes work with no lease, so the queue is read again just before the restart."""
+    monkeypatch.setenv("IRIS_AGENT_TOKEN", "agent-tok")
+    rtx4060, broker = await make([COMFY_RAM])
+    rtx4060.anon["imagegen_comfyui"] = 14000
+    await broker.poll_once()
+    assert view(broker, "rtx3090/comfyui").next == "restart"
+    rtx4060.comfy_queue = 1  # submitted straight to ComfyUI after that poll
+    await broker.residency.step()
+    assert rtx4060.calls == []
+    assert broker.residency.actions[("rtx3090", "restart", "ok")] == 0
+
+
 async def test_host_ram_restart_waits_for_idle_and_spares_busy_leased_and_pinned():
     rtx4060, broker = await make([{**COMFY_RAM, "restart_host_ram_idle": "5m"}])
     rtx4060.anon["imagegen_comfyui"] = 14000

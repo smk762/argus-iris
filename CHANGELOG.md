@@ -41,6 +41,13 @@ Notable changes to `argus-iris`. Versions come from git tags via `hatch-vcs`.
 
 ### Fixed
 
+- A host-RAM or residual restart reads the node again just before it acts, and is called off when a job has arrived
+  since the poll that decided it. ComfyUI takes work with no lease, so the queue could fill in between.
+- `install.sh agent` stops when it cannot read the broker's release (a development build, say) and asks for `IRIS_TAG`.
+  It used to run the `latest` image, which may be another release than the broker's.
+- No peer can be called `sd`: `GET /directory/sd` is the Prometheus document, so a lookup of that name never reached
+  the peer. A container labelled `argus.peer: sd` is left out and logged, and `peers: {sd: …}` fails at load.
+- A lease resumed after it ended, when nothing can take it, is no longer counted on the service it was on before.
 - `/health` no longer echoes userinfo from `IRIS_PAIRING_URL`. The route needs no token, so a URL written as
   `user:password@host` is returned without the credentials (#250).
 - A tenant with no manifest can no longer claim `realtime` (or any class above `interactive`) by asking for it: its

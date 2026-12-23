@@ -373,17 +373,18 @@ class Residency:
             if v.next == "restart":
                 if svc is None or not svc.container or (r.node, svc.container) in restarted:
                     continue
-                # A restart takes every resident of the container with it (Ollama's models or co-located services can
-                # share one): never while another of them is pinned, busy or under a lease.
-                if any(
-                    o.id != r.id and (o.busy or (o.policy and o.policy.pinned) or self.broker.leases.in_use(o))
-                    for o in self.broker.residents()
-                    if o.node == r.node
-                    and (
-                        o.service == r.service
-                        or ((osvc := self._service(o)) is not None and osvc.container == svc.container)
-                    )
-                ):
+                if self._restart_shared(r, svc.container):
+                    continue
+                # The verdict is as old as the last poll, and work reaches a ComfyUI with no lease: read the node again
+                # and restart only what is still due. A job that arrives after this read is still lost.
+                try:
+                    await self.broker.refresh(r.node)
+                except LookupError:  # state.UnknownNode: forgotten meanwhile
+                    continue
+                fresh = next((o for o in self.broker.residents() if o.id == r.id), None)
+                still_due = fresh is not None and fresh.policy is not None and fresh.policy.next == "restart"
+                if not still_due or self._restart_shared(fresh, svc.container):
+                    log.info("residency_restart_called_off", resident=r.id, container=svc.container)
                     continue
                 restarted.add((r.node, svc.container))
             outcome = "ok"
@@ -406,6 +407,16 @@ class Residency:
                 log.warning("residency_failed", resident=r.id, action=v.next, error=str(exc))
             self.actions[(r.node, v.next, outcome)] += 1
             log.info("residency_action", resident=r.id, action=v.next, outcome=outcome, note=v.note, idle_s=v.idle_s)
+
+    def _restart_shared(self, r: Resident, container: str) -> bool:
+        """A restart takes every resident of the container with it (Ollama's models or co-located services can share
+        one): never while another of them is pinned, busy or under a lease."""
+        return any(
+            o.id != r.id and (o.busy or (o.policy and o.policy.pinned) or self.broker.leases.in_use(o))
+            for o in self.broker.residents()
+            if o.node == r.node
+            and (o.service == r.service or ((osvc := self._service(o)) is not None and osvc.container == container))
+        )
 
     async def _rewarm(self, now: datetime) -> None:
         """Start again what admission stopped for room, once no lease is active on its node. The warm itself refuses

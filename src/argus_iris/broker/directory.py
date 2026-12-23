@@ -19,7 +19,7 @@ whose compose file labels it ``argus.peer: <name>`` (argus-cortex#210, #212) is 
 - **Wire:** the entries and the lookup reply are argus-cortex's ``service.DirectoryEntry``, ``EntryHealth`` and
   ``PeerLookup`` (#50), the models cortex's ``peers`` client reads. They are frozen, so an entry is replaced, never
   changed in place. A container whose labels cortex's model refuses (a peer name outside ``PEER_NAME_PATTERN``, a
-  health path with a space) is left out and logged once: one bad label never takes the directory down.
+  health path with a space), or labelled with the reserved name ``sd``, is left out and logged once: one bad label never takes the directory down.
 
 Read-only: nothing here starts, stops or changes a service. Routes: ``/directory``, ``/directory/sd`` (Prometheus
 http_sd) and ``/directory/{peer}``, which needs the caller token because it decides where work goes.
@@ -42,7 +42,7 @@ from argus_cortex import utc_now
 from argus_cortex.service import DependencyCheck, DirectoryEntry, EntryHealth, PeerLookup, ServiceHealth
 from pydantic import ValidationError
 
-from argus_iris.broker.config import BrokerConfig
+from argus_iris.broker.config import RESERVED_PEER_NAMES, BrokerConfig
 from argus_iris.broker.registry import container_port, host_of, loopback_publish
 from argus_iris.models import ContainerEntry
 
@@ -194,6 +194,11 @@ class Directory:
             for c in inventories.get(node, []):
                 peer = (c.labels.get(PEER) or "").strip()
                 if not peer:
+                    continue
+                if peer in RESERVED_PEER_NAMES:  # /directory/sd is a route of the directory's own
+                    refused.add((node, c.name))
+                    if (node, c.name) not in self._refused:
+                        log.warning("directory_label_refused", node=node, container=c.name, fields=["peer"], peer=peer)
                     continue
                 want = None
                 with contextlib.suppress(ValueError):

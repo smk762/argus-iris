@@ -126,8 +126,17 @@ at an old address, forget it first on the dashboard's Manage tab."
         ;;
     esac
 
-    version=$(curl -fsS -m 5 "$broker/health" | sed -n 's/.*"version": *"\([0-9]*\.[0-9]*\.[0-9]*\)".*/\1/p')
-    image=$IMAGE_REPO:${IRIS_TAG:-${version:-latest}}
+    # The agent runs the broker's release. `latest` may be another one, so it is never a silent stand-in for a version
+    # that could not be read (no reply, or a development build's version).
+    tag=${IRIS_TAG:-}
+    if [ -z "$tag" ]; then
+        health=$(curl -fsS -m 5 "$broker/health") || die "cannot read the broker's version from $broker/health.
+Set IRIS_TAG to the image tag the agent should run (the broker's release)."
+        tag=$(printf '%s' "$health" | sed -n 's/.*"version": *"\([0-9]*\.[0-9]*\.[0-9]*\)".*/\1/p')
+        [ -n "$tag" ] || die "the broker at $broker does not say which release it runs.
+Set IRIS_TAG to the image tag the agent should run (the broker's release)."
+    fi
+    image=$IMAGE_REPO:$tag
     check_gpu_in_docker "$image"
 
     # The token goes in on standard input and stays in a volume, so `docker inspect` does not show it (ADR-0029).
