@@ -45,7 +45,7 @@ file://*) cp "${url#file://}" "$out" ;;
 *:8188/*) exit 7 ;;
 */health) echo "{\\"version\\":\\"${STUB_VERSION:-0.6.0}\\",\\"agents\\":{\\"gpu0\\":true,\\"box\\":${STUB_READS:-true}}}" ;;
 */operator/pairing) cat >/dev/null; echo '{"source":"generated","token":"agent-tok"}' ;;
-*/nodes) echo "[{\\"name\\":\\"taken\\",\\"agent_url\\":\\"${STUB_TAKEN_URL:-http://192.0.2.7:9110}\\"}]" ;;
+*/nodes) [ -z "${STUB_NODES_FAIL:-}" ] || exit 7; echo "[{\\"name\\":\\"taken\\",\\"agent_url\\":\\"${STUB_TAKEN_URL:-http://192.0.2.7:9110}\\"}]" ;;
 esac
 """
 
@@ -82,8 +82,12 @@ def run(tmp_path):
 def test_an_unattended_install_stays_private(run, tmp_path):
     done, docker = run()
     assert done.returncode == 0, done.stderr
-    assert "IRIS_BIND=127.0.0.1" in (tmp_path / "iris/.env").read_text()
-    assert "compose up -d\n" in docker and "agent-tok" not in done.stdout
+    env_text = (tmp_path / "iris/.env").read_text()
+    assert re.search(r"^IRIS_BIND=127\.0\.0\.1$", env_text, re.M)
+    assert "compose up -d\n" in docker
+    leaked = [done.stdout, done.stderr, env_text, (tmp_path / "iris/iris.yaml").read_text()]
+    leaked += [p.read_text(errors="replace") for p in (tmp_path / "iris").rglob("*") if p.is_file()]
+    assert all("agent-tok" not in text for text in leaked)
     assert "services: []" in (tmp_path / "iris/iris.yaml").read_text()
 
 
@@ -159,7 +163,13 @@ def test_the_agent_starts_like_the_dashboards_command(run, tmp_path):
     # The token goes in on standard input, to the volume the agent reads (ADR-0029): on no command line, in no variable.
     assert "agent-tok" not in docker.replace("agent-token", "")
     assert (tmp_path / "docker.log.stdin").read_text() == "stdin: agent-tok\n"
-    assert "IRIS_AGENT_TOKEN" not in tokens and "iris-agent-token:/etc/argus/iris-agent:ro" in tokens
+    assert "IRIS_AGENT_TOKEN" not in tokens
+    assert not any(t.startswith("IRIS_AGENT_TOKEN=") for t in tokens)
+    assert not any(
+        tokens[i] in ("-e", "--env") and tokens[i + 1].split("=", 1)[0] == "IRIS_AGENT_TOKEN"
+        for i in range(len(tokens) - 1)
+    )
+    assert "iris-agent-token:/etc/argus/iris-agent:ro" in tokens
 
 
 def test_an_older_brokers_agent_still_gets_its_token(run):
@@ -168,6 +178,12 @@ def test_an_older_brokers_agent_still_gets_its_token(run):
     started = next(shlex.split(line) for line in docker.splitlines() if line.startswith("run -d"))
     assert "IRIS_AGENT_TOKEN" in started and "IRIS_AGENT_TOKEN_FILE" not in " ".join(started)
     assert "docker inspect shows it" in done.stdout and "agent-tok" not in done.stdout
+
+
+def test_a_broker_that_cannot_list_nodes_stops_the_join(run):
+    done, docker = run(*AGENT, STUB_NODES_FAIL="1")
+    assert done.returncode != 0 and "cannot list the broker's nodes" in done.stderr
+    assert "run -d" not in docker
 
 
 def test_a_docker_error_is_not_taken_for_an_older_release(run):

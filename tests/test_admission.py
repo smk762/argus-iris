@@ -107,6 +107,21 @@ def test_spills_to_the_next_node_when_the_first_is_full():
     assert (rec.state, rec.node, rec.base_url) == ("granted", "gtx1070", "http://gtx1070:11434")
 
 
+def test_an_overcommitted_node_is_not_chosen_just_because_its_leases_hold_a_lot():
+    # still_short used to subtract clamped admissible (0) and held, so a node whose grants already exceed the
+    # ledger looked like the cheapest place to wait even when releasing them still left it short.
+    w = World()
+    w.nodes["rtx4060"] = node("rtx4060", 5000)
+    w.nodes["gtx1070"] = node("gtx1070", 2000)
+    held = w.ask(target="ollama", vram_mb=4000)
+    assert (held.state, held.node) == ("granted", "rtx4060")
+    w.nodes["rtx4060"] = node("rtx4060", 1000)  # the grant now overcommits the ledger
+    waiting = w.ask(target="ollama", vram_mb=3000)
+    assert waiting.state == "queued"
+    assert waiting.node == "gtx1070"
+    assert "waiting for 1000 MB on gtx1070" in waiting.reason
+
+
 def test_granted_leases_count_against_the_node():
     w = World()
     w.nodes["gtx1070"] = node("gtx1070", 1000)

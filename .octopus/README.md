@@ -25,6 +25,7 @@ script exports the variables and calls one of them (see [Steps](#steps)).
 1. **Instance.** Create an Octopus Cloud instance. Skip the signup's *Add New Project*: Terraform creates the project
    in its own space, with Git storage. Make an API key (Profile → My API keys) with *Full access*: Terraform creates
    a space, a system-level permission, and a custom scope can only name spaces that already exist. Give it an expiry.
+   After the first `terraform apply`, replace that key with one scoped to the iris space and rotate the bootstrap key.
 2. **Terraform.** Create a fine-grained GitHub token for this repository only, with *Contents: read and write*.
    ```bash
    cd .octopus/terraform

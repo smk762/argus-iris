@@ -12,8 +12,8 @@ quote() { python3 -c 'import sys, urllib.parse; print(urllib.parse.quote(sys.arg
 
 case "$(var RUNBOOK)" in
   # Resident ids hold slashes (node/service/model); the route takes them as a path.
-  evict) path="/residents/$(quote "$(var RESIDENT_ID)")/evict?mode=$(var EVICT_MODE auto)" ;;
-  warm) path="/services/$(quote "$(var SERVICE_ID)")/warm?force=$(var WARM_FORCE false)" ;;
+  evict) path="/residents/$(quote "$(var RESIDENT_ID)")/evict?mode=$(quote "$(var EVICT_MODE auto)")" ;;
+  warm) path="/services/$(quote "$(var SERVICE_ID)")/warm?force=$(quote "$(var WARM_FORCE false)")" ;;
   *) echo "RUNBOOK must be evict or warm" >&2; exit 2 ;;
 esac
 

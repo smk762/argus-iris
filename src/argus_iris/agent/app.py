@@ -170,12 +170,13 @@ class Agent:
         return self._containers[cid]
 
     def _cgroup_of(self, pid: int) -> tuple[str | None, str | None]:
-        if pid not in self._pid_cgroup:
-            text = procfs.read_cgroup(self.settings.proc_root, pid)
-            if not text:
-                return None, None  # not cached: a read that raced the process's start is retried next poll
+        # Re-read every poll: a PID reused by another process between samples must not keep the old container.
+        text = procfs.read_cgroup(self.settings.proc_root, pid)
+        if text:
             self._pid_cgroup[pid] = (procfs.container_id_from_cgroup(text), procfs.cgroup_v2_path(text))
-        return self._pid_cgroup[pid]
+            return self._pid_cgroup[pid]
+        # A read that raced the process's start is retried next poll; keep the last good mapping meanwhile.
+        return self._pid_cgroup.get(pid, (None, None))
 
     async def poll_once(self) -> NodeSnapshot:
         self._poll_docker_error = None

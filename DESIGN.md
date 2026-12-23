@@ -226,8 +226,10 @@ whom it would ask.
   so not across a restart. A client that gives up and falls back to its local lease leaves any grant iris made to be
   reclaimed for want of a first heartbeat (below).
 - A queued request stays queued only while its client is polling it (`GET /leases/{id}?wait_s=`). One with no poll for
-  about 2 × `wait_s` is dropped, not granted.
-- A grant that receives no first heartbeat within 30 s is reclaimed.
+  about 2 × `wait_s` is dropped, not granted. `GET /leases/{id}` then returns that lease as `expired` while the broker
+  still holds it, and `404` after it is forgotten. The client re-POSTs.
+- A grant that receives no first heartbeat within 30 s is reclaimed (`expired`). A later heartbeat of that id is `404`.
+  The client re-attaches with `POST /leases` and `resume=<id>` if the work is still running.
 - A heartbeat proves the client is alive, not that it works. A grant with no GPU activity for `lease_stall_s` (30 min;
   its resident never busy or used in the last minute, no change in `progress`, `stage` or `peak_vram_mb`; for a
   target with no resident, GPU utilisation on the node) is marked stalled. While a queued lease waits on its node,

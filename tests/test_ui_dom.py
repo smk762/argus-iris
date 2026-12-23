@@ -329,6 +329,28 @@ def test_dataset_enumerates_data_attributes(tmp_path: Path) -> None:
     assert out == [["fooBar", "baz"], [["fooBar", "1"], ["baz", "2"]], {"fooBar": "1", "baz": "2"}, None]
 
 
+def test_concurrent_asks_of_the_same_kind_share_the_saved_token(tmp_path: Path) -> None:
+    token_url = json.dumps((tmp_path / "token.js").as_uri())
+    out = dashboard(
+        tmp_path,
+        f"""
+        const {{ askToken, clearToken }} = await import({token_url});
+        clearToken("caller");
+        const first = askToken("caller");
+        const second = askToken("caller");
+        const input = document.getElementById("token-input");
+        const form = document.getElementById("token-form");
+        const dlg = document.getElementById("token-dialog");
+        input.value = "saved-tok";
+        form.dispatch("submit", {{ submitter: {{ value: "save" }} }});
+        dlg.returnValue = "save";
+        dlg.dispatch("close");
+        return await Promise.all([first, second]);
+        """,
+    )
+    assert out == ["saved-tok", "saved-tok"]
+
+
 def test_saving_an_emptied_token_field_clears_the_stored_token(tmp_path: Path) -> None:
     token_url = json.dumps((tmp_path / "token.js").as_uri())
     out = dashboard(

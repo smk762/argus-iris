@@ -640,7 +640,10 @@ def test_a_loopback_only_port_must_be_on_the_address_iris_dials(agent_url: str, 
     reg.observe("local", [xtts])
     reg.reconcile()
     assert bool(reg.services) is placed
-    assert placed or "only" in {p.resident: p for p in reg.placements}["xtts"].reason
+    if not placed:
+        placed_as = {p.resident: p for p in reg.placements}
+        assert "xtts" in placed_as and placed_as["xtts"].reason
+        assert "only" in placed_as["xtts"].reason
 
 
 def test_a_node_moved_into_the_config_cannot_be_forgotten(tmp_path: Path) -> None:
