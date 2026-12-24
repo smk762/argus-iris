@@ -117,7 +117,8 @@ To update that agent, or to move this machine to $broker: docker rm -f $name, th
     esac
     agent_url=http://$address:$port
     # One object per node, "name" first and "agent_url" next (models.NodeState).
-    nodes=$(curl -fsS -m 5 "$broker/nodes" | tr -d ' \n') || die "cannot list the broker's nodes"
+    nodes=$(curl -fsS -m 5 "$broker/nodes") || die "cannot list the broker's nodes"
+    nodes=$(printf '%s' "$nodes" | tr -d ' \n')
     case $nodes in
     *"\"name\":\"$node\",\"agent_url\":\"$agent_url\""*) ;; # this machine, joined before
     *"\"name\":\"$node\","*)

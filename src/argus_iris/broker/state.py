@@ -659,9 +659,9 @@ class Broker:
 
         The wake runs as the broker's own task, so a caller that hangs up does not cut it short, and callers granted
         on the same server share it. A caller waits at most *wait_s*; a wake that fails or outlasts that is logged and
-        the lease stands, as it would with the broker down (fail open).
+        the lease stands, as it would with the broker down (fail open). A report-only broker wakes nothing.
         """
-        if rec.state != "granted":
+        if rec.state != "granted" or report_only():
             return
         service_id = self.leases.service_of(rec.lease_id)
         svc = next((s for s in self.config.services if s.id == service_id), None)

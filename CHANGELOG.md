@@ -34,7 +34,7 @@ Notable changes to `argus-iris`. Versions come from git tags via `hatch-vcs`.
   with its own route (vLLM sleep mode, SGLang `release_memory_occupation`) instead of stopping its container, and
   wakes it when it grants a lease there or on a warm. Off unless a service asks for it: a sleeping server answers
   nothing to clients that take no lease. Each server needs launch flags, and iris refuses to release an SGLang that
-  would lose its weights. Tried against vLLM 0.35.0 and SGLang 1.0.1 with a small model. See
+  would lose its weights. A lease poll wakes it only with the caller token, and a report-only broker never does. Tried against vLLM 0.35.0 and SGLang 1.0.1 with a small model. See
   [compatibility.md](docs/compatibility.md#sleep-and-wake-evict_by-sleep).
 - A `comfyui` lease goes to the ComfyUI with fewer jobs, counting prompts queued by clients that take no lease, not
   only the leases iris granted (#27).

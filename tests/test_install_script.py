@@ -45,7 +45,7 @@ file://*) cp "${url#file://}" "$out" ;;
 *:8188/*) exit 7 ;;
 */health) echo "{\\"version\\":\\"${STUB_VERSION:-0.6.0}\\",\\"agents\\":{\\"gpu0\\":true,\\"box\\":${STUB_READS:-true}}}" ;;
 */operator/pairing) cat >/dev/null; echo '{"source":"generated","token":"agent-tok"}' ;;
-*/nodes) echo "[{\\"name\\":\\"taken\\",\\"agent_url\\":\\"${STUB_TAKEN_URL:-http://192.0.2.7:9110}\\"}]" ;;
+*/nodes) [ -n "${STUB_NODES_EXIT:-}" ] && exit "$STUB_NODES_EXIT"; echo "[{\\"name\\":\\"taken\\",\\"agent_url\\":\\"${STUB_TAKEN_URL:-http://192.0.2.7:9110}\\"}]" ;;
 esac
 """
 
@@ -228,6 +228,12 @@ def test_a_container_docker_could_not_start_is_removed(run):
     done, docker = run(*AGENT, STUB_RUN_EXIT="125")
     assert done.returncode != 0 and "could not start" in done.stderr
     assert "rm -f iris-agent" in docker.splitlines()
+
+
+def test_agent_refuses_to_start_when_nodes_call_fails(run):
+    done, docker = run(*AGENT, STUB_NODES_EXIT="22")
+    assert done.returncode != 0 and "cannot list the broker's nodes" in done.stderr
+    assert "run -d" not in docker
 
 
 def test_agent_accepts_token_file_without_argv_secret(run, tmp_path):
