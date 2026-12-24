@@ -1,6 +1,6 @@
 UV ?= uv
 
-.PHONY: help install lint format test schema ui-properties build clean dh-shared brand brand-sync
+.PHONY: help install lint format test check schema ui-properties build clean dh-shared brand brand-sync
 
 help:  ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-12s\033[0m %s\n", $$1, $$2}'
@@ -21,8 +21,12 @@ lock:  ## Re-pin the image's dependencies (version and hashes) in requirements-i
 	$(UV) pip compile pyproject.toml --extra server --extra agent --extra cli --extra zeroconf --universal \
 		--python-version 3.13 --generate-hashes --custom-compile-command "make lock" -o requirements-image.txt
 
+check: lint test  ## Run before pushing: the lint and tests CI runs
+
+# pytest processes; TEST_WORKERS=0 runs one, for a debugger
+TEST_WORKERS ?= 4
 test:  ## Run the test suite
-	$(UV) run --no-sync pytest --tb=short -q
+	$(UV) run --no-sync pytest --tb=short -q -n $(TEST_WORKERS)
 
 schema:  ## Regenerate the committed read-surface-schema.json (tests fail when it is stale)
 	$(UV) run --no-sync python -c "from pathlib import Path; from argus_iris.read_surface import READ_SCHEMA_FILE, read_surface_schema; Path(READ_SCHEMA_FILE).write_text(read_surface_schema(), encoding='utf-8')"
