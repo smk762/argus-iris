@@ -351,6 +351,56 @@ def test_saving_an_emptied_token_field_clears_the_stored_token(tmp_path: Path) -
     assert out == ["c", None, None]
 
 
+def test_a_templates_content_is_a_fragment(tmp_path: Path) -> None:
+    out = dashboard(
+        tmp_path,
+        """
+        const row = (text) => {
+          const tr = document.createElement("tr");
+          const td = document.createElement("td");
+          td.textContent = text;
+          tr.append(td);
+          return tr;
+        };
+        const tpl = document.createElement("template");
+        tpl.content.append(row("a"), row("b"));
+        const table = document.createElement("table");
+        const tbody = document.createElement("tbody");
+        table.id = "from-template";
+        table.append(tbody);
+        document.body.append(table);
+        const shown = () => rows("#from-template tbody").flat();
+        const out = {};
+
+        tbody.append(tpl.content.cloneNode(true));
+        out.append = shown();
+        tbody.replaceChildren(row("z"));
+        tbody.prepend(tpl.content.cloneNode(true));
+        out.prepend = shown();
+        tbody.replaceChildren(row("y"), row("z"));
+        tbody.insertBefore(tpl.content.cloneNode(true), tbody.rows[1]);
+        out.insertBefore = shown();
+
+        const deep = tpl.cloneNode(true);
+        tbody.replaceChildren(deep.content);
+        out.clonedTemplate = shown();
+        out.parent = tbody.rows[0]?.parentNode === tbody;
+        out.left = [deep.content.children.length, tpl.content.children.length];
+        out.shallow = [tpl.cloneNode().content.children.length, tpl.content.cloneNode().children.length];
+        return out;
+        """,
+    )
+    assert out == {
+        "append": ["a", "b"],
+        "prepend": ["a", "b", "z"],
+        "insertBefore": ["y", "a", "b", "z"],
+        "clonedTemplate": ["a", "b"],
+        "parent": True,
+        "left": [0, 2],  # inserting a fragment empties it, and the template it was cloned from keeps its rows
+        "shallow": [0, 0],
+    }
+
+
 def test_click_bubbles_honors_stop_propagation_and_binds_this(tmp_path: Path) -> None:
     out = dashboard(
         tmp_path,
