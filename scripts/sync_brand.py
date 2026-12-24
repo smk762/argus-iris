@@ -232,35 +232,22 @@ def sync(cortex: Path, repo: Path) -> dict:
     dest = repo / DEST
     if dest.is_symlink():
         raise SystemExit(f"{DEST} is a symlink")
-    dest.mkdir(parents=True, exist_ok=True)
 
-    # Before anything is copied, so a refusal leaves the tree as it was. Not removed: nothing here put it there.
+    # Validate everything before touching dest so any refusal leaves the tree and lock unchanged.
     for dest_rel in COPY:
         dst = dest / dest_rel
         if dst.is_dir() and not dst.is_symlink():
             raise SystemExit(f"{DEST}/{dest_rel} is a directory, not a file: remove it, then sync again")
 
+    staged: list[tuple[str, Path, str]] = []
     files: dict[str, str] = {}
-    updated: list[str] = []
     for dest_rel, src_rel in COPY.items():
         src = _placed(source, src_rel)
         if src is None or src.is_symlink() or not src.is_file():
             raise SystemExit(f"missing {SOURCE_PATH}/{src_rel} in {cortex}")
         digest = file_hash(src)
-        dst = dest / dest_rel
-        if dst.is_symlink() or not dst.is_file() or file_hash(dst) != digest:
-            dst.parent.mkdir(parents=True, exist_ok=True)
-            if dst.is_symlink() or (dst.exists() and not dst.is_file()):
-                dst.unlink()
-            dst.write_bytes(src.read_bytes())
-            updated.append(f"{DEST}/{dest_rel}")
+        staged.append((dest_rel, src, digest))
         files[dest_rel] = digest
-
-    removed: list[str] = []
-    for rel, path in walk(dest):
-        if rel not in COPY:
-            path.unlink()
-            removed.append(f"{DEST}/{rel}")
 
     copied_from = set(COPY.values())
     omitted: dict[str, str] = {}
@@ -273,6 +260,23 @@ def sync(cortex: Path, repo: Path) -> dict:
     overlap = sorted(set(files) & set(omitted))
     if overlap:
         raise SystemExit(f"copied and omitted share {', '.join(overlap)}")
+
+    dest.mkdir(parents=True, exist_ok=True)
+    updated: list[str] = []
+    for dest_rel, src, digest in staged:
+        dst = dest / dest_rel
+        if dst.is_symlink() or not dst.is_file() or file_hash(dst) != digest:
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            if dst.is_symlink() or (dst.exists() and not dst.is_file()):
+                dst.unlink()
+            dst.write_bytes(src.read_bytes())
+            updated.append(f"{DEST}/{dest_rel}")
+
+    removed: list[str] = []
+    for rel, path in walk(dest):
+        if rel not in COPY:
+            path.unlink()
+            removed.append(f"{DEST}/{rel}")
 
     lock = {
         "name": "argus-brand",

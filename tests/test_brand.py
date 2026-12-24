@@ -242,3 +242,34 @@ def test_sync_names_a_directory_in_a_files_place_and_changes_nothing(tmp_path: P
     with pytest.raises(SystemExit, match=f"{re.escape(in_the_way)} is a directory"):
         sync_brand.sync(cortex, repo)
     assert [p for p in (repo / sync_brand.DEST).rglob("*") if p.is_file()] == []
+
+
+def test_sync_late_refusals_leave_dest_and_lock_unchanged(tmp_path: Path) -> None:
+    cortex = _cortex(tmp_path)
+    repo = tmp_path / "iris"
+    sync_brand.sync(cortex, repo)
+    lock_before = (repo / sync_brand.LOCK).read_text(encoding="utf-8")
+    first_dest, first_src = next(iter(sync_brand.COPY.items()))
+    last_src = list(sync_brand.COPY.values())[-1]
+    extra = repo / sync_brand.DEST / "keep.txt"
+    extra.write_text("keep\n", encoding="utf-8")
+
+    # Mutate first source and delete last source: refusal must happen before first_dest is overwritten.
+    orig_first = (cortex / sync_brand.SOURCE_PATH / first_src).read_bytes()
+    orig_last = (cortex / sync_brand.SOURCE_PATH / last_src).read_bytes()
+    (cortex / sync_brand.SOURCE_PATH / first_src).write_bytes(b"<changed>\n")
+    (cortex / sync_brand.SOURCE_PATH / last_src).unlink()
+    with pytest.raises(SystemExit, match=re.escape(last_src)):
+        sync_brand.sync(cortex, repo)
+    assert (repo / sync_brand.DEST / first_dest).read_bytes() == orig_first
+    assert extra.exists()
+    assert (repo / sync_brand.LOCK).read_text(encoding="utf-8") == lock_before
+
+    # Restore last source, add a symlinked omitted file: refusal must happen before writes or removals.
+    (cortex / sync_brand.SOURCE_PATH / last_src).write_bytes(orig_last)
+    (cortex / sync_brand.SOURCE_PATH / "bad-link.svg").symlink_to(tmp_path / "missing.svg")
+    with pytest.raises(SystemExit, match="not a regular file"):
+        sync_brand.sync(cortex, repo)
+    assert (repo / sync_brand.DEST / first_dest).read_bytes() == orig_first
+    assert extra.exists()
+    assert (repo / sync_brand.LOCK).read_text(encoding="utf-8") == lock_before
