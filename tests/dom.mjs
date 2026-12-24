@@ -14,7 +14,13 @@ const camel = (s) => s.replace(/-(\w)/g, (_, c) => c.toUpperCase());
 const dashed = (s) => s.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`);
 
 const VOID = new Set(["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"]);
-const RAW_TEXT = new Set(["script", "style", "textarea", "title"]);
+const RAW_CLOSE = {
+  script: /<\/script\s*>/gi,
+  style: /<\/style\s*>/gi,
+  textarea: /<\/textarea\s*>/gi,
+  title: /<\/title\s*>/gi,
+};
+const RAW_TEXT = new Set(Object.keys(RAW_CLOSE));
 const ENTITIES = {
   amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: "\u00a0",
   middot: "\u00b7", rarr: "\u2192", ndash: "\u2013", mdash: "\u2014", hellip: "\u2026",
@@ -134,7 +140,7 @@ function parseHTML(html) {
     if (VOID.has(tag) || selfClosing) {
       i = p;
     } else if (RAW_TEXT.has(tag)) {
-      const closeRe = new RegExp(`</${tag}\\s*>`, "gi");
+      const closeRe = RAW_CLOSE[tag];
       closeRe.lastIndex = p;
       const closeMatch = closeRe.exec(html);
       const raw = closeMatch ? html.slice(p, closeMatch.index) : html.slice(p);
