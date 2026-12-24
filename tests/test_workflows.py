@@ -325,11 +325,18 @@ def test_a_tag_gets_a_github_release_after_pypi() -> None:
 
 def _extract_awk_program(run: str) -> str:
     """The program of the one awk command a workflow ``run:`` block runs, as the shell would pass it: quoting is
-    parsed (``'\\''``, quoted pieces side by side), and a mention of awk in a comment or an echo is no command."""
+    parsed (``'\\''``, quoted pieces side by side, multi-line quotes), and a mention of awk in a comment or an echo
+    is no command."""
     joined = re.sub(r"\\\n\s*", " ", run)
     programs = []
+    buf: list[str] = []
     for line in joined.splitlines():
-        words = shlex.split(line, comments=True)  # raises on an unbalanced quote
+        buf.append(line)
+        try:
+            words = shlex.split("\n".join(buf), comments=True)
+        except ValueError:
+            continue
+        buf.clear()
         starts = [i for i, w in enumerate(words) if w == "awk" and (i == 0 or words[i - 1] in ("|", "&&", "||", ";"))]
         for i in starts:
             args = iter(words[i + 1 :])
@@ -339,6 +346,8 @@ def _extract_awk_program(run: str) -> str:
                 elif not arg.startswith("-"):
                     programs.append(arg)
                     break
+    if buf:
+        shlex.split("\n".join(buf), comments=True)  # raise on an unbalanced quote
     assert len(programs) == 1, f"expected one awk command with a program, found {len(programs)} in:\n{run}"
     return programs[0]
 
@@ -358,6 +367,11 @@ def test_extract_awk_program_handles_multiline_continuations() -> None:
         "awk -v head=\"## [1.0.0]\" \\\n  'index($0, head) == 1 {found = 1; next} found' \\\n  CHANGELOG.md > notes.md"
     )
     assert _extract_awk_program(run) == "index($0, head) == 1 {found = 1; next} found"
+
+
+def test_extract_awk_program_handles_multiline_quoted_program() -> None:
+    run = "echo start\nawk -v head='## [1.0.0]' '\n  index($0, head) == 1 {found = 1; next}\n  found\n' CHANGELOG.md\n"
+    assert _extract_awk_program(run) == "\n  index($0, head) == 1 {found = 1; next}\n  found\n"
 
 
 def test_extract_awk_program_parses_shell_quoting_and_skips_mentions() -> None:

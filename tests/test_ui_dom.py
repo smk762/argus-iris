@@ -349,3 +349,44 @@ def test_saving_an_emptied_token_field_clears_the_stored_token(tmp_path: Path) -
         """,
     )
     assert out == ["c", None, None]
+
+
+def test_click_bubbles_honors_stop_propagation_and_binds_this(tmp_path: Path) -> None:
+    out = dashboard(
+        tmp_path,
+        """
+        const outer = document.createElement("div");
+        const inner = document.createElement("button");
+        outer.append(inner);
+        document.body.append(outer);
+        const log = [];
+        let docSaw = false;
+        inner.addEventListener("click", function () { log.push(this === inner ? "inner" : "wrong-inner"); });
+        outer.addEventListener("click", function (ev) {
+          log.push(this === outer ? "outer" : "wrong-outer");
+          ev.stopPropagation();
+        });
+        document.addEventListener("click", () => { docSaw = true; });
+        inner.click();
+        return { log, docSaw };
+        """,
+    )
+    assert out == {"log": ["inner", "outer"], "docSaw": False}
+
+
+def test_control_value_reflects_attribute_option_text_and_clones(tmp_path: Path) -> None:
+    out = dashboard(
+        tmp_path,
+        """
+        const input = document.createElement("input");
+        input.setAttribute("value", "from-attr");
+        const attrVal = input.value;
+        input.value = "updated";
+        const cloned = input.cloneNode(false).value;
+        const opt = document.createElement("option");
+        opt.textContent = "Fallback Text";
+        const optVal = opt.value;
+        return { attrVal, updated: input.value, cloned, optVal };
+        """,
+    )
+    assert out == {"attrVal": "from-attr", "updated": "updated", "cloned": "updated", "optVal": "Fallback Text"}
