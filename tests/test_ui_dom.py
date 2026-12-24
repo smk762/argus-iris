@@ -360,18 +360,26 @@ def test_click_bubbles_honors_stop_propagation_and_binds_this(tmp_path: Path) ->
         outer.append(inner);
         document.body.append(outer);
         const log = [];
-        let docSaw = false;
+        let docCount = 0;
+        let stopOuter = false;
         inner.addEventListener("click", function () { log.push(this === inner ? "inner" : "wrong-inner"); });
         outer.addEventListener("click", function (ev) {
           log.push(this === outer ? "outer" : "wrong-outer");
-          ev.stopPropagation();
+          if (stopOuter) ev.stopPropagation();
         });
-        document.addEventListener("click", () => { docSaw = true; });
+        document.addEventListener("click", () => { docCount += 1; });
         inner.click();
-        return { log, docSaw };
+        const afterBubble = { log: [...log], docCount };
+        log.length = 0;
+        stopOuter = true;
+        inner.click();
+        return { afterBubble, afterStop: { log, docCount } };
         """,
     )
-    assert out == {"log": ["inner", "outer"], "docSaw": False}
+    assert out == {
+        "afterBubble": {"log": ["inner", "outer"], "docCount": 1},
+        "afterStop": {"log": ["inner", "outer"], "docCount": 1},
+    }
 
 
 def test_control_value_reflects_attribute_option_text_and_clones(tmp_path: Path) -> None:

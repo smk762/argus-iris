@@ -161,16 +161,18 @@ class Element extends Node {
 
   click() {
     let stopped = false;
+    let reachedDocument = false;
     const event = {
       target: this,
       preventDefault() {},
       stopPropagation() { stopped = true; },
     };
     for (let current = this; current; current = current.parentNode) {
+      if (current === document) reachedDocument = true;
       current.dispatch("click", event);
       if (stopped) return;
     }
-    if (!stopped) document.dispatch("click", event);
+    if (!reachedDocument) document.dispatch("click", event);
   }
   showModal() { this.open = true; }
   close(value) {
