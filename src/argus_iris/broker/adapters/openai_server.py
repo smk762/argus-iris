@@ -181,15 +181,15 @@ class VllmAdapter(_OpenAIServerAdapter):
         try:
             metrics = (await self._get(client, "/metrics")).text
             samples = _samples(metrics, "vllm:engine_sleep_state")
-            awake = (
-                all((v == 1) if 'sleep_state="awake"' in labels else (v == 0) for labels, v in samples)
-                if samples
-                else bool(_samples(metrics, "vllm:num_requests_running"))
-            )
+            awake = all((v == 1) if 'sleep_state="awake"' in labels else (v == 0) for labels, v in samples)
         except (httpx.HTTPError, ValueError, LookupError) as exc:
             raise SleepRefused(
                 f"{self.service.id} /metrics could not be read after /wake_up: {type(exc).__name__}: {exc}"
             ) from exc
+        if not samples:  # vLLM's other metrics are there asleep or awake, so none of them can stand in
+            raise SleepRefused(
+                f"{self.service.id} /metrics has no vllm:engine_sleep_state after /wake_up: cannot tell it is awake"
+            )
         if not awake:
             raise SleepRefused(f"{self.service.id} /wake_up did not leave it awake")
 

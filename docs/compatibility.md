@@ -142,13 +142,15 @@ What iris does:
 - **Evict** (the dashboard, idle-kill, or admission in `enforce`) puts an idle server to sleep, and counts it done
   when NVML shows the memory back. A busy server is refused, never interrupted.
 - **A lease** placed on it wakes it first. The reply waits up to 60 s for that; a wake that fails or takes longer is
-  logged and the lease is granted anyway.
+  logged and the lease is granted anyway. A client that polls a queued lease itself must send the caller token on
+  `GET /leases/{id}` too: without it the poll only reads. A report-only broker (`IRIS_REPORT_ONLY`) wakes nothing.
 - A server admission put to sleep for another lease's room is woken again once no lease is active on its node and
   the node has room. One put to sleep by idle-kill or by hand stays asleep until a lease or a warm.
 - Asleep, the resident shows as `cpu` with the model under `detail.sleeping`, and keeps what the server still holds
   on the card (its CUDA context). There is no further unload: `unload_after` does nothing to it.
 
-What each server needs:
+What each server needs
+([`examples/llm-servers.compose.yaml`](examples/llm-servers.compose.yaml) starts both this way):
 
 | | vLLM | SGLang |
 |---|---|---|
@@ -173,7 +175,8 @@ If something else puts a vLLM to sleep with its weights off the GPU, iris shows 
 wait until you do.
 
 **Tried on real servers** on 2026-12-22: vLLM 0.35.0 and SGLang 1.0.1, each serving Qwen3-0.6B on an RTX 3090, with
-iris evicting, leasing and warming through its own routes.
+iris evicting, leasing and warming through its own routes. The next day both were run again from their
+official images with the example compose file, with the same results.
 
 | Seen | vLLM 0.35.0 | SGLang 1.0.1 |
 |---|---|---|
