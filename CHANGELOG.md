@@ -4,6 +4,8 @@ Notable changes to `argus-iris`. Versions come from git tags via `hatch-vcs`.
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-24
+
 ### Security: read before upgrading
 
 - The agent reads its token from a file, so `docker inspect` no longer shows it (ADR-0029). **If you run
@@ -11,7 +13,7 @@ Notable changes to `argus-iris`. Versions come from git tags via `hatch-vcs`.
   `/etc/argus/iris-agent/token` on each GPU host (root, mode 600; `docs/operating.md` "The agent's token") and delete the
   line from `deploy/.env`. Until then that agent starts without a token: no container actions, no announcement, and the
   broker sees none of its containers. `deploy-agent.sh` and the Octopus process write the file themselves, as root;
-  give the script the token on the first deploy. These deploy files need an image after 0.6.0.
+  give the script the token on the first deploy. These deploy files need the 0.7.0 image or later.
 - An agent joined with the dashboard's command or `install.sh agent` keeps its token in its environment until you remove
   it (`docker rm -f iris-agent`) and join it again. The dashboard's command is now two lines.
 - A policy window no longer raises a lease above its class ceiling (#282, ADR-0030). **If a window in your policy
