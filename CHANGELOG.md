@@ -4,6 +4,10 @@ Notable changes to `argus-iris`. Versions come from git tags via `hatch-vcs`.
 
 ## [Unreleased]
 
+### Changed
+
+- CI calls argus-ci v1.5.0 and runs the tests in four processes (`test-workers: 4`), so a PR waits less for them.
+
 ## [0.7.0] - 2026-12-24
 
 ### Security: read before upgrading
