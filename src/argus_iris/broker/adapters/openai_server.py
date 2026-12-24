@@ -75,7 +75,7 @@ class _OpenAIServerAdapter:
                 timeout=httpx.Timeout(SLEEP_TIMEOUT_S),
                 **kw,
             )
-        except httpx.HTTPError as exc:
+        except (httpx.HTTPError, httpx.InvalidURL) as exc:
             raise SleepRefused(f"{self.service.id} {path} failed: {type(exc).__name__}: {exc}") from exc
         if not resp.is_success:
             raise self._refused(path, resp)
@@ -221,7 +221,7 @@ class SglangAdapter(_OpenAIServerAdapter):
         try:
             info = (await self._get(client, "/server_info")).json()
             saver, backup = info.get("enable_memory_saver"), info.get("enable_weights_cpu_backup")
-        except (httpx.HTTPError, ValueError, AttributeError) as exc:
+        except (httpx.HTTPError, httpx.InvalidURL, ValueError, AttributeError) as exc:
             raise SleepRefused(
                 f"{self.service.id} /server_info could not be read: {type(exc).__name__}: {exc}"
             ) from exc

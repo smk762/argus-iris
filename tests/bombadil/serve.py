@@ -262,7 +262,7 @@ async def fake_probe(url: str, client: httpx.AsyncClient, *, timeout_s: float = 
         host = parts.hostname
     except ValueError:
         host = None
-    if not host or parts.scheme not in ("http", "https"):
+    if not host or parts.scheme not in ("http", "https") or parts.username or parts.password:
         out.steps.append(Step(step="parse", ok=False, detail="an http(s) URL with a host and no credentials"))
         return out
     out.steps.append(Step(step="parse", ok=True, detail=f"{parts.scheme} to {host}"))

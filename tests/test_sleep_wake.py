@@ -375,3 +375,14 @@ async def test_post_raises_sleep_refused_on_any_non_2xx_status(status):
     async with client_for(world) as client:
         with pytest.raises(openai_server.SleepRefused, match=f"HTTP {status}"):
             await adapter._post(client, "/sleep")
+
+
+@pytest.mark.parametrize("adapter_name", ENGINES)
+@pytest.mark.parametrize("call", ["sleep", "wake"])
+async def test_a_malformed_base_url_is_sleep_refused(adapter_name, call):
+    # Config-file ServiceConfig only strips a trailing slash, so a bad port reaches sleep/wake.
+    service = ServiceConfig.model_validate(svc(adapter_name, base_url="http://llm:ml", evict_by="sleep"))
+    adapter = openai_server.VllmAdapter(service) if adapter_name == "vllm" else openai_server.SglangAdapter(service)
+    async with httpx.AsyncClient() as client:
+        with pytest.raises(openai_server.SleepRefused, match="InvalidURL"):
+            await getattr(adapter, call)(client)

@@ -734,9 +734,12 @@ class LeaseBook:
         def still_short(c: Candidate) -> int:
             """What the node would still lack once the leases granted on it are released: wait where that frees it."""
             state = nodes[c.node]
-            _, admissible = _fit(c.node, state, rec, granted, reserved[c.node], leaving)
-            held = sum(_need(o, state, granted, leaving) for o in granted if o.node == c.node)
-            return max(0, _need(rec, state, granted, leaving) - (admissible or 0) - held)
+            need = _need(rec, state, granted, leaving)
+            if state.ledger is None:
+                return need
+            # _fit clamps remaining room to 0, which would hide how far over the ledger already is. After the
+            # granted leases leave, only the queue head's reservation still holds.
+            return max(0, need - max(0, state.ledger.admissible_mb - reserved[c.node]))
 
         first = min(cands, key=still_short)  # ties keep placement order
         _, admissible = _fit(first.node, nodes.get(first.node), rec, granted, reserved[first.node], leaving)

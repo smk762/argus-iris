@@ -82,21 +82,29 @@ export function onTokenChange(fn, kind = "caller") {
 // ---------- the dialog (index.html #token-dialog), shared by both kinds ----------
 const dlg = document.getElementById("token-dialog");
 const input = document.getElementById("token-input");
-let pending = null; // { kind, resolve }
+let pending = null; // { kind, resolve, promise }
 
 /**
  * Open the token dialog for `kind`. `label` replaces the default explanation (HTML from this codebase, never from a
  * response). Resolves to the saved token, or null if it was cancelled or cleared.
+ * A second ask of the same kind while the dialog is open shares the first promise, so concurrent callers all
+ * receive the token the person saves. A different kind replaces the first ask, which resolves null.
  */
 export function askToken(kind = "caller", { label } = {}) {
   const k = kindOf(kind);
-  if (pending) pending.resolve(null); // a second ask replaces the first
+  if (pending) {
+    if (pending.kind === kind && label == null) return pending.promise;
+    pending.resolve(null); // a different kind, or a custom label, replaces the first
+  }
   document.getElementById("token-title").textContent = k.title;
   document.getElementById("token-help").innerHTML = (label ?? k.help) + STORED;
   input.value = read(kind) ?? "";
   dlg.returnValue = "";
   if (!dlg.open) dlg.showModal();
-  return new Promise((resolve) => (pending = { kind, resolve }));
+  let resolve;
+  const promise = new Promise((r) => (resolve = r));
+  pending = { kind, resolve, promise };
+  return promise;
 }
 
 document.getElementById("token-clear").addEventListener("click", () => {

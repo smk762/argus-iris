@@ -75,6 +75,7 @@ def test_health_check_runbook_targets_iris_broker_without_guided_failure() -> No
 
     process = _extract_block(text, "process")
     assert re.search(r'(?m)^\s*Octopus\.Action\.TargetRoles\s*=\s*"iris-broker"\s*$', process) is not None
+    assert "Octopus.Action.GuidedFailure" not in process
 
 
 def test_extract_block_skips_a_nested_block_with_the_same_header() -> None:

@@ -53,5 +53,7 @@ body:
     id: config
     attributes:
       label: Config
-      description: The relevant parts of iris.yaml and policy.yaml, if the bug involves a service or a rule
+      description: |
+        The relevant parts of iris.yaml and policy.yaml, if the bug involves a service or a rule.
+        Remove any tokens, passwords or API keys before you paste.
       render: yaml
