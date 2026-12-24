@@ -117,6 +117,10 @@ jobs:
   ui-properties:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    strategy:
+      fail-fast: false # each mode reports its own violations
+      matrix:
+        mode: [full, locked, report-only]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -130,10 +134,12 @@ jobs:
       - run: npm ci --no-audit --no-fund
         working-directory: tests/bombadil
       - name: Bombadil
+        env:
+          MODES: ${{ matrix.mode }}
         run: CHROME="$(command -v google-chrome || command -v chromium)" TIME_LIMIT=90s BOMBADIL_ARGS=--no-sandbox tests/bombadil/run.sh
       - if: failure()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: bombadil-output
+          name: bombadil-output-${{ matrix.mode }}
           path: tests/bombadil/out
           retention-days: 7

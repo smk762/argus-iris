@@ -74,6 +74,7 @@ zeroconf = ["zeroconf>=0.132"]
 dev = [
     "argus-iris[server,agent,cli,zeroconf]",
     "pytest>=8.0",
+    "pytest-xdist>=3.6",
     "pytest-asyncio>=0.23",
     "hypothesis>=6.100",
     "croniter>=6.0",  # the reference the cron property test compares Cron.matches with; tests only
