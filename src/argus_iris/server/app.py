@@ -809,11 +809,17 @@ def create_app(
         return listed(leases, sorted((r for r in leases.active() if r.state == "queued"), key=lambda r: r.created_at))
 
     @app.get("/leases/{lease_id}", response_model=LeaseStatus)
-    async def get_lease(lease_id: str, wait_s: float = Query(0.0, ge=0)) -> LeaseStatus:
+    async def get_lease(
+        lease_id: str, wait_s: float = Query(0.0, ge=0), authorization: str | None = Header(default=None)
+    ) -> LeaseStatus:
+        """Open to read, like ``GET /leases``. Only a poll with the caller token, which cortex's client sends, wakes
+        the server the lease was granted on (ADR-0031): anyone else's would act on a GPU server through a read."""
         rec = await leases.wait(lease_id, min(wait_s, MAX_WAIT_S))
         if rec is None:
             raise HTTPException(404, f"no lease {lease_id!r}")
-        await broker.wake_for(rec)
+        token = _env_token(config.caller_token_env)
+        if token and check_bearer(authorization, token):
+            await broker.wake_for(rec)
         return status_of(rec)
 
     @app.post("/leases/{lease_id}/heartbeat", response_model=HeartbeatReply)

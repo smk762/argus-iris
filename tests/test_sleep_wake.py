@@ -184,6 +184,42 @@ async def test_a_lease_granted_on_a_sleeping_server_wakes_it_before_the_caller_h
     assert world.calls == [WAKE[adapter]]
 
 
+@pytest.mark.parametrize("adapter", ENGINES)
+async def test_a_lease_poll_wakes_the_server_only_with_the_caller_token(adapter, monkeypatch):
+    monkeypatch.setenv("ARGUS_GPU_BROKER_TOKEN", "tok")
+    world = World()
+    broker = await broker_for(world, adapter)
+    client = TestClient(create_app(broker=broker, poll=False))
+    caller = {"Authorization": "Bearer tok"}
+    body = {"tenant": "t", "target": f"{adapter}:{MODEL}", "vram_mb": 1000}
+    lease_id = client.post("/leases", json=body, headers=caller).json()["lease_id"]
+    assert client.post("/residents/gpu0/llm/evict", headers=caller).status_code == 200
+    world.calls.clear()
+
+    # Anyone may read the lease, and GET /leases lists its id, but only a caller makes iris act on the server.
+    for headers in ({}, {"Authorization": "Bearer wrong"}):
+        resp = client.get(f"/leases/{lease_id}", headers=headers)
+        assert (resp.status_code, resp.json()["state"]) == (200, "granted")
+        assert world.calls == [] and world.asleep
+
+    assert client.get(f"/leases/{lease_id}", headers=caller).json()["state"] == "granted"
+    assert world.calls == [WAKE[adapter]] and not world.asleep
+
+
+@pytest.mark.parametrize("adapter", ENGINES)
+async def test_a_report_only_broker_grants_leases_but_never_wakes(adapter, monkeypatch):
+    monkeypatch.setenv("ARGUS_GPU_BROKER_TOKEN", "tok")
+    monkeypatch.setenv("IRIS_REPORT_ONLY", "1")
+    world = World()
+    world.asleep = True
+    broker = await broker_for(world, adapter)
+    client = TestClient(create_app(broker=broker, poll=False), headers={"Authorization": "Bearer tok"})
+    got = client.post("/leases", json={"tenant": "t", "target": adapter, "vram_mb": 1000}).json()
+    assert got["state"] == "granted"
+    assert client.get(f"/leases/{got['lease_id']}").json()["state"] == "granted"
+    assert world.calls == [] and world.asleep
+
+
 async def test_a_restarted_broker_resumes_an_sglang_once_since_it_cannot_ask(monkeypatch):
     # SGLang has no route that says its memory is released, and resuming one that is not released does nothing.
     monkeypatch.setenv("ARGUS_GPU_BROKER_TOKEN", "tok")
@@ -252,6 +288,22 @@ async def test_vllm_wake_up_fails_when_metrics_still_report_sleeping(monkeypatch
     warm = client.post("/services/llm/warm?force=true")
     assert warm.status_code == 502
     assert "did not leave it awake" in warm.json()["detail"]
+
+
+async def test_vllm_wake_up_fails_when_metrics_do_not_say_whether_it_sleeps(monkeypatch):
+    monkeypatch.setenv("ARGUS_GPU_BROKER_TOKEN", "tok")
+    world = World()
+    world.asleep = True
+    world.replies["/wake_up"] = httpx.Response(200)  # and it stays asleep
+    lines = vllm_metrics().splitlines(keepends=True)
+    metrics = "".join(line for line in lines if "engine_sleep_state" not in line)
+    assert "vllm:num_requests_running{" in metrics  # exported asleep or awake: it says nothing about sleep
+    world.replies["/metrics"] = httpx.Response(200, text=metrics)
+    broker = await broker_for(world, "vllm")
+    client = TestClient(create_app(broker=broker, poll=False), headers={"Authorization": "Bearer tok"})
+    warm = client.post("/services/llm/warm?force=true")
+    assert warm.status_code == 502
+    assert "has no vllm:engine_sleep_state" in warm.json()["detail"]
 
 
 @pytest.mark.parametrize("adapter", ENGINES)

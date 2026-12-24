@@ -202,7 +202,7 @@ class Node {
   dispatch(type, event = { target: this, preventDefault() {} }) {
     for (const l of [...(this.listeners[type] ?? [])]) {
       if (l.once) this.listeners[type].splice(this.listeners[type].indexOf(l), 1);
-      l.fn(event);
+      l.fn.call(this, event);
     }
   }
 }
@@ -238,7 +238,7 @@ function matchesCompound(element, compound) {
 class Element extends Node {
   attributes = new Map();
   returnValue = "";
-  value = "";
+  _value = undefined;
   style = { setProperty(name, value) { this[name] = value; } };
 
   constructor(localName) {
@@ -283,6 +283,7 @@ class Element extends Node {
   cloneNode(deep) {
     const copy = new Element(this.localName);
     copy.attributes = new Map(this.attributes);
+    copy._value = this._value;
     if (deep) {
       const from = this.content ?? this;
       (copy.content ?? copy).append(...from.childNodes.map((n) => (n instanceof Element ? n.cloneNode(true) : new Text(n.data))));
@@ -301,8 +302,19 @@ class Element extends Node {
   set innerHTML(html) { (this.content ?? this).replaceChildren(...parseHTML(html === null ? "" : String(html))); }
 
   click() {
-    this.dispatch("click");
-    document.dispatch("click", { target: this, preventDefault() {} });
+    let stopped = false;
+    let reachedDocument = false;
+    const event = {
+      target: this,
+      preventDefault() {},
+      stopPropagation() { stopped = true; },
+    };
+    for (let current = this; current; current = current.parentNode) {
+      if (current === document) reachedDocument = true;
+      current.dispatch("click", event);
+      if (stopped) return;
+    }
+    if (!reachedDocument) document.dispatch("click", event);
   }
   showModal() { this.open = true; }
   close(value) {
@@ -330,6 +342,14 @@ for (const flag of ["hidden", "disabled"]) {
     set(value) { this.toggleAttribute(flag, Boolean(value)); },
   });
 }
+Object.defineProperty(Element.prototype, "value", {
+  get() {
+    if (this._value !== undefined) return this._value;
+    if (this.hasAttribute("value")) return this.getAttribute("value");
+    return this.localName === "option" ? this.textContent : "";
+  },
+  set(v) { this._value = String(v); },
+});
 
 function build([localName, attributes, kids]) {
   const element = new Element(localName);
