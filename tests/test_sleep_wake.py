@@ -290,6 +290,22 @@ async def test_vllm_wake_up_fails_when_metrics_still_report_sleeping(monkeypatch
     assert "did not leave it awake" in warm.json()["detail"]
 
 
+async def test_vllm_wake_up_fails_when_metrics_do_not_say_whether_it_sleeps(monkeypatch):
+    monkeypatch.setenv("ARGUS_GPU_BROKER_TOKEN", "tok")
+    world = World()
+    world.asleep = True
+    world.replies["/wake_up"] = httpx.Response(200)  # and it stays asleep
+    lines = vllm_metrics().splitlines(keepends=True)
+    metrics = "".join(line for line in lines if "engine_sleep_state" not in line)
+    assert "vllm:num_requests_running{" in metrics  # exported asleep or awake: it says nothing about sleep
+    world.replies["/metrics"] = httpx.Response(200, text=metrics)
+    broker = await broker_for(world, "vllm")
+    client = TestClient(create_app(broker=broker, poll=False), headers={"Authorization": "Bearer tok"})
+    warm = client.post("/services/llm/warm?force=true")
+    assert warm.status_code == 502
+    assert "has no vllm:engine_sleep_state" in warm.json()["detail"]
+
+
 @pytest.mark.parametrize("adapter", ENGINES)
 async def test_a_server_without_evict_by_sleep_is_never_woken_or_slept(adapter, monkeypatch):
     monkeypatch.setenv("ARGUS_GPU_BROKER_TOKEN", "tok")
