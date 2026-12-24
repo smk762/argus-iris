@@ -6,7 +6,7 @@ from datetime import UTC, datetime, timedelta
 
 import httpx
 import pytest
-from argus_cortex.gpu_wire import LeaseRequest
+from argus_cortex.gpu_wire import LeaseRequest, TenantManifest
 from pydantic import ValidationError
 from test_evict import CONFIG, SINGGUARD
 from test_evict import World as Rtx4060
@@ -282,6 +282,20 @@ async def test_a_window_sets_the_lease_class():
     assert (rec.priority, rec.window) == ("batch", "always")
 
 
+async def test_a_window_never_raises_a_lease_above_its_class_ceiling():
+    # A window matches on the tenant name the caller sends, so it cannot hand out a class the ceiling withholds.
+    window = {"name": "rush", "cron": "* * * * *", "duration": "1h", "class": "realtime"}
+    _, broker = await make([], windows=[{**window, "tenant": "nobody"}, {**window, "tenant": "declared"}])
+    book = broker.leases
+    assert book.config.unregistered_priority_ceiling == "interactive"
+    rec = book.request(LeaseRequest(tenant="nobody", priority="batch"))
+    assert (rec.priority, rec.window) == ("interactive", "rush")  # raised as far as the ceiling, and no further
+    kinds = [{"kind": "voice", "vram_mb": 100, "priority": "realtime"}, {"kind": "bulk", "vram_mb": 100}]
+    book.register(TenantManifest(tenant="declared", kinds=kinds))
+    assert book.request(LeaseRequest(tenant="declared", kind="voice", priority="batch")).priority == "realtime"
+    assert book.request(LeaseRequest(tenant="declared", kind="bulk")).priority == "interactive"
+
+
 def test_example_policy_loads_and_enforces_nothing():
     from pathlib import Path
 
@@ -403,6 +417,19 @@ async def test_idle_container_over_its_host_ram_limit_is_restarted(monkeypatch):
     assert broker.residency.actions[("rtx3090", "restart", "ok")] == 1
 
 
+async def test_a_job_that_arrived_since_the_poll_calls_the_restart_off(monkeypatch):
+    """ComfyUI takes work with no lease, so the queue is read again just before the restart."""
+    monkeypatch.setenv("IRIS_AGENT_TOKEN", "agent-tok")
+    rtx4060, broker = await make([COMFY_RAM])
+    rtx4060.anon["imagegen_comfyui"] = 14000
+    await broker.poll_once()
+    assert view(broker, "rtx3090/comfyui").next == "restart"
+    rtx4060.comfy_queue = 1  # submitted straight to ComfyUI after that poll
+    await broker.residency.step()
+    assert rtx4060.calls == []
+    assert broker.residency.actions[("rtx3090", "restart", "ok")] == 0
+
+
 async def test_host_ram_restart_waits_for_idle_and_spares_busy_leased_and_pinned():
     rtx4060, broker = await make([{**COMFY_RAM, "restart_host_ram_idle": "5m"}])
     rtx4060.anon["imagegen_comfyui"] = 14000
@@ -429,7 +456,6 @@ async def test_host_ram_restart_waits_for_idle_and_spares_busy_leased_and_pinned
 
 
 async def test_host_ram_limit_defaults_to_the_tenant_manifest_hint():
-    from argus_cortex.gpu_wire import TenantManifest
 
     rtx4060, broker = await make(
         [{"match": {"resident": "rtx3090/comfyui"}, "idle_kill": "1h", "restart_host_ram_idle": 30}]
@@ -461,3 +487,106 @@ def test_a_policy_with_crons_serialises_for_get_policy():
     )
     data = json.loads(p.model_dump_json(by_alias=True))
     assert data["windows"][0]["cron"] == "0 1 * * *" and data["residents"][0]["keepalive"]["cron"] == "0 2 * * *"
+
+
+async def test_restart_guard_checks_other_services_sharing_the_same_container(monkeypatch):
+    monkeypatch.setenv("IRIS_AGENT_TOKEN", "agent-tok")
+    shared_cfg = {
+        "nodes": {"rtx4060": {"agent_url": "http://rtx4060:9110"}},
+        "services": [
+            {
+                "id": "svc-a",
+                "node": "rtx4060",
+                "adapter": "argus-http",
+                "base_url": "http://rtx4060:9151",
+                "container": "shared-box",
+            },
+            {
+                "id": "svc-b",
+                "node": "rtx4060",
+                "adapter": "argus-http",
+                "base_url": "http://rtx4060:9152",
+                "container": "shared-box",
+            },
+        ],
+    }
+    state = {"busy": True, "calls": []}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        url, method = str(request.url), request.method
+        if method == "POST":
+            state["calls"].append(f"POST {url}")
+        if url.endswith(":9110/snapshot"):
+            from argus_iris.models import GpuInfo, GpuProcess, NodeSnapshot
+
+            t0 = datetime(2026, 11, 16, tzinfo=UTC)
+            snap = NodeSnapshot(
+                node="rtx4060",
+                taken_at=t0,
+                agent_version="t",
+                gpus=[GpuInfo(index=0, name="g", uuid="rtx4060", total_mb=8192, free_mb=7000, used_mb=1192)],
+                processes=[
+                    GpuProcess(
+                        pid=1, gpu=0, vram_mb=94, container="shared-box", service="svc-a", first_seen=t0, idle_s=60
+                    ),
+                    GpuProcess(
+                        pid=2, gpu=0, vram_mb=1098, container="shared-box", service="svc-b", first_seen=t0, idle_s=60
+                    ),
+                ],
+            )
+            return httpx.Response(200, json=snap.model_dump(mode="json"))
+        if url == "http://rtx4060:9151/health":
+            return httpx.Response(200, json={"model_state": "unloaded", "busy": False, "idle_s": 60.0})
+        if url == "http://rtx4060:9152/health":
+            return httpx.Response(200, json={"model_state": "gpu", "busy": state["busy"], "idle_s": 60.0})
+        if url == "http://rtx4060:9110/containers/shared-box/restart" and method == "POST":
+            return httpx.Response(200, json={"container": "shared-box", "action": "restart", "ok": True})
+        raise httpx.ConnectError(f"unexpected {method} {url}")
+
+    policy = Policy.model_validate(
+        {
+            "residents": [
+                {"match": {"resident": "rtx4060/svc-a"}, "idle_kill": "30s", "restart_residual_mb": 64, "enforce": True}
+            ]
+        }
+    )
+    broker = Broker(
+        BrokerConfig.model_validate(shared_cfg),
+        policy=policy,
+        client=httpx.AsyncClient(transport=httpx.MockTransport(handler)),
+    )
+    await broker.poll_once()
+    assert view(broker, "rtx4060/svc-a").next == "restart"
+    await broker.residency.step()
+    assert state["calls"] == []  # svc-b in the same container is busy
+
+    # A pinned resident in the sibling service also blocks restart.
+    state["busy"] = False
+    broker.policy = Policy.model_validate(
+        {
+            "residents": [
+                {
+                    "match": {"resident": "rtx4060/svc-a"},
+                    "idle_kill": "30s",
+                    "restart_residual_mb": 64,
+                    "enforce": True,
+                },
+                {"match": {"resident": "rtx4060/svc-b"}, "keepalive": "always", "enforce": True},
+            ]
+        }
+    )
+    broker.residency.policy = broker.policy
+    broker.residency._cooldown.clear()
+    await broker.poll_once()
+    assert view(broker, "rtx4060/svc-a").next == "restart"
+    await broker.residency.step()
+    assert state["calls"] == []
+
+    # Once svc-b is neither busy nor pinned, restarting the shared container proceeds.
+    broker.policy = policy
+    broker.residency.policy = policy
+    broker.residency._cooldown.clear()
+    await broker.poll_once()
+    assert view(broker, "rtx4060/svc-a").next == "restart"
+    await broker.residency.step()
+    assert state["calls"] == ["POST http://rtx4060:9110/containers/shared-box/restart"]

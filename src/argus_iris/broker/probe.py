@@ -191,6 +191,8 @@ async def probe(url: str, client: httpx.AsyncClient, *, timeout_s: float = 3.0) 
         out.hints.append(Hint(problem="Not a URL iris can use.", try_=["Write it as http://<address>:<port>"]))
         return out
     try:
+        if parts.port is not None and not 1 <= parts.port <= 65535:
+            raise ValueError
         port = parts.port or (443 if parts.scheme == "https" else 80)
     except ValueError:
         out.steps.append(Step(step="parse", ok=False, detail="the port is not a number from 1 to 65535"))

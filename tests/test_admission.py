@@ -8,11 +8,13 @@ from datetime import UTC, datetime, timedelta
 import httpx
 import pytest
 from argus_cortex.gpu_wire import GpuConstraints, LeaseRelease, LeaseRequest
+from fastapi.testclient import TestClient
 
 from argus_iris.broker.config import BrokerConfig
 from argus_iris.broker.leases import LeaseBook
 from argus_iris.broker.state import Broker
 from argus_iris.models import GpuInfo, NodeLedger, NodeState, Resident, ResidentSource, ServiceState
+from argus_iris.server.app import create_app
 
 BASE = {
     "nodes": {"rtx4060": {"agent_url": "http://rtx4060:9110"}, "gtx1070": {"agent_url": "http://gtx1070:9110"}},
@@ -23,6 +25,8 @@ BASE = {
     ],
     "admission": "enforce",
     "admission_min_idle_s": 60,
+    # Tenants here have no manifest, and these tests ask for realtime: lift the default (interactive) ceiling.
+    "unregistered_priority_ceiling": "realtime",
 }
 
 
@@ -101,6 +105,21 @@ def test_spills_to_the_next_node_when_the_first_is_full():
     w.nodes["rtx4060"] = node("rtx4060", 1000)
     rec = w.ask(target="ollama:qwen3:8b", vram_mb=5000)
     assert (rec.state, rec.node, rec.base_url) == ("granted", "gtx1070", "http://gtx1070:11434")
+
+
+def test_an_overcommitted_node_is_not_chosen_just_because_its_leases_hold_a_lot():
+    # still_short used to subtract clamped admissible (0) and held, so a node whose grants already exceed the
+    # ledger looked like the cheapest place to wait even when releasing them still left it short.
+    w = World()
+    w.nodes["rtx4060"] = node("rtx4060", 5000)
+    w.nodes["gtx1070"] = node("gtx1070", 2000)
+    held = w.ask(target="ollama", vram_mb=4000)
+    assert (held.state, held.node) == ("granted", "rtx4060")
+    w.nodes["rtx4060"] = node("rtx4060", 1000)  # the grant now overcommits the ledger
+    waiting = w.ask(target="ollama", vram_mb=3000)
+    assert waiting.state == "queued"
+    assert waiting.node == "gtx1070"
+    assert "waiting for 1000 MB on gtx1070" in waiting.reason
 
 
 def test_granted_leases_count_against_the_node():
@@ -243,6 +262,37 @@ def test_the_queue_serves_by_class_and_the_head_keeps_its_reservation():
     # The interactive head takes 3000; the batch lease then waits, and the 500 MB background lease may not take the
     # last 500 MB from under it: it fits only beside the batch lease's reservation, which is all of it.
     assert (inter.state, batch.state, small.state) == ("granted", "queued", "queued")
+
+
+def test_a_waiting_lease_reserves_what_it_will_take_not_its_full_footprint():
+    """The head's reservation is what admission will charge it, not ``vram_mb``.
+
+    A model already resident costs only the working set. Reserving the full footprint while that lease waits on an
+    eviction holds a smaller one off the room beside the working set.
+    """
+    w = World()
+    pin = GpuConstraints(node="rtx4060")
+    loaded = res("rtx4060", "ollama-rtx4060", 4000, model="qwen3:8b", idle=10)
+    w.nodes["rtx4060"] = node("rtx4060", 500, [loaded, res("rtx4060", "xtts", 2000, idle=900)])
+    w.nodes["gtx1070"] = node("gtx1070", 0)
+    w.book._evict = None  # queue both before any eviction starts
+    head = w.ask(target="ollama:qwen3:8b", vram_mb=6000, model_mb=4000, priority="interactive", constraints=pin)
+    small = w.ask(target="ollama:other", vram_mb=400, priority="background", constraints=pin)
+    assert head.state == small.state == "queued"
+
+    def evict(lid: str, ids: list[str]) -> None:
+        w.evicted.append((lid, ids))
+        # xtts is gone; the model the head needs stays loaded. 2500 covers its 2000 MB working set, not its 6000.
+        w.nodes["rtx4060"] = node("rtx4060", 2500, [loaded])
+
+    w.book._evict = evict
+    w.book.tick()
+    assert w.evicted == [(head.lease_id, ["rtx4060/xtts"])]
+    assert head.state == "queued" and head.lease_id in w.book._evicting
+    assert small.state == "granted"  # 2500 - the head's 2000 leaves 500, and 400 fits beside it
+
+    behind = w.ask(target="ollama:third", vram_mb=100, priority="background", constraints=pin)
+    assert behind.state == "granted"  # still evicting: the head keeps reserving its working set, not 6000
 
 
 def test_waiting_raises_a_lease_a_class_per_aging_period():
@@ -724,3 +774,44 @@ def test_resuming_a_lease_mid_eviction_keeps_its_plan_until_the_evictor_reports(
     w.book.evictions_done(rec.lease_id, failed=[], confirmed=["rtx4060/ollama-rtx4060/old:7b"])  # the task ends
     assert w.book._evicting == {}
     assert dict(w.book.evictions) == {("rtx4060", "confirmed"): 1}
+
+
+def test_a_resumed_lease_that_overfills_a_node_keeps_new_work_off_it():
+    """After a restart the book is empty: a resume is granted without admission, and then counts like any grant."""
+    w = World()  # only rtx4060 (4000 MB) serves xtts
+    first = w.ask(target="xtts", vram_mb=3000, resume="before-the-restart-1")
+    second = w.ask(target="xtts", vram_mb=3000, resume="before-the-restart-2")
+    assert (first.state, second.state, second.fits) == ("granted", "granted", False)
+    waiting = w.ask(target="xtts", vram_mb=500)
+    assert (waiting.state, waiting.node) == ("queued", "rtx4060")
+    w.book.release(second.lease_id, LeaseRelease())
+    assert waiting.state == "granted"
+
+
+def test_a_lease_that_has_to_wait_is_a_200_queued_on_every_lease_route(monkeypatch):
+    # Busy is `queued`, never a 4xx (ADR-0003): cortex's client treats any 4xx but 404 as its own error and stops.
+    monkeypatch.setenv("ARGUS_GPU_BROKER_TOKEN", "tok")
+    broker = Broker(config(), client=httpx.AsyncClient(transport=httpx.MockTransport(lambda r: httpx.Response(503))))
+    broker.nodes.update({"rtx4060": node("rtx4060", 1000), "gtx1070": node("gtx1070", 0)})
+    client = TestClient(create_app(broker=broker, poll=False), headers={"Authorization": "Bearer tok"})
+    body = {"tenant": "t", "target": "ollama:qwen3:8b", "vram_mb": 4000, "request_id": "job-1"}
+
+    first = client.post("/leases", json=body)
+    assert (first.status_code, first.json()["state"]) == (200, "queued")
+    assert "waiting for 3000 MB on rtx4060" in first.json()["reason"]
+    lid = first.json()["lease_id"]
+    # Asking again, long-polling and reading it all answer 200 with the same queued lease.
+    again = client.post("/leases", json={**body, "wait_s": 0.01})
+    assert (again.status_code, again.json()["state"], again.json()["lease_id"]) == (200, "queued", lid)
+    polled = client.get(f"/leases/{lid}", params={"wait_s": 0.01})
+    assert (polled.status_code, polled.json()["state"]) == (200, "queued")
+    assert [(r["lease_id"], r["state"]) for r in client.get("/queue").json()] == [(lid, "queued")]
+    # A second caller behind it waits too.
+    behind = client.post("/leases", json={**body, "request_id": "job-2"})
+    assert (behind.status_code, behind.json()["state"]) == (200, "queued")
+
+    broker.nodes["rtx4060"] = node("rtx4060", 4500)  # the memory frees
+    broker.leases.tick()
+    assert client.get(f"/leases/{lid}").json()["state"] == "granted"
+    released = client.post(f"/leases/{lid}/release", json={})
+    assert (released.status_code, released.json()["state"]) == (200, "released")

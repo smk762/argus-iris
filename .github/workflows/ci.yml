@@ -15,7 +15,7 @@ permissions:
 
 jobs:
   ci:
-    uses: smk762/argus-ci/.github/workflows/python-ci.yml@7e75c0a334a5f1d3daafe35771ddaf3b6887d960 # v1.3.0
+    uses: smk762/argus-ci/.github/workflows/python-ci.yml@02cc7ae59c58c1136a4e460f4baca9957fd49ff2 # v1.4.0
     with:
       python-versions: '["3.12", "3.13"]'
       ruff-version: "0.15.16"
@@ -24,7 +24,7 @@ jobs:
   suite-rules:
     # argus-ci suite rules: lint rules that each eliminate a finding class. New violations fail;
     # existing ones are in .suite-rules-baseline.json, which may only shrink.
-    uses: smk762/argus-ci/.github/workflows/suite-rules.yml@7e75c0a334a5f1d3daafe35771ddaf3b6887d960 # v1.3.0
+    uses: smk762/argus-ci/.github/workflows/suite-rules.yml@02cc7ae59c58c1136a4e460f4baca9957fd49ff2 # v1.4.0
 
   # python-ci.yml already runs ruff, but as ``uvx "$RUFF"``, which the readiness scan does not see.
   # This job is the same ``make lint`` a person runs, named so that scan can see it.
@@ -76,7 +76,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     env:
-      BRAND_CHECKER_SHA256: dbd33d5ebbfcf4e05d5e8edc6c3de7e5585584a4993f35db7e48f7a6f2b9e0b3
+      BRAND_CHECKER_SHA256: 3996f37975ac5f6a5409865a8a3e540cdc40d1cbf33f3a0c14af1feb71154395
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

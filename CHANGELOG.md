@@ -4,6 +4,70 @@ Notable changes to `argus-iris`. Versions come from git tags via `hatch-vcs`.
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-24
+
+### Security: read before upgrading
+
+- The agent reads its token from a file, so `docker inspect` no longer shows it (ADR-0029). **If you run
+  `deploy/agent.compose.yaml` by hand, move the token first**: put the value of `IRIS_AGENT_TOKEN` in
+  `/etc/argus/iris-agent/token` on each GPU host (root, mode 600; `docs/operating.md` "The agent's token") and delete the
+  line from `deploy/.env`. Until then that agent starts without a token: no container actions, no announcement, and the
+  broker sees none of its containers. `deploy-agent.sh` and the Octopus process write the file themselves, as root;
+  give the script the token on the first deploy. These deploy files need the 0.7.0 image or later.
+- An agent joined with the dashboard's command or `install.sh agent` keeps its token in its environment until you remove
+  it (`docker rm -f iris-agent`) and join it again. The dashboard's command is now two lines.
+- A policy window no longer raises a lease above its class ceiling (#282, ADR-0030). **If a window in your policy
+  names a class higher than its tenant may ask for**, such as `class: realtime` for a tenant with no manifest, its
+  leases now get the ceiling instead. To keep the higher class, declare it on the kind in the tenant's manifest, or
+  raise `unregistered_priority_ceiling`. A window that lowers a class works as before.
+- A node needs `same_machine: true` before iris uses a port published only on `127.0.0.1` (#249, ADR-0028). 0.6.0
+  took any node with a loopback `agent_url` for the broker's own machine, which is also what an agent behind an SSH
+  tunnel looks like. **If you installed on one machine and keep your own `iris.yaml`**, add `same_machine: true` under
+  the node (or tick the box in Manage → GPU hosts), or services published only on loopback stop being registered; the
+  Services tab says so beside each. A new install's `iris.yaml` has it.
+- A lease on a service published only on the broker machine's loopback, asked for from another machine, is granted
+  without a node or a `base_url` and says why. It used to carry `http://127.0.0.1:<port>`, which pointed the caller
+  at itself.
+
+### Added
+
+- `IRIS_AGENT_TOKEN_FILE`, and `argus-iris agent-token` to write that file.
+- `evict_by: sleep` for `adapter: vllm` and `adapter: sglang` (#207, #209, ADR-0031): iris frees the server's memory
+  with its own route (vLLM sleep mode, SGLang `release_memory_occupation`) instead of stopping its container, and
+  wakes it when it grants a lease there or on a warm. Off unless a service asks for it: a sleeping server answers
+  nothing to clients that take no lease. Each server needs launch flags, and iris refuses to release an SGLang that
+  would lose its weights. A lease poll wakes it only with the caller token, and a report-only broker never does. Tried against vLLM 0.35.0 and SGLang 1.0.1 with a small model. See
+  [compatibility.md](docs/compatibility.md#sleep-and-wake-evict_by-sleep).
+- A `comfyui` lease goes to the ComfyUI with fewer jobs, counting prompts queued by clients that take no lease, not
+  only the leases iris granted (#27).
+
+### Fixed
+
+- A host-RAM or residual restart reads the node again just before it acts, and is called off when a job has arrived
+  since the poll that decided it. ComfyUI takes work with no lease, so the queue could fill in between.
+- `install.sh agent` stops when it cannot read the broker's release (a development build, say) and asks for `IRIS_TAG`.
+  It used to run the `latest` image, which may be another release than the broker's.
+- No peer can be called `sd`: `GET /directory/sd` is the Prometheus document, so a lookup of that name never reached
+  the peer. A container labelled `argus.peer: sd` is left out and logged, and `peers: {sd: …}` fails at load.
+- A lease resumed after it ended, when nothing can take it, is no longer counted on the service it was on before.
+- `/health` no longer echoes userinfo from `IRIS_PAIRING_URL`. The route needs no token, so a URL written as
+  `user:password@host` is returned without the credentials (#250).
+- A tenant with no manifest can no longer claim `realtime` (or any class above `interactive`) by asking for it: its
+  class is clamped to the new `unregistered_priority_ceiling` (default `interactive`), as a manifest's kind clamps its
+  own tenant's. A service that needs `realtime` registers a manifest whose kind declares it, or the operator raises
+  the ceiling.
+- The Octopus runbooks "Evict resident" and "Warm service" no longer pass the caller token as a `curl` argument, where
+  any local user could read it in the process list.
+- `make brand-sync` names a directory that sits where a brand file goes, and copies nothing, instead of crashing
+  partway.
+- The docs say what `IRIS_INGRESS` leaves open on a directly reachable port, how to bind the broker to one LAN address,
+  and how a client recovers a lost `lease` event.
+
+### Changed
+
+- Requires argus-cortex 0.23 (`>=0.23.0,<0.24`; was 0.22), and CI calls argus-ci at `v1.4.0`. The suite-rules baseline
+  records the catalogue's new rules (one `cortex-util-copy` hit, in `scripts/sync_brand.py`).
+
 ## [0.6.0] - 2026-12-20
 
 ### Security: read before upgrading
@@ -280,9 +344,6 @@ Notable changes to `argus-iris`. Versions come from git tags via `hatch-vcs`.
   `docker run --rm -v argus-iris_iris-state:/s busybox chown -R 8120:8120 /s` once (the staging broker's
   `argus-iris-staging_iris-staging-state` likewise), or the broker logs `registrations_not_saved`. The agent keeps root
   (`user: root` in `deploy/agent.compose.yaml`): it needs the Docker socket.
-- `deploy/broker.compose.yaml` mounts the suite file (argus-cortex ADR-0009): the directory `/etc/argus`, read-only,
-  with group 8120 (`argus`), replacing the commented-out file mount. The host file is `root:argus`, mode 640
-  (`python -m argus_cortex.settings --container`); a host without it still starts.
 - Requires argus-cortex 0.19 (`>=0.19,<0.20`).
 - The local `models.utcnow()` is gone: iris uses argus-cortex's `utc_now()`, the same aware-UTC `datetime` (#86).
 - An announced node whose agent has not renewed within `registration_ttl_s` is lapsed: its registered services get no
@@ -357,6 +418,14 @@ Notable changes to `argus-iris`. Versions come from git tags via `hatch-vcs`.
 - An NVML sampling failure no longer empties the agent's container and cgroup caches.
 - `tests/test_image.py` reads continued Dockerfile lines, `FROM --platform=...`, `$VAR` args and `COPY --chown ...
   --from=`, treats a service with no `user` as its image's user, and sees a socket exposed through `/run` or `/var/run`.
+- Octopus deploys no longer finish "with warnings" on a host where the broker and the agent share a compose project: compose reported each as the other's orphan.
+- A directory entry recreated at another address (published port or `argus.health` path) no longer keeps the old address's health: it is ranked as unread and probed on the next round instead of a whole `directory_health_s` later.
+- The dashboard clears the summary card and GPU count when the registry forgets the last node.
+- iris can pin, extend and unload an embedding-only Ollama model: Ollama refuses `/api/generate` for one with 400, so
+  its keep_alive now goes through `/api/embed` with an empty input.
+- A malformed `/api/tags` body no longer drops an Ollama service whose `/api/ps` answered: its model list reads as
+  unknown.
+- The service directory reads a 503 as `starting` even when its body says `ok`.
 
 ### Removed
 
@@ -369,17 +438,6 @@ Notable changes to `argus-iris`. Versions come from git tags via `hatch-vcs`.
   `xtts-<node>`, both answering target `xtts`. The example policy matches `rtx4060/xtts-rtx4060`. A broker whose own
   config still lists echo with `token_env: ECHO_ADMIN_TOKEN` needs the token in the suite file, or the entries dropped
   once its engines register (`ARGUS_GPU_BROKER_URL` set on them). `ARGUS_ADMIN_TOKEN` stays for configured services.
-
-### Fixed
-
-- Octopus deploys no longer finish "with warnings" on a host where the broker and the agent share a compose project: compose reported each as the other's orphan.
-- A directory entry recreated at another address (published port or `argus.health` path) no longer keeps the old address's health: it is ranked as unread and probed on the next round instead of a whole `directory_health_s` later.
-- The dashboard clears the summary card and GPU count when the registry forgets the last node.
-- iris can pin, extend and unload an embedding-only Ollama model: Ollama refuses `/api/generate` for one with 400, so
-  its keep_alive now goes through `/api/embed` with an empty input.
-- A malformed `/api/tags` body no longer drops an Ollama service whose `/api/ps` answered: its model list reads as
-  unknown.
-- The service directory reads a 503 as `starting` even when its body says `ok`.
 
 ## [0.2.4] - 2026-11-28
 

@@ -46,7 +46,7 @@ names one node and one GPU, so a two-card host that announces itself runs two ag
 
 The agent uses the Docker socket for two things. It reads container names, so that a GPU process is shown as the
 container it belongs to. It also starts and stops containers, but only those on its `IRIS_AGENT_CONTAINERS`
-allowlist, and only with `IRIS_AGENT_TOKEN` set. The socket itself is host-root-equivalent: anyone who can use it
+allowlist, and only with an agent token ([The agent's token](operating.md#the-agents-token)). The socket itself is host-root-equivalent: anyone who can use it
 can create a privileged container or mount the host filesystem. The allowlist limits only the requests this agent
 makes. The allowlist is not a security boundary. Treat the agent as root on that machine. A proxy that allows only
 listing, starting and stopping containers, or rootless Podman, is the tighter boundary. Without the socket the
@@ -113,26 +113,82 @@ resident, and `detail.models` names what it serves, LoRA adapters included. A le
 |---|---|---|
 | Model | `GET /v1/models` | `GET /v1/models` |
 | Busy: requests running and waiting | `GET /metrics` | `GET /v1/loads` (no launch flag needed) |
-| Evict | only `evict_by: stop` | only `evict_by: stop` |
+| Evict | `evict_by: stop`, or `evict_by: sleep` (`POST /sleep`) | `evict_by: stop`, or `evict_by: sleep` (`POST /release_memory_occupation`) |
+| Wake (after a sleep) | `POST /wake_up` | `POST /resume_memory_occupation` |
 
 A server that does not answer, or whose counts cannot be read, counts as busy and is never evicted. That includes a
 vLLM started with `--disable-log-stats`, which publishes no counts, and an SGLang release without `/v1/loads`.
 
-**iris frees their memory only by stopping the container** (`evict_by: stop`, with what it requires, below). Without it
-iris reports the server and never evicts it. Both servers can release VRAM while running, and iris calls neither route:
+Without `evict_by`, iris reports the server and never evicts it. There are two ways to let it:
 
-- vLLM's sleep mode (`POST /sleep`, `/wake_up`) and SGLang's `/release_memory_occupation` leave the server unable to
-  answer until it is told to wake. Clients send their requests straight to the server, not through iris, so nothing
-  would wake it for them.
-- vLLM has these routes only when started with `--enable-sleep-mode` and `VLLM_SERVER_DEV_MODE=1`, which also exposes
-  other development routes, and `--api-key` does not cover them. SGLang's need an admin API key.
+- **`evict_by: stop`**: the agent stops the container, with what that requires, below.
+- **`evict_by: sleep`**: iris asks the server to move its weights to host RAM, and the server keeps running.
 
-If something else puts a vLLM to sleep with its weights off the GPU, iris shows the resident as `cpu`, with the model
-under `detail.sleeping`, and leaves it alone: neither idle-kill (`unload_after` included) nor admission stops it. iris does not wake it, so a lease on it is still granted and its requests
-wait until you do. SGLang has no route that says it has released its memory, so it shows as loaded.
+### Sleep and wake (`evict_by: sleep`)
 
-Neither adapter has been tried against a real server yet. Their requests and replies follow the source of vLLM v0.35.0
-and SGLang v1.0.0, and the tests use replies written from it.
+```yaml
+services:
+  - { id: vllm, node: gpu0, adapter: vllm, base_url: "http://127.0.0.1:8000", container: vllm, evict_by: sleep }
+```
+
+**A sleeping server answers nothing until it is woken.** iris wakes it when it grants a lease on it, before the
+caller is told, and when you press **Warm**. A client that calls the server without a lease (Open WebUI, a script)
+wakes nothing: both servers hold its request, unanswered, until something else wakes them, and iris does not see a
+held request as work. Use `sleep` for a server whose clients take
+leases, and `stop` or nothing for one they call directly.
+
+What iris does:
+
+- **Evict** (the dashboard, idle-kill, or admission in `enforce`) puts an idle server to sleep, and counts it done
+  when NVML shows the memory back. A busy server is refused, never interrupted.
+- **A lease** placed on it wakes it first. The reply waits up to 60 s for that; a wake that fails or takes longer is
+  logged and the lease is granted anyway. A client that polls a queued lease itself must send the caller token on
+  `GET /leases/{id}` too: without it the poll only reads. A report-only broker (`IRIS_REPORT_ONLY`) wakes nothing.
+- A server admission put to sleep for another lease's room is woken again once no lease is active on its node and
+  the node has room. One put to sleep by idle-kill or by hand stays asleep until a lease or a warm.
+- Asleep, the resident shows as `cpu` with the model under `detail.sleeping`, and keeps what the server still holds
+  on the card (its CUDA context). There is no further unload: `unload_after` does nothing to it.
+
+What each server needs
+([`examples/llm-servers.compose.yaml`](examples/llm-servers.compose.yaml) starts both this way):
+
+| | vLLM | SGLang |
+|---|---|---|
+| Start it with | `--enable-sleep-mode`, and `VLLM_SERVER_DEV_MODE=1` in its environment | `--enable-memory-saver --enable-weights-cpu-backup --admin-api-key <key>` |
+| Token | none: `--api-key` does not cover these routes | `token_env` names a variable holding the admin key |
+| Host RAM | enough to hold the weights | enough to hold the weights |
+
+- **vLLM.** `VLLM_SERVER_DEV_MODE=1` also turns on vLLM's other development routes, and none of them is behind
+  `--api-key`: keep the server's port off any network you do not trust. iris sleeps at level 1 with `mode=wait`, so
+  requests in flight finish first. Without the flags the evict fails and says which are missing.
+- **SGLang.** Without `--enable-weights-cpu-backup` a release throws the weights away and a resume brings back
+  memory with nothing in it. iris reads `/server_info` before every release and refuses unless the server reports
+  both flags. SGLang refuses a release while requests run or wait, and holds requests that arrive while released.
+  With both `--api-key` and `--admin-api-key` set to different values iris cannot serve both from one `token_env`:
+  set only the admin key, or the same value for both.
+- **SGLang does not say whether it is released.** iris knows what it did itself. After a broker restart it resumes
+  the server before the first lease it grants there, which does nothing to a server that is not released, and until
+  then a released SGLang shows as loaded with little memory.
+
+If something else puts a vLLM to sleep with its weights off the GPU, iris shows the resident as `cpu` whatever
+`evict_by` says. Without `evict_by: sleep` iris does not wake it, so a lease on it is still granted and its requests
+wait until you do.
+
+**Tried on real servers** on 2026-12-22: vLLM 0.35.0 and SGLang 1.0.1, each serving Qwen3-0.6B on an RTX 3090, with
+iris evicting, leasing and warming through its own routes. The next day both were run again from their
+official images with the example compose file, with the same results.
+
+| Seen | vLLM 0.35.0 | SGLang 1.0.1 |
+|---|---|---|
+| Evict, confirmed by NVML | 4736 MB to 836 MB, in about 1 s | 6432 MB to 1740 MB, in about 1 s |
+| A lease on the sleeping server | woke it; granted in 0.13 s | resumed it; granted in 0.37 s |
+| A request sent while asleep | held, then answered after the wake | held, then answered after the resume |
+| Evict while a request runs | waits for it (`mode=wait`), then sleeps | refused with HTTP 400; iris reports busy |
+| Answers after a wake | as before | the same text as before the release |
+
+What stays on the card while asleep (836 MB and 1740 MB here) is the server's CUDA context and buffers, and only
+stopping it returns that. Larger models, LoRA adapters, several engines or GPUs per server, and vLLM's sleep level 2
+were not tried. The unit tests still use replies written from both projects' sources.
 
 ## Workloads without their own adapter
 

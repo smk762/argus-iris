@@ -6,8 +6,8 @@ whose compose file labels it ``argus.peer: <name>`` (argus-cortex#210, #212) is 
 
 - **URL:** the node agent's host and the container's published port, by the same rules as a registered resident
   (:func:`~argus_iris.broker.registry.container_port`): ``argus.port`` picks the container port when it publishes
-  several. A loopback-only bind is served only when the node's ``agent_url`` is that loopback address, and only to
-  callers on loopback (ADR-0028); otherwise it is reported, not served. Nobody supplies a host.
+  several. A loopback-only bind is served only when the node is marked ``same_machine`` and its ``agent_url`` is that
+  loopback address, and only to callers on loopback (ADR-0028); otherwise it is reported, not served. Nobody supplies a host.
 - **Health:** read every ``directory_health_s`` from ``argus.health`` (default ``/health``), tolerantly. An
   argus-cortex ``ServiceHealth`` body gives version, wire versions, capabilities and checks; anything else is up or
   down by its HTTP status. Only those fields are kept, never the body.
@@ -19,7 +19,7 @@ whose compose file labels it ``argus.peer: <name>`` (argus-cortex#210, #212) is 
 - **Wire:** the entries and the lookup reply are argus-cortex's ``service.DirectoryEntry``, ``EntryHealth`` and
   ``PeerLookup`` (#50), the models cortex's ``peers`` client reads. They are frozen, so an entry is replaced, never
   changed in place. A container whose labels cortex's model refuses (a peer name outside ``PEER_NAME_PATTERN``, a
-  health path with a space) is left out and logged once: one bad label never takes the directory down.
+  health path with a space), or labelled with the reserved name ``sd``, is left out and logged once: one bad label never takes the directory down.
 
 Read-only: nothing here starts, stops or changes a service. Routes: ``/directory``, ``/directory/sd`` (Prometheus
 http_sd) and ``/directory/{peer}``, which needs the caller token because it decides where work goes.
@@ -42,7 +42,7 @@ from argus_cortex import utc_now
 from argus_cortex.service import DependencyCheck, DirectoryEntry, EntryHealth, PeerLookup, ServiceHealth
 from pydantic import ValidationError
 
-from argus_iris.broker.config import BrokerConfig
+from argus_iris.broker.config import RESERVED_PEER_NAMES, BrokerConfig
 from argus_iris.broker.registry import container_port, host_of, loopback_publish
 from argus_iris.models import ContainerEntry
 
@@ -195,11 +195,15 @@ class Directory:
                 peer = (c.labels.get(PEER) or "").strip()
                 if not peer:
                     continue
+                if peer in RESERVED_PEER_NAMES:  # /directory/sd is a route of the directory's own
+                    refused.add((node, c.name))
+                    if (node, c.name) not in self._refused:
+                        log.warning("directory_label_refused", node=node, container=c.name, fields=["peer"], peer=peer)
+                    continue
                 want = None
                 with contextlib.suppress(ValueError):
                     want = int(c.labels[PORT]) if c.labels.get(PORT) else None
-                agent_host = urlsplit(self.config.nodes[node].agent_url).hostname or ""
-                port, why = container_port(c, want, "set the argus.port label", agent_host=agent_host)
+                port, why = container_port(c, want, "set the argus.port label", node=self.config.nodes[node])
                 path = c.labels.get(HEALTH) or "/health"
                 if not path.startswith("/"):
                     path = f"/{path}"

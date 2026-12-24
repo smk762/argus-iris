@@ -212,16 +212,19 @@ function policyText(p) {
 }
 
 // Residents iris can evict: those read through an adapter, while they hold VRAM. Observed processes have none, and
-// an external service, vLLM, SGLang or a llama-server that is not a router only when it is configured to be stopped (evict_by: stop).
+// an external service, vLLM, SGLang or a llama-server that is not a router only when it is configured to be stopped (evict_by: stop),
+// or, for a vLLM or SGLang, put to sleep (evict_by: sleep: the adapter marks its resident sleepable).
 function evictCell(r) {
   const cell = el("td", { class: "actions" });
   const freed = ["unloaded", "cpu"].includes(r.detail?.model_state);
-  const fixed = ["external", "vllm", "sglang"].includes(r.source) || (r.source === "llama-cpp" && r.detail?.server_mode !== "router");
+  const sleeps = ["vllm", "sglang"].includes(r.source) && r.detail?.sleepable === true;
+  const fixed = (["external", "vllm", "sglang"].includes(r.source) && !sleeps) || (r.source === "llama-cpp" && r.detail?.server_mode !== "router");
   const stop = fixed && serviceById(r.service)?.evict_by === "stop";
   if (r.source === "process" || (fixed && !stop) || freed) return cell;
   const btn = el("button", { type: "button", class: "btn ghost small", "data-act": "evict", text: stop ? "Stop" : "Evict", disabled: r.busy,
     title: r.busy ? "busy: iris never interrupts work"
       : stop ? "stop its container: its clients fall back elsewhere; Warm starts it again"
+      : sleeps ? "put it to sleep: its weights move to host RAM and it answers nothing until a lease or Warm wakes it"
       : "free its VRAM (to CPU where the service can, else unload)" });
   btn.addEventListener("click", () => runAction(`residents/${r.id.split("/").map(encodeURIComponent).join("/")}/evict`, r.id,
     btn, cell, { busyLabel: stop ? "Stopping…" : "Evicting…", summary: evictSummary }));

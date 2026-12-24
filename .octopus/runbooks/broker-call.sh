@@ -12,14 +12,15 @@ quote() { python3 -c 'import sys, urllib.parse; print(urllib.parse.quote(sys.arg
 
 case "$(var RUNBOOK)" in
   # Resident ids hold slashes (node/service/model); the route takes them as a path.
-  evict) path="/residents/$(quote "$(var RESIDENT_ID)")/evict?mode=$(var EVICT_MODE auto)" ;;
-  warm) path="/services/$(quote "$(var SERVICE_ID)")/warm?force=$(var WARM_FORCE false)" ;;
+  evict) path="/residents/$(quote "$(var RESIDENT_ID)")/evict?mode=$(quote "$(var EVICT_MODE auto)")" ;;
+  warm) path="/services/$(quote "$(var SERVICE_ID)")/warm?force=$(quote "$(var WARM_FORCE false)")" ;;
   *) echo "RUNBOOK must be evict or warm" >&2; exit 2 ;;
 esac
 
 body=$(mktemp)
 trap 'rm -f "$body"' EXIT
-code=$(curl -sS -o "$body" -w '%{http_code}' -X POST -H "Authorization: Bearer $token" "$url$path")
+# The header goes in on stdin: any local user can read a process's arguments.
+code=$(curl -sS -o "$body" -w '%{http_code}' -X POST -H @- "$url$path" <<<"Authorization: Bearer $token")
 python3 -m json.tool "$body" 2>/dev/null || cat "$body"
 echo "POST $path -> $code"
 [ "${code:0:1}" = 2 ]

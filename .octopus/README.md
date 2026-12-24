@@ -25,6 +25,7 @@ script exports the variables and calls one of them (see [Steps](#steps)).
 1. **Instance.** Create an Octopus Cloud instance. Skip the signup's *Add New Project*: Terraform creates the project
    in its own space, with Git storage. Make an API key (Profile → My API keys) with *Full access*: Terraform creates
    a space, a system-level permission, and a custom scope can only name spaces that already exist. Give it an expiry.
+   After the first `terraform apply`, replace that key with one scoped to the iris space and rotate the bootstrap key.
 2. **Terraform.** Create a fine-grained GitHub token for this repository only, with *Contents: read and write*.
    ```bash
    cd .octopus/terraform
@@ -60,6 +61,8 @@ script exports the variables and calls one of them (see [Steps](#steps)).
    The deploy step writes the production tokens to `$IRIS_DEPLOY_ROOT/secrets/broker.env` (root, group 8120, mode
    640) and the broker reads them from there, not from its container environment
    ([ADR-0011](../docs/adr/0011-the-broker-reads-its-tokens-from-a-broker-only-file.md)); a changed token restarts it.
+   The agent's deploy step does the same with `IRIS_AGENT_TOKEN`, in `/etc/argus/iris-agent/token` (root, mode 600) on each
+   GPU host ([ADR-0029](../docs/adr/0029-the-agent-reads-its-token-from-a-file.md)), so its Tentacle must run as root.
    Clearing a variable here does not remove its token: the step keeps what it is not given, so delete the line there.
    Staging gets no secret that changes anything: the broker runs with `IRIS_REPORT_ONLY=1`, and its one token reads
    agents' `/snapshot` and can do nothing else ([ADR-0024](../docs/adr/0024-admin-reads-and-agent-snapshots-need-a-token.md)).
@@ -127,6 +130,11 @@ check would otherwise wait for a person and hold up the next one.
 A runbook has no release. It takes the newest `iris-src` package, and its own OCL from the branch it is run on (any
 branch by hand; a schedule always uses the default branch). The hourly schedule is Terraform's: once the runbook is on
 `dev`, set `TF_VAR_health_check_trigger=true` in `.env` and apply.
+
+A runbook run by hand from a branch runs that branch's steps with Production's variables, the sensitive ones
+included, and no PR stands in between: protecting `dev` and `main` keeps what is merged reviewed, not what a branch
+runs. Whoever may run a runbook on Production can therefore read its tokens, so give that permission only to people
+who may.
 
 ## By hand
 

@@ -12,7 +12,7 @@ from argus_cortex.gpu_broker import BrokerCoordinator, BrokerError
 from argus_cortex.gpu_wire import LEASE_VERSION, GpuConstraints, Heartbeat, LeaseRelease, LeaseRequest, TenantManifest
 from fastapi.testclient import TestClient
 
-from argus_iris.broker.config import BrokerConfig
+from argus_iris.broker.config import BrokerConfig, RegisteredService
 from argus_iris.broker.leases import AGING_S, LeaseBook
 from argus_iris.broker.policy import Policy
 from argus_iris.broker.state import Broker
@@ -156,6 +156,31 @@ def test_concurrent_leases_spread_over_the_services(world):
     assert ask(book, target="ollama:qwen3:8b", vram_mb=1000).node == "rtx4060"  # idle again, and warm
 
 
+def test_a_comfyui_busy_with_prompts_iris_did_not_grant_is_passed_over():
+    # Two ComfyUIs; the first is working through prompts from clients that take no lease (#27).
+    second = {"id": "comfyui-b", "node": "rtx4060", "adapter": "comfyui", "base_url": "http://rtx4060:8188"}
+    config = BrokerConfig.model_validate(
+        {**CONFIG.model_dump(), "services": [*CONFIG.model_dump()["services"], second]}
+    )
+
+    def comfy(name: str, sid: str, running: int, pending: int) -> NodeState:
+        state = node(name)
+        svc = ServiceState(
+            id=sid, node=name, adapter="comfyui", base_url="", up=True, queue_running=running, queue_pending=pending
+        )
+        return state.model_copy(update={"services": [svc]})
+
+    nodes = {"rtx3090": comfy("rtx3090", "comfyui", 1, 2), "rtx4060": comfy("rtx4060", "comfyui-b", 0, 0)}
+    book = LeaseBook(config, lambda: nodes, clock=Clock())
+    assert ask(book, target="comfyui", vram_mb=1000).node == "rtx4060"
+    # A lease's own prompt is in the queue too, so it is not counted twice: one lease and one prompt is a load of 1.
+    nodes["rtx3090"] = comfy("rtx3090", "comfyui", 0, 0)
+    nodes["rtx4060"] = comfy("rtx4060", "comfyui-b", 1, 0)
+    assert ask(book, target="comfyui", vram_mb=1000).node == "rtx3090"
+    nodes["rtx3090"] = comfy("rtx3090", "comfyui", 1, 0)
+    assert ask(book, target="comfyui", vram_mb=1000).node == "rtx3090"  # 1 and 1: config order
+
+
 def test_full_node_is_still_granted_but_marked(world):
     book, nodes, _ = world
     nodes["rtx4060"] = node("rtx4060", admissible=1000)
@@ -216,6 +241,74 @@ def test_a_registered_tenant_cannot_ask_above_its_manifest_class(world):
     assert (train.priority, train.preemptible) == ("background", True)
     # A kind the manifest does not declare gets the default ceiling, interactive.
     assert ask(book, kind="other", vram_mb=100, priority="realtime").priority == "interactive"
+
+
+def test_a_tenant_without_a_manifest_cannot_claim_realtime(monkeypatch):
+    # Any holder of the shared caller token can name any tenant; with no manifest it is held to the configured
+    # ceiling (interactive by default), so realtime, reserved for a tenant whose manifest declares it, is clamped.
+    monkeypatch.setenv("ARGUS_GPU_BROKER_TOKEN", "tok")
+    broker = broker_with({n: node(n) for n in CONFIG.nodes})
+    client = TestClient(create_app(broker=broker, poll=False), headers={"Authorization": "Bearer tok"})
+    body = {"tenant": "nobody-registered", "target": "ollama:qwen3:8b", "vram_mb": 100, "priority": "realtime"}
+    rt = client.post("/leases", json=body).json()["lease_id"]
+    lo = client.post("/leases", json={**body, "priority": "batch"}).json()["lease_id"]
+    listed = {r["lease_id"]: r["priority"] for r in client.get("/leases").json()}
+    assert (listed[rt], listed[lo]) == ("interactive", "batch")
+    # An operator can lower the ceiling, and a request that names no class gets the ceiling if it is lower.
+    low = LeaseBook(CONFIG.model_copy(update={"unregistered_priority_ceiling": "batch"}), dict, clock=Clock())
+    assert ask(low, tenant="nobody", target="ollama:x", priority="realtime").priority == "batch"
+    assert ask(low, tenant="nobody", target="ollama:x").priority == "batch"
+
+
+def test_a_caller_off_the_brokers_machine_is_not_placed_on_a_loopback_only_service(monkeypatch):
+    # A registered service published only on the broker machine's loopback gets base_url http://127.0.0.1:<port>,
+    # which sends a caller elsewhere to itself (#249, ADR-0028). That caller is given no URL, and no 4xx.
+    monkeypatch.setenv("ARGUS_GPU_BROKER_TOKEN", "tok")
+    xtts = RegisteredService(
+        id="xtts",
+        node="rtx4060",
+        adapter="argus-http",
+        base_url="http://127.0.0.1:8141",
+        tenant="argus-echo",
+        resident="xtts",
+        approved=True,
+    )
+    xtts._this_machine_only = True  # noqa: SLF001 - as the registry sets it at placement
+    config = CONFIG.model_copy(update={"services": [*CONFIG.services, xtts]})
+    broker = Broker(config, client=httpx.AsyncClient(transport=httpx.MockTransport(lambda r: httpx.Response(503))))
+    broker.nodes.update({n: node(n) for n in CONFIG.nodes})
+    app = create_app(broker=broker, poll=False)
+    auth = {"Authorization": "Bearer tok"}
+    body = {"tenant": "caller", "target": "xtts", "vram_mb": 100}
+    here = TestClient(app, base_url="http://127.0.0.1", client=("127.0.0.1", 50000), headers=auth)
+    got = here.post("/leases", json=body).json()
+    assert (got["state"], got["base_url"]) == ("granted", "http://127.0.0.1:8141")
+    away = TestClient(app, base_url="http://192.0.2.1", client=("192.0.2.50", 50000), headers=auth)
+    resp = away.post("/leases", json=body)
+    # Like a target iris does not manage: granted without a node or a URL, and it says why.
+    got = resp.json()
+    assert (resp.status_code, got["state"], got["node"], got["base_url"]) == (200, "granted", None, None)
+    assert "published only on the broker machine's loopback" in got["reason"]
+    # A service on the LAN is unaffected, wherever the caller is.
+    assert away.post("/leases", json={**body, "target": "comfyui"}).json()["state"] == "granted"
+
+
+def test_a_request_can_tighten_but_never_loosen_the_kinds_constraints(world):
+    book, _, _ = world
+    strict = TenantManifest(
+        tenant="strict",
+        kinds=[{"kind": "job", "vram_mb": 1000, "constraints": {"node": "rtx4060", "min_cc": 8.0, "bf16": True}}],
+    )
+    book.register(strict)
+    # A request that tries to move the pinned node, lower the compute floor and drop bf16 keeps the manifest's.
+    rec = ask(book, tenant="strict", kind="job", constraints=GpuConstraints(node="gtx1070", min_cc=6.0, bf16=False))
+    assert rec.node == "rtx4060"
+    assert book._constraints[rec.lease_id] == GpuConstraints(node="rtx4060", min_cc=8.0, bf16=True)
+    # A stricter floor from the request is kept.
+    tighter = ask(book, tenant="strict", kind="job", constraints=GpuConstraints(min_cc=8.6))
+    assert book._constraints[tighter.lease_id].min_cc == 8.6
+    # Where the manifest sets nothing, the request's constraints apply as before.
+    assert ask(book, tenant="other", constraints=GpuConstraints(node="gtx1070")).node == "gtx1070"
 
 
 def test_register_says_whether_the_manifest_changed(world):
@@ -293,6 +386,23 @@ def test_resume_re_attaches_under_the_same_id(world):
     assert (fresh.lease_id, fresh.state, fresh.heartbeats) == ("lost-in-a-restart", "granted", 1)
     # And resuming a live lease is just a heartbeat.
     assert ask(book, resume=fresh.lease_id) is fresh and fresh.heartbeats == 2
+
+
+def test_resume_placed_nowhere_forgets_the_service_the_lease_was_on(world):
+    """An expired lease resumed when nothing can take it is placed nowhere: not still on the service it had."""
+    clock = Clock()
+    config = CONFIG.model_copy(deep=True)
+    book = LeaseBook(config, dict, clock=clock)
+    rec = ask(book, target="ollama:qwen3:8b", vram_mb=1000)
+    placed = book.service_of(rec.lease_id)
+    assert placed is not None
+    clock.advance(100)
+    book.tick()
+    assert rec.state == "expired"
+    config.services[:] = [s for s in config.services if s.adapter != "ollama"]  # its service was removed
+    back = ask(book, target="ollama:qwen3:8b", vram_mb=1000, resume=rec.lease_id)
+    assert (back.state, back.node) == ("granted", None)
+    assert book.service_of(rec.lease_id) is None
 
 
 def test_resume_refuses_another_tenants_lease(world):
@@ -653,3 +763,80 @@ async def test_the_stream_sends_a_queued_lease_again_when_only_waiting_moved_it(
     finally:
         await stream.aclose()
     assert sorted(seen) == [("new", 1), ("old", 0)]
+
+
+def test_candidates_skip_services_whose_node_was_removed_from_config() -> None:
+    from argus_iris.broker.config import NodeConfig
+    from argus_iris.models import ContainerEntry, PortMap
+
+    cfg = BrokerConfig.model_validate({"nodes": {"rtx4060": {"agent_url": "http://192.0.2.11:9110"}}})
+    broker = Broker(cfg)
+    broker.registry.put_operator_node("extra", NodeConfig(agent_url="http://192.0.2.12:9110"))
+    broker.registry.register(
+        TenantManifest.model_validate(
+            {
+                "tenant": "t",
+                "node": "extra",
+                "residents": [{"name": "svc", "adapter": "argus-http", "port": 8000, "container": "svc"}],
+            }
+        )
+    )
+    broker.registry.observe(
+        "extra",
+        [
+            ContainerEntry(
+                id="1" * 12,
+                name="svc",
+                running=True,
+                ports=[PortMap(private=8000, public=8000, proto="tcp", ips=["0.0.0.0"])],
+            )
+        ],
+    )
+    broker.reconcile()
+    approval_ids = [p.approval for p in broker.registry.placements if p.tenant == "t" and p.approval]
+    broker.registry.approve_tenant("t", approval_ids)
+    broker.reconcile()
+    assert any(s.id == "svc" and s.node == "extra" and not s.pending for s in broker.config.services)
+
+    # Removing the operator node drops it from config.nodes while the registered service still sits in config.services
+    # until the next reconcile().
+    assert broker.registry.delete_operator_node("extra") is True
+    assert "extra" not in broker.config.nodes
+    rec = broker.leases.request(LeaseRequest(tenant="t", target="svc", vram_mb=0))
+    assert rec.node is None
+    assert rec.reason is not None and "no configured service" in rec.reason
+
+    # When another configured service also serves the target, placement skips the removed node and picks the live one.
+    broker.config.services.append(
+        broker.config.services[0].model_copy(
+            update={"id": "svc-live", "node": "rtx4060", "serves": ["svc"], "base_url": "http://192.0.2.11:8000"}
+        )
+    )
+    rec_live = broker.leases.request(LeaseRequest(tenant="t", target="svc", vram_mb=0))
+    assert rec_live.node == "rtx4060"
+
+
+def test_loopback_guard_fails_closed_when_this_machine_only_attribute_is_missing() -> None:
+    from argus_iris.broker.leases import candidates
+
+    class ServiceWithoutFlag:
+        id = "local-svc"
+        node = "rtx4060"
+        base_url = "http://127.0.0.1:8000"
+        pending = False
+
+        def answers(self, name: str | None) -> bool:
+            return name == "local-svc"
+
+    cfg = BrokerConfig.model_validate({"nodes": {"rtx4060": {"agent_url": "http://127.0.0.1:9110"}}})
+    cfg.services.append(ServiceWithoutFlag())  # type: ignore[arg-type]
+    rec = LeaseRequest(tenant="t", target="local-svc", vram_mb=0)
+    with pytest.raises(AttributeError, match="this_machine_only"):
+        candidates(
+            SimpleNamespace(target=rec.target),  # type: ignore[arg-type]
+            GpuConstraints(),
+            None,
+            cfg,
+            {"rtx4060": node("rtx4060")},
+            local=False,
+        )

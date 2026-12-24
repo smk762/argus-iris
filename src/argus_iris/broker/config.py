@@ -10,7 +10,7 @@ import os
 import re
 from pathlib import Path
 from typing import Annotated, Literal
-from urllib.parse import urlsplit
+from urllib.parse import urlsplit, urlunsplit
 
 import yaml
 from argus_cortex.peers import PEER_NAME_PATTERN
@@ -22,6 +22,11 @@ DEFAULT_HEADROOM_MB = 512
 RoutePath = Annotated[str, Field(pattern=r"^/\S*$", max_length=200)]
 
 
+# Not a peer's name: GET /directory/sd is the Prometheus service discovery, so a lookup of a peer called "sd" would
+# get that document.
+RESERVED_PEER_NAMES = frozenset({"sd"})
+
+
 class NodeConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -29,6 +34,9 @@ class NodeConfig(BaseModel):
     reserve_mb: int = 0  # memory iris never hands out (rtx3090's desktop display)
     headroom_mb: int = DEFAULT_HEADROOM_MB  # CUDA contexts and estimates that run small
     gpu: int = 0  # NVML index on the host; one node is one GPU
+    # The agent runs on the broker's own machine, so a port its containers publish only on loopback is the broker's
+    # loopback too (ADR-0028). Never guessed from agent_url: a tunnel to another host also ends on 127.0.0.1 (#249).
+    same_machine: bool = False
 
     @field_validator("agent_url")
     @classmethod
@@ -70,17 +78,30 @@ class ServiceConfig(BaseModel):
     # agent stops the container (its own IRIS_AGENT_CONTAINERS allowlist still applies) and a warm starts it again.
     # For a service whose clients fall back elsewhere when it is down (Immich to its CPU ML), so a stop costs speed,
     # not an outage. Admission stops it only while a policy rule matching it says `enforce: true`.
-    evict_by: Literal["stop"] | None = None
+    # "sleep" (vllm and sglang only, ADR-0031): iris moves the weights to host RAM with the server's own route (vLLM
+    # sleep mode, SGLang release_memory_occupation) and wakes it when it grants a lease there, or on a warm. The
+    # server keeps running but serves nothing while asleep, so this is for a server whose clients take leases.
+    evict_by: Literal["stop", "sleep"] | None = None
 
     @model_validator(mode="after")
     def _check_evict_by(self) -> ServiceConfig:
-        if self.evict_by and (self.adapter not in ("external", "llama-cpp", "vllm", "sglang") or not self.container):
-            raise ValueError(f"{self.id}: evict_by needs adapter: external, llama-cpp, vllm or sglang, and a container")
+        if self.evict_by == "sleep":
+            if self.adapter not in ("vllm", "sglang"):
+                raise ValueError(f"{self.id}: evict_by: sleep needs adapter: vllm or sglang")
+        elif self.evict_by and (self.adapter not in ("external", "llama-cpp", "vllm", "sglang") or not self.container):
+            raise ValueError(
+                f"{self.id}: evict_by: stop needs adapter: external, llama-cpp, vllm or sglang, and a container"
+            )
         return self
 
     @property
     def pending(self) -> bool:
         """Waiting for an operator's approval (ADR-0025): not placed on, evicted or acted on."""
+        return False
+
+    @property
+    def this_machine_only(self) -> bool:
+        """Published only on the broker machine's loopback (ADR-0028): hidden from remote callers."""
         return False
 
     def answers(self, target: str | None) -> bool:
@@ -114,6 +135,13 @@ class RegisteredService(ServiceConfig):
     managed: bool | None = None  # the node's agent would start or restart its container; None: agent does not say
     approved: bool = False  # an operator let iris send it requests, at this address and on these paths (ADR-0025)
     _token: str | None = PrivateAttr(default=None)
+    # Its port is published only on the broker machine's loopback: callers elsewhere cannot use it (ADR-0028). Set at
+    # each placement from the agent's inventory, never stored.
+    _this_machine_only: bool = PrivateAttr(default=False)
+
+    @property
+    def this_machine_only(self) -> bool:
+        return self._this_machine_only
 
     @property
     def pending(self) -> bool:
@@ -217,6 +245,10 @@ class BrokerConfig(BaseModel):
     preempt_by_priority: bool = False
     # A lease asked to yield for a higher class ends this long after the first heartbeat reply that asked it.
     yield_grace_s: float = Field(120.0, gt=0, le=3600)
+    # The highest class a tenant with no manifest may ask for: a higher one is clamped down to it, as a manifest's
+    # kind clamps its own tenant's. "realtime" is meant for a tenant whose manifest declares it (a2f), so the default
+    # keeps a caller holding only the shared token from claiming it.
+    unregistered_priority_ceiling: Literal["realtime", "interactive", "batch", "background"] = "interactive"
     # Tenant name -> its own containers. Admission counts the VRAM a tenant's own process already holds toward that
     # tenant's in-process leases, and never evicts a tenant's residents for its own lease (#36).
     tenants: dict[str, TenantConfig] = Field(default_factory=dict)
@@ -253,6 +285,8 @@ class BrokerConfig(BaseModel):
             # The name callers ask for, as argus-cortex spells it: the directory's wire model refuses any other.
             if len(name) > 100 or not re.fullmatch(PEER_NAME_PATTERN, name):
                 raise ValueError(f"peers.{name}: not a peer name (lowercase letters, digits and single hyphens)")
+            if name in RESERVED_PEER_NAMES:
+                raise ValueError(f"peers.{name}: no peer can be called {name!r}, which is the directory's own route")
             for url in urls:
                 parts = urlsplit(url)
                 if parts.scheme not in ("http", "https") or not parts.hostname or parts.username or parts.password:
@@ -295,9 +329,21 @@ def pairing_url() -> str | None:
     """``IRIS_PAIRING_URL``: the address other machines use for this broker, for the dashboard's pairing command,
     where the page's own address cannot say (behind ingress it is Home Assistant's, or a remote-access name). ``none``
     says there is no such address yet: the port is not published. None (unset, or not an http URL) leaves the
-    dashboard to work it out."""
+    dashboard to work it out. Userinfo is stripped: ``/health`` needs no token, so it must not echo a password."""
     value = os.environ.get("IRIS_PAIRING_URL", "").strip().rstrip("/")
-    return value if value == "none" or value.startswith(("http://", "https://")) else None
+    if value == "none":
+        return "none"
+    if not value.startswith(("http://", "https://")):
+        return None
+    parts = urlsplit(value)
+    if not parts.netloc:
+        return None
+    if "@" not in parts.netloc:
+        return value
+    hostport = parts.netloc.rsplit("@", 1)[1]
+    if not hostport:
+        return None
+    return urlunsplit((parts.scheme, hostport, parts.path, parts.query, parts.fragment)).rstrip("/") or None
 
 
 def load_config(path: str | os.PathLike[str] | None = None) -> BrokerConfig:

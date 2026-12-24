@@ -246,13 +246,34 @@ async def test_probe_and_lookup_order() -> None:
 
 
 def test_service_discovery_targets() -> None:
-    groups = {
-        g["labels"]["argus_peer"] + "@" + g["labels"].get("node", ""): g
-        for g in directory().service_discovery(local=True)
-    }
+    # Keying by peer@node would overwrite a second group for the same peer on one node, and set(groups) would still match.
+    found = directory().service_discovery(local=True)
+    assert len(found) == 4
+    keys = [g["labels"]["argus_peer"] + "@" + g["labels"].get("node", "") for g in found]
+    assert len(set(keys)) == len(found)
+    groups = dict(zip(keys, found, strict=True))
     assert set(groups) == {"nudenet@rtx3090", "singguard@rtx3090", "lens@rtx3090", "nudenet@rtx4060"}
     g = groups["lens@rtx3090"]
     assert g["targets"] == ["192.0.2.10:8100"] and g["labels"]["argus_health_path"] == "/healthz"
+
+
+def test_no_peer_is_called_sd_which_is_the_directorys_own_route() -> None:
+    """``GET /directory/sd`` is the Prometheus document, so a peer of that name could never be looked up."""
+    d = directory()
+    labelled = {
+        **INVENTORIES,
+        "rtx3090": [*INVENTORIES["rtx3090"], c("diffusion", (8080, 8300), labels={"argus.peer": "sd"})],
+    }
+    with structlog.testing.capture_logs() as logs:
+        d.rebuild(labelled)
+        d.rebuild(labelled)
+    assert len(d.entries) == 6 and "diffusion" not in {e.container for e in d.entries}
+    assert [(e["container"], e["fields"]) for e in logs if e["event"] == "directory_label_refused"] == [
+        ("diffusion", ["peer"])
+    ]
+    assert all(g["labels"]["argus_peer"] != "sd" for g in d.service_discovery(local=True))
+    with pytest.raises(ValueError, match="peers.sd"):
+        BrokerConfig.model_validate(CONFIG | {"peers": {"sd": "http://192.0.2.9:7860"}})
 
 
 def test_routes(monkeypatch) -> None:
@@ -477,7 +498,8 @@ async def test_a_re_addressed_entry_drops_its_old_health_and_is_probed_next(labe
 
 async def test_a_loopback_only_publish_is_served_to_callers_on_loopback_only(monkeypatch) -> None:
     monkeypatch.setenv("ARGUS_GPU_BROKER_TOKEN", CALLER)
-    config = BrokerConfig.model_validate({"nodes": {"local": {"agent_url": "http://127.0.0.1:9110"}}})
+    node = {"agent_url": "http://127.0.0.1:9110", "same_machine": True}
+    config = BrokerConfig.model_validate({"nodes": {"local": node}})
     broker = Broker(config)
     lens = c("lens", (8100, 8100), labels={"argus.peer": "lens"}, ips=["127.0.0.1"])
     broker.directory.rebuild({"local": [lens]})

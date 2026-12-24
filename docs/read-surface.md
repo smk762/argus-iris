@@ -64,7 +64,7 @@ and the lease write routes follow argus-cortex's `tenant_version`, `directory_ve
   evicting anything); `residents`; `services` (each with `id`, `up`, `error`, `need_mb`, `crowded_out`). `gpu`, `host`
   and `ledger` are `null` until the agent has answered once.
 - **`Resident`:** `id` (what `POST /residents/{id}/evict` takes), `node`, `service`, `source`, `model`, `vram_mb`,
-  `idle_s`, `busy`, and `policy` (`pinned`, `due_in_s`, `next`) when a policy rule matches it.
+  `idle_s`, `busy`, and `policy` (`pinned`, `idle_s`, `due_in_s`, `next`) when a policy rule matches it.
 - **`ServiceEntry`:** `id` (what `POST /services/{id}/warm` takes), `node`, `adapter`, `base_url`, `container`,
   `origin`.
 - **`LeaseRecord`:** `lease_id`, `tenant`, `kind`, `target`, `state` (`queued`, `granted`, `refused`, `expired`,
@@ -109,7 +109,9 @@ matches.
 - **Keepalive:** a comment line (`: keepalive`) every 15 seconds. Treat 45 seconds of silence as a dead connection
   and reconnect.
 - **A slow reader loses the oldest events,** never the newest, once 100 are waiting. Each `node` body is the node's
-  whole state, so the next one puts you right.
+  whole state, so the next one puts you right. A lost `lease` event is not sent again, and when it was the lease's
+  last, nothing later says the lease ended. Read `GET /leases` every few minutes and replace the leases you hold with
+  what it returns, or reconnect: the replay does the same.
 - **Behind a proxy,** turn off response buffering for this route.
 
 ## Checking a caller token

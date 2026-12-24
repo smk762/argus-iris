@@ -20,6 +20,7 @@ from argus_cortex import utc_now
 
 from argus_iris import agent_read
 from argus_iris.broker.adapters import ServiceReading, build_adapter
+from argus_iris.broker.adapters.openai_server import SLEEP_ROUTES
 from argus_iris.broker.config import BrokerConfig, NodeConfig, ServiceConfig, report_only
 from argus_iris.broker.directory import Directory, own_container_id
 from argus_iris.broker.leases import LeaseBook, LeaseRecord
@@ -49,6 +50,7 @@ class UnknownNode(LookupError):
 
 
 TICK_S = 1.0
+WAKE_WAIT_S = 60.0  # the longest a lease reply waits for its server to wake; the wake itself runs on
 Event = tuple[str, NodeState | LeaseRecord]  # ("node", state) or ("lease", record), as the SSE stream names them
 
 
@@ -268,6 +270,7 @@ class Broker:
         # External services admission stopped for room (evict_by: stop) -> the lease it was for. Residency warms each
         # again once no lease is active on its node and the node can admit it; a manual or idle-kill stop is not here.
         self.stopped: dict[str, str] = {}
+        self._waking: dict[str, asyncio.Task[None]] = {}  # service id -> the wake running for it (ADR-0031)
         self.residency = Residency(self, self.policy)
         self._client = client or httpx.AsyncClient(timeout=httpx.Timeout(config.agent_timeout_s))
         # Tenants' manifests and announced agents (registry.py): loaded before anything reads config.nodes/services,
@@ -313,7 +316,7 @@ class Broker:
         if not self.registry.agent_token_allowed(name):
             return {}
         token = os.environ.get(agent_read.READ_TOKEN_ENV, "").strip()
-        if not token and (agent_token := os.environ.get(self.config.agent_token_env, "")):
+        if not token and (agent_token := os.environ.get(self.config.agent_token_env, "").strip()):
             token = agent_read.read_token(agent_token)
         return {"Authorization": f"Bearer {token}"} if token else {}
 
@@ -590,6 +593,7 @@ class Broker:
 
         failed: list[str] = []
         confirmed: list[str] = []  # what the plan did not reach (lease gone, task cancelled) is neither
+        cancelled = False
         try:
             for i, rid in enumerate(resident_ids):
                 rec = self.leases.leases.get(lease_id)
@@ -607,14 +611,20 @@ class Broker:
                     failed.extend(resident_ids[i:])
                     break
                 else:
+                    if result.action == "stop" or result.route in SLEEP_ROUTES:
+                        # Record even when unconfirmed: the stop/sleep call already went out, so residency must
+                        # restart or wake it once room is free.
+                        self.stopped[result.service] = lease_id
                     if not result.confirmed:
                         failed.append(rid)
                         continue
                     confirmed.append(rid)
-                    if result.action == "stop":
-                        self.stopped[result.service] = lease_id  # residency starts it again once the room is free
+        except asyncio.CancelledError:
+            cancelled = True
+            raise
         finally:
-            self.leases.evictions_done(lease_id, failed, confirmed)
+            if not cancelled:
+                self.leases.evictions_done(lease_id, failed, confirmed)
 
     def _publish(self, event: Event) -> None:
         for queue in list(self._subscribers):
@@ -642,6 +652,46 @@ class Broker:
 
     def adapter(self, service_id: str):
         return self._adapters[service_id]
+
+    async def wake_for(self, rec: LeaseRecord, *, wait_s: float = WAKE_WAIT_S) -> None:
+        """Before a caller is told its lease is granted: wake the vLLM or SGLang it was placed on, if iris may put
+        that server to sleep (``evict_by: sleep``, ADR-0031) and it may be asleep now.
+
+        The wake runs as the broker's own task, so a caller that hangs up does not cut it short, and callers granted
+        on the same server share it. A caller waits at most *wait_s*; a wake that fails or outlasts that is logged and
+        the lease stands, as it would with the broker down (fail open). A report-only broker wakes nothing.
+        """
+        if rec.state != "granted" or report_only():
+            return
+        service_id = self.leases.service_of(rec.lease_id)
+        svc = next((s for s in self.config.services if s.id == service_id), None)
+        if svc is None or svc.evict_by != "sleep" or svc.pending:
+            return
+        task = self._waking.get(svc.id)
+        if task is None:
+            adapter = self._adapters.get(svc.id)
+            state = self.nodes.get(svc.node)
+            resident = next((r for r in state.residents if r.service == svc.id), None) if state else None
+            asleep = resident.detail.get("model_state") if resident else None
+            if adapter is None or not adapter.may_be_asleep(asleep):
+                return
+            task = asyncio.create_task(self._wake(svc))
+            self._waking[svc.id] = task
+            self._tasks.add(task)
+            task.add_done_callback(self._tasks.discard)
+            task.add_done_callback(lambda _: self._waking.pop(svc.id, None))
+        with contextlib.suppress(TimeoutError):
+            await asyncio.wait_for(asyncio.shield(task), wait_s)
+
+    async def _wake(self, svc: ServiceConfig) -> None:
+        from argus_iris.broker.actions import ActionError, wake_service  # noqa: PLC0415 - actions imports this module
+
+        try:
+            await wake_service(self, svc)
+        except ActionError as exc:
+            log.warning("lease_wake_failed", service=svc.id, node=svc.node, error=str(exc))
+        except Exception:
+            log.exception("lease_wake_crashed", service=svc.id, node=svc.node)
 
     def residents(self) -> list[Resident]:
         return [r for state in self.nodes.values() for r in state.residents]

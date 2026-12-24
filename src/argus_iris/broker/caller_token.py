@@ -23,15 +23,17 @@ routes closed, as with no token at all.
 
 from __future__ import annotations
 
+import contextlib
 import os
 import secrets
-import stat
+import tempfile
 from pathlib import Path
 from typing import Literal, NamedTuple
 
 import structlog
 
 from argus_iris.broker.config import BrokerConfig
+from argus_iris.token_file import TokenFileRefused, read_token
 
 log = structlog.get_logger(__name__)
 
@@ -39,10 +41,6 @@ GENERATE_ENV = "IRIS_GENERATE_CALLER_TOKEN"
 TOKEN_FILE = "caller-token"
 OPERATOR_TOKEN_FILE = "operator-token"
 AGENT_TOKEN_FILE = "agent-token"
-
-
-class TokenFileRefused(RuntimeError):
-    """The token file exists but is not one the broker may trust."""
 
 
 class NoAgentToken(RuntimeError):
@@ -68,40 +66,20 @@ def token_path(config: BrokerConfig, *, operator: bool = False) -> Path | None:
     return _state_file(config, OPERATOR_TOKEN_FILE if operator else TOKEN_FILE)
 
 
-def read_token(path: Path) -> str | None:
-    """The token in *path*, or ``None`` when there is no file. Raises :class:`TokenFileRefused` for a file that is
-    not a regular file of this user's, readable by nobody else, holding one token."""
-    try:
-        # O_NONBLOCK: opening a FIFO with no writer would block before the regular-file check could refuse it.
-        fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0))
-    except FileNotFoundError:
-        return None
-    except OSError as exc:
-        raise TokenFileRefused(f"{path} cannot be opened: {exc.strerror}") from exc
-    with os.fdopen(fd, "rb") as fh:
-        st = os.fstat(fh.fileno())
-        if not stat.S_ISREG(st.st_mode):
-            raise TokenFileRefused(f"{path} is not a regular file")
-        if st.st_uid != os.geteuid():
-            raise TokenFileRefused(f"{path} belongs to uid {st.st_uid}, not this process's {os.geteuid()}")
-        if stat.S_IMODE(st.st_mode) & 0o077:
-            raise TokenFileRefused(f"{path} is mode {stat.S_IMODE(st.st_mode):o}: others may read it (want 600)")
-        raw = fh.read(4096)
-    try:
-        token = raw.decode("ascii").strip()
-    except UnicodeDecodeError:
-        raise TokenFileRefused(f"{path} does not hold one token (not plain text)") from None
-    if not token or any(c.isspace() for c in token):
-        raise TokenFileRefused(f"{path} does not hold one token")
-    return token
-
-
 def _create(path: Path) -> str:
     path.parent.mkdir(parents=True, exist_ok=True)
     token = secrets.token_urlsafe(32)
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)  # never over a file another start just made
-    with os.fdopen(fd, "w") as fh:
-        fh.write(token + "\n")
+    fd, tmp_name = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
+    tmp = Path(tmp_name)
+    try:
+        with os.fdopen(fd, "w") as fh:
+            fh.write(token + "\n")
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.link(tmp, path)  # atomic, never overwrites a file another start just made
+    finally:
+        with contextlib.suppress(FileNotFoundError):
+            os.unlink(tmp)
     return token
 
 

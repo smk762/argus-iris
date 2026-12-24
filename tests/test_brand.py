@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -178,7 +179,8 @@ def test_git_is_waited_on_with_a_timeout(monkeypatch: pytest.MonkeyPatch, tmp_pa
     assert seen.get("timeout") == 30
 
 
-def test_sync_replaces_a_symlinked_destination_file(tmp_path: Path) -> None:
+def _cortex(tmp_path: Path) -> Path:
+    """An argus-cortex checkout with one commit of the brand package."""
     cortex = tmp_path / "cortex"
     source = cortex / sync_brand.SOURCE_PATH
     for dest_rel, src_rel in sync_brand.COPY.items():
@@ -206,6 +208,11 @@ def test_sync_replaces_a_symlinked_destination_file(tmp_path: Path) -> None:
         cwd=cortex,
         check=True,
     )
+    return cortex
+
+
+def test_sync_replaces_a_symlinked_destination_file(tmp_path: Path) -> None:
+    cortex = _cortex(tmp_path)
     repo = tmp_path / "iris"
     dest = repo / sync_brand.DEST
     dest.mkdir(parents=True)
@@ -217,3 +224,21 @@ def test_sync_replaces_a_symlinked_destination_file(tmp_path: Path) -> None:
     assert not copied.is_symlink() and copied.is_file()
     assert copied.read_bytes() == b"<icon.svg>\n"
     assert outside.read_bytes() == b"<outside>\n"
+
+
+def test_file_hash_normalises_crlf_without_utf8_decode(tmp_path: Path) -> None:
+    raw = tmp_path / "latin1.js"
+    raw.write_bytes(b"// caf\xe9\r\n")
+    lf = tmp_path / "latin1-lf.js"
+    lf.write_bytes(b"// caf\xe9\n")
+    assert sync_brand.file_hash(raw) == sync_brand.file_hash(lf)
+
+
+def test_sync_names_a_directory_in_a_files_place_and_changes_nothing(tmp_path: Path) -> None:
+    cortex = _cortex(tmp_path)
+    repo = tmp_path / "iris"
+    in_the_way = list(sync_brand.COPY)[-1]  # the last one copied, so an earlier copy would show
+    (repo / sync_brand.DEST / in_the_way).mkdir(parents=True)
+    with pytest.raises(SystemExit, match=f"{re.escape(in_the_way)} is a directory"):
+        sync_brand.sync(cortex, repo)
+    assert [p for p in (repo / sync_brand.DEST).rglob("*") if p.is_file()] == []

@@ -55,7 +55,7 @@ def file_hash(path: Path) -> str:
     """sha256 of *path*, with CRLF normalised on the text extensions ``sync-shared.mjs`` uses."""
     raw = path.read_bytes()
     if TEXT.search(path.as_posix()):
-        raw = raw.decode("utf-8").replace("\r\n", "\n").encode("utf-8")
+        raw = raw.replace(b"\r\n", b"\n")
     return hashlib.sha256(raw).hexdigest()
 
 
@@ -121,9 +121,7 @@ def _mapping(lock: dict, key: str) -> dict | None:
 
 def _git(repo: Path, *args: str) -> str:
     try:
-        out = subprocess.run(
-            ["git", "-C", str(repo), *args], check=True, capture_output=True, text=True, timeout=30
-        )
+        out = subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True, text=True, timeout=30)
     except FileNotFoundError as exc:
         raise SystemExit("git is not on PATH") from exc
     except subprocess.TimeoutExpired as exc:
@@ -235,6 +233,12 @@ def sync(cortex: Path, repo: Path) -> dict:
     if dest.is_symlink():
         raise SystemExit(f"{DEST} is a symlink")
     dest.mkdir(parents=True, exist_ok=True)
+
+    # Before anything is copied, so a refusal leaves the tree as it was. Not removed: nothing here put it there.
+    for dest_rel in COPY:
+        dst = dest / dest_rel
+        if dst.is_dir() and not dst.is_symlink():
+            raise SystemExit(f"{DEST}/{dest_rel} is a directory, not a file: remove it, then sync again")
 
     files: dict[str, str] = {}
     updated: list[str] = []

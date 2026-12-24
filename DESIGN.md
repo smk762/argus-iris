@@ -82,6 +82,9 @@ scheduler and uses `croniter` for windows. No Redis.
 One instance, on one host. Holds the authoritative state in memory (appending lease and job events to SQLite is
 planned). After a restart, a client whose heartbeat gets `404` re-attaches with `POST /leases` and `resume=<id>` (the
 heartbeat carries only `peak_vram_mb`, not the lease's fields), so no external queue store is needed.
+A resumed lease is granted without admission, because its work already holds the memory, but it counts in the node's
+ledger like any other grant. If that puts the node over its total, `admission: enforce` admits nothing new there until
+enough is released.
 
 **Restart grace.** For one heartbeat interval after start-up iris does not know which leases are still running, so it
 admits only against NVML free memory (no ledger credit) until the interval has passed. Queued requests are lost on a
@@ -90,7 +93,10 @@ restart; the client re-POSTs with the same `request_id`.
 **Fail-open is accepted.** When iris is down or unreachable, callers run uncoordinated: the cortex client falls back to
 its local coordinator, which for a remote target like ComfyUI gates nothing. darkroom then behaves as it did before
 iris. A client that cannot reach a live iris runs outside the ledger; the NVML free-memory check is the only guard
-against that.
+against that. The fail-open guarantee does not hold for auth failures: writes are refused with 403 when the broker has
+no caller token configured, and a caller with a wrong or missing token gets 401/403. Auth misconfiguration is
+explicitly a hard failure and accepted that it stops GPU jobs (raising `BrokerError` in the caller rather than
+falling open, ADR-0013).
 
 ### Node agent (`iris-agent`)
 
@@ -124,10 +130,10 @@ Units: every memory figure on the wire is MiB (NVML bytes / 2^20), named `*_mb` 
 
 | Adapter | Reads | Evicts | Warms |
 |---|---|---|---|
-| comfyui | `/system_stats`, `/queue`, `/object_info` for loaded models | `POST /free {unload_models, free_memory}`; container `restart` when host RAM is high and the queue is empty | container `start`, then wait for `/system_stats` |
+| comfyui | `/system_stats`, `/queue`, `/object_info` for loaded models | `POST /free {unload_models, free_memory}`; container `restart` when host RAM is high and the queue is empty (read again just before the restart; a job sent straight to ComfyUI after that read is still lost) | container `start`, then wait for `/system_stats` |
 | ollama | `/api/ps` (`size_vram`, `expires_at`) | `POST /api/generate {model, keep_alive: 0}` | `POST /api/generate {model, keep_alive: <window>}` |
 | llama-cpp | `/props`, `/models` (router), busy from `/metrics`, else `/slots` | router: `POST /models/unload`; one model: none, or container `stop` with `evict_by: stop` | first request; container `start` |
-| vllm, sglang | `/v1/models`, busy from `/metrics` (vllm) or `/v1/loads` (sglang) | none (their release routes leave them unable to serve until woken): container `stop` with `evict_by: stop` | container `start` |
+| vllm, sglang | `/v1/models`, busy from `/metrics` (vllm) or `/v1/loads` (sglang) | none by default (their release routes leave them unable to serve until woken): container `stop` with `evict_by: stop`, or `POST /sleep` (vllm) or `/release_memory_occupation` (sglang) with `evict_by: sleep` (ADR-0031) | container `start`; after a sleep, `POST /wake_up` or `/resume_memory_occupation`, which a lease granted there calls first |
 | argus-http | `/health` (`vram_status`) | `POST /admin/unload` (lens has it; others add it) | first request, or `POST /admin/wake` |
 | external | `health_path` up/down; VRAM and idle from the node agent | none, or container `stop` with `evict_by: stop` (opt-in per service, and for admission an enforced policy rule) | container `start`; admission's stops are started again once no lease is active on the node (#29) |
 
@@ -220,19 +226,26 @@ whom it would ask.
   so not across a restart. A client that gives up and falls back to its local lease leaves any grant iris made to be
   reclaimed for want of a first heartbeat (below).
 - A queued request stays queued only while its client is polling it (`GET /leases/{id}?wait_s=`). One with no poll for
-  about 2 × `wait_s` is dropped, not granted.
-- A grant that receives no first heartbeat within 30 s is reclaimed.
+  about 2 × `wait_s` is dropped, not granted. `GET /leases/{id}` then returns that lease as `expired` while the broker
+  still holds it, and `404` after it is forgotten. The client re-POSTs.
+- A grant that receives no first heartbeat within 30 s is reclaimed (`expired`). A later heartbeat of that id is `404`.
+  The client re-attaches with `POST /leases` and `resume=<id>` if the work is still running.
 - A heartbeat proves the client is alive, not that it works. A grant with no GPU activity for `lease_stall_s` (30 min;
   its resident never busy or used in the last minute, no change in `progress`, `stage` or `peak_vram_mb`; for a
   target with no resident, GPU utilisation on the node) is marked stalled. While a queued lease waits on its node,
   its heartbeat replies set `yield_requested`. With `lease_stall_reclaim` it is ended `refused` ("reclaimed") once it
   has ignored that for `lease_stall_s / 2`, and a `resume` of it stays refused, so a keepalive loop that outlived its
   job cannot hold the reservation (2026-11-18: a 17 GB proof-eval lease beat for 1h38m with ComfyUI idle, blocking
-  an atlas bake).
+  an atlas bake). `lease_stall_reclaim` is off by default (ADR-0006). The reclaim
+  itself stops no process, but it ends the lease's protection: the waiting lease may then unload the job's model, or
+  stop its container where `evict_by: stop` and an enforced rule allow it. Iris cannot tell a long CPU or I/O phase from
+  a stuck client, so before turning it on, have clients with such phases send a `progress` or `stage` that changes at
+  least once every `lease_stall_s`, or release the lease for the phase.
 
 **Placement.** A lease names a target, not a host:
 
-- `comfyui`: the node(s) running ComfyUI (rtx3090).
+- `comfyui`: the node(s) running ComfyUI (rtx3090). Of several, the one with fewer jobs goes first: its granted
+  leases, or its own queue when that is longer, since a ComfyUI also runs prompts from clients that take no lease.
 - `ollama:<model>`: rtx4060 first, spill to gtx1070 when rtx4060 cannot admit it and the model fits gtx1070. Where both fit, the Ollama serving
   fewer granted leases goes first (then the one with the model loaded), so concurrent jobs spread over the two; an
   Ollama whose `/api/tags` lacks the model is skipped unless none has it. A lease that fits nowhere waits on the node
@@ -288,7 +301,7 @@ residents:                         # first matching rule wins
   training session. A window names the tenant (and optionally target or node) it is for and the class its jobs run at:
   `batch` to get through before morning, `background` to use only what is spare. Outside its window the tenant's
   leases run at the class they ask for. A window does not stop other tenants running; it only sets the
-  priority for this one. Jobs can also carry `not_before`.
+  priority for this one, and never above the tenant's class ceiling (see "Tenant manifests"). Jobs can also carry `not_before`.
 
 ## Tenant manifests
 
@@ -303,14 +316,19 @@ with the broker→agent token, and it is not on an open `/snapshot`), and a resi
 the node whose agent has its container, at that node's host and the container's published port (`port` disambiguates).
 The caller's host is never trusted, so a registration cannot point the broker, or a token, anywhere but a node. The
 admin token for `admin_auth` routes comes with the registration (`X-Argus-Admin-Token`) and goes only to that tenant's
-services. The caller token is shared and the container id (`X-Argus-Container-Id`) is the caller's word, so neither
+services. Iris sends a registered service nothing, that token included, until an operator approves its address (port
+included), container, paths and lease targets, and a change to any of them needs approving again (ADR-0025, ADR-0026).
+Registrations saved by 0.5.0 or earlier are the exception: they are approved as first placed.
+The caller token is shared and the container id (`X-Argus-Container-Id`) is the caller's word, so neither
 proves who is registering. What holds instead: a token goes only where its own sender's registration pointed it. A
 process that registered from a container gets its own token there or none, and a manifest that changes the tenant's
 residents inherits no token from the one before (an earlier sender's still goes to that sender's own container, unless
 that is on the host's network, where the manifest's port could be any process on the host). So a
 caller using another tenant's name can disturb that tenant's services, but cannot have its token sent to a container of
-the caller's choosing. Configured entries win. A sign-off (`DELETE /tenants/{t}`, sent on every client shutdown) lapses the
-registration; its services stay while their containers exist, since iris may have stopped them, and go when the
+the caller's choosing. What stays open until tenants have a credential each: a caller can replace another tenant's
+kinds, take its services out of use until the tenant registers its own manifest again, or purge it, after which an
+operator has to approve it again. Configured entries win. A
+sign-off (`DELETE /tenants/{t}`, sent on every client shutdown) lapses the registration; its services stay while their containers exist, since iris may have stopped them, and go when the
 container is removed. Agents announce themselves the same way (`POST /nodes`, with the agent token), so a new GPU host
 needs no broker config. An announcement cannot move a known node to another URL, lapsed or not (409): the node's
 services and their admin tokens would follow it, and the shared agent token does not say it is the same agent. An
@@ -370,11 +388,18 @@ broker they are refused with 403 (ADR-0013).
 
 How the client reacts to errors constrains the status codes: a 5xx, a transport error or a `404` on `POST /leases`
 makes it fall back to its local lease; any other 4xx raises in the caller. So "busy" is always `queued`, never a 4xx.
+Auth misconfiguration is explicitly a hard failure: a caller with a wrong or missing token gets 401, and writes while
+the broker has no token configured are refused with 403 (ADR-0013). These raise `BrokerError` in the caller rather
+than falling open, stopping GPU jobs so security misconfigurations are noticed and not silently bypassed.
 `LeaseRequest.priority` and `.preemptible` are `None` unless the caller set them; iris fills them from the manifest's
 kind, else `interactive` and not preemptible. For a tenant with a manifest, the kind's class (`interactive` for a kind
 it does not declare) is a ceiling: a higher class asked for is clamped down to it, so only a kind that declares
-`realtime` gets it, and a preemptible kind stays preemptible whatever the caller sends. An open policy window still
-sets the class.
+`realtime` gets it, and a preemptible kind stays preemptible whatever the caller sends. A tenant with no manifest is
+held to `unregistered_priority_ceiling` (default `interactive`) the same way, so a caller that holds only the shared
+token cannot claim `realtime`: the class a caller sends is a request iris clamps, never a grant. An open policy window
+sets the class instead, but never above either ceiling: a window matches on the tenant name the caller sends, so one
+that raised a class would hand it to any caller using that name (ADR-0030). A window may name any class, and a class
+above the ceiling gives the ceiling.
 
 ## Client: argus-cortex
 
@@ -386,8 +411,10 @@ The client lives in cortex so every service gets it through the existing `GpuCoo
   a handle with `should_yield()`, `node` and `base_url`, and runs the heartbeat in the background. An async `alease()`
   serves the FastAPI services.
 - The lease and manifest wire models live in cortex (pydantic only), so client and broker share one definition.
-- **Fails open**: if iris is unreachable, the coordinator logs a warning and falls back to `LeaseCoordinator` (or
-  `NullCoordinator`), and a target lease falls back to the caller's configured URL.
+- **Fails open**: if iris is unreachable (transport errors, 5xx, or 404), the coordinator logs a warning and falls back
+  to `LeaseCoordinator` (or `NullCoordinator`), and a target lease falls back to the caller's configured URL. The
+  fail-open guarantee does not hold for auth failures: auth misconfiguration (401/403) is a hard failure and stops GPU
+  jobs.
 
 ## Who takes which lease
 
@@ -437,9 +464,9 @@ Prometheus `/metrics` remains for Grafana.
 
 Settled 2026-11-15:
 
-- One broker; fail-open when it is down is acceptable (see Broker).
+- One broker; fail-open when it is down is acceptable (see Broker), but auth misconfiguration is a hard failure (ADR-0013).
 - ComfyUI work submitted without a lease is not gated; the comfyui adapter treats it as unannounced load.
 - Auth: a shared bearer token for callers, and a separate one for broker→agent calls. Revisit if the agent or broker
   needs per-caller identity, for example to attribute metrics.
-- Footprints are declared as `model_mb` plus `working_mb` (see Admission). cortex PR #78 has a single `vram_mb` so far; the split (as an optional `model_mb` beside the total) has been asked of cortex.
+- Footprints are declared as `model_mb` plus `working_mb` (see Admission). cortex's wire models carry the total, `vram_mb`, and an optional `model_mb` beside it; `working_mb` is the difference. A request that sends `vram_mb` without `model_mb` is counted whole as working memory: it gets no credit for a model a service already has loaded. A request that sends no figures takes both `vram_mb` and `model_mb` from its tenant's kind. Either way, an in-process lease is counted less the VRAM its tenant's own process already holds on the node (#36).
 - argus-cortex owns rollout step 1 (wire models, schema, `BrokerCoordinator`); iris starts at step 2.

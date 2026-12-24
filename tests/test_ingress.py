@@ -70,8 +70,10 @@ def test_the_scripts_name_no_absolute_path() -> None:
     """A fetch or link to "/x" would leave the prefix. Paths in prose (help text, comments) are not requests."""
     for script in ("app.js", "manage.js", "token.js"):
         src = (UI / script).read_text()
-        assert not re.findall(r"""(?:fetch|EventSource|new URL)\(\s*["'`]/""", src), script
-        assert not re.findall(r"""(?:href|src|action)\s*=\s*["'`]/(?!/)""", src), script
+        assert not re.findall(
+            r"""(?:fetch|EventSource|new URL|XMLHttpRequest\.open|Request|window\.open)\(\s*["'`]/""", src
+        ), script
+        assert not re.findall(r"""(?:href|src|action)\s*=\s*["'`]/""", src), script
 
 
 def test_ingress_lets_a_same_host_write_through_and_still_needs_the_token(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -118,6 +120,17 @@ def test_without_ingress_nothing_changed(monkeypatch: pytest.MonkeyPatch) -> Non
         ("192.0.2.4:8120", None),
         ("http://192.0.2.4:8120/", "http://192.0.2.4:8120"),
         ("none", "none"),
+        ("http://user:secret@192.0.2.4:8120/", "http://192.0.2.4:8120"),
+        ("https://user:secret@broker.example:8120", "https://broker.example:8120"),
+        ("http://user:secret@", None),
+        # A bare scheme, or a scheme whose authority is only slashes, a query or a fragment, is not an address.
+        ("http://", None),
+        ("https://", None),
+        ("http:///", None),
+        ("http:////", None),
+        ("http:///broker", None),
+        ("https://?token=1", None),
+        ("http://#pair", None),
     ],
 )
 def test_health_tells_the_dashboard_the_pairing_address(monkeypatch: pytest.MonkeyPatch, value, told) -> None:
@@ -126,4 +139,8 @@ def test_health_tells_the_dashboard_the_pairing_address(monkeypatch: pytest.Monk
     else:
         monkeypatch.setenv("IRIS_PAIRING_URL", value)
     with client(monkeypatch, ingress=True) as c:
-        assert c.get(f"{PREFIX}/health").json()["pairing_url"] == told
+        body = c.get(f"{PREFIX}/health").json()
+        assert body["pairing_url"] == told
+        dumped = str(body)
+        assert "secret" not in dumped
+        assert "user:secret" not in dumped

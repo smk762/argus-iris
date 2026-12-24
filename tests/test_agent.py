@@ -168,6 +168,18 @@ async def test_nvml_failure_keeps_idle_tracking(host) -> None:
     assert len(agent.tracker._records) == 2
 
 
+async def test_a_reused_pid_is_mapped_from_its_current_cgroup(host) -> None:
+    proc, _ = host
+    docker = FakeDocker()
+    agent = make_agent(host, docker)
+    snap = await agent.poll_once()
+    assert next(p for p in snap.processes if p.pid == 100).container == "imagegen_comfyui"
+    (proc / "100" / "cgroup").write_text("0::/user.slice/user-1000.slice/session-1.scope\n")
+    snap = await agent.poll_once()
+    reused = next(p for p in snap.processes if p.pid == 100)
+    assert reused.container is None and reused.container_id is None
+
+
 async def test_nvml_failure_keeps_the_container_and_cgroup_caches(host) -> None:
     docker = FakeDocker()
     agent = make_agent(host, docker)

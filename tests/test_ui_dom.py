@@ -309,3 +309,229 @@ def test_a_card_leaves_out_empty_values_and_says_a_buttons_hint_once_per_table(t
     assert out == [["Model", "Idle"] * 2, ["svc-err touch-hint", "svc-err touch-hint said"]]
     css = (resources.files("argus_iris") / "ui" / "app.css").read_text(encoding="utf-8")
     assert ".svc-err.touch-hint.said { position: absolute;" in css and "td[data-empty] { display: none; }" in css
+
+
+def test_dataset_enumerates_data_attributes(tmp_path: Path) -> None:
+    out = dashboard(
+        tmp_path,
+        """
+        const el = document.createElement("div");
+        el.setAttribute("data-foo-bar", "1");
+        el.dataset.baz = "2";
+        return [
+          Object.keys(el.dataset),
+          Object.entries(el.dataset),
+          { ...el.dataset },
+          Object.getOwnPropertyDescriptor(el.dataset, "missing") ?? null,
+        ];
+        """,
+    )
+    assert out == [["fooBar", "baz"], [["fooBar", "1"], ["baz", "2"]], {"fooBar": "1", "baz": "2"}, None]
+
+
+def test_concurrent_asks_of_the_same_kind_share_the_saved_token(tmp_path: Path) -> None:
+    token_url = json.dumps((tmp_path / "token.js").as_uri())
+    out = dashboard(
+        tmp_path,
+        f"""
+        const {{ askToken, clearToken }} = await import({token_url});
+        clearToken("caller");
+        const first = askToken("caller");
+        const second = askToken("caller");
+        const input = document.getElementById("token-input");
+        const form = document.getElementById("token-form");
+        const dlg = document.getElementById("token-dialog");
+        input.value = "saved-tok";
+        form.dispatch("submit", {{ submitter: {{ value: "save" }} }});
+        dlg.returnValue = "save";
+        dlg.dispatch("close");
+        return await Promise.all([first, second]);
+        """,
+    )
+    assert out == ["saved-tok", "saved-tok"]
+
+
+def test_saving_an_emptied_token_field_clears_the_stored_token(tmp_path: Path) -> None:
+    token_url = json.dumps((tmp_path / "token.js").as_uri())
+    out = dashboard(
+        tmp_path,
+        f"""
+        const {{ askToken, getToken }} = await import({token_url});
+        const before = getToken("caller");
+        const p = askToken("caller");
+        const input = document.getElementById("token-input");
+        const form = document.getElementById("token-form");
+        const dlg = document.getElementById("token-dialog");
+        input.value = "   ";
+        form.dispatch("submit", {{ submitter: {{ value: "save" }} }});
+        dlg.returnValue = "save";
+        dlg.dispatch("close");
+        const resolved = await p;
+        return [before, resolved, getToken("caller")];
+        """,
+    )
+    assert out == ["c", None, None]
+
+
+def test_a_templates_content_is_a_fragment(tmp_path: Path) -> None:
+    out = dashboard(
+        tmp_path,
+        """
+        const row = (text) => {
+          const tr = document.createElement("tr");
+          const td = document.createElement("td");
+          td.textContent = text;
+          tr.append(td);
+          return tr;
+        };
+        const tpl = document.createElement("template");
+        tpl.content.append(row("a"), row("b"));
+        const table = document.createElement("table");
+        const tbody = document.createElement("tbody");
+        table.id = "from-template";
+        table.append(tbody);
+        document.body.append(table);
+        const shown = () => rows("#from-template tbody").flat();
+        const out = {};
+
+        tbody.append(tpl.content.cloneNode(true));
+        out.append = shown();
+        tbody.replaceChildren(row("z"));
+        tbody.prepend(tpl.content.cloneNode(true));
+        out.prepend = shown();
+        tbody.replaceChildren(row("y"), row("z"));
+        tbody.insertBefore(tpl.content.cloneNode(true), tbody.rows[1]);
+        out.insertBefore = shown();
+
+        const deep = tpl.cloneNode(true);
+        tbody.replaceChildren(deep.content);
+        out.clonedTemplate = shown();
+        out.parent = tbody.rows[0]?.parentNode === tbody;
+        out.left = [deep.content.children.length, tpl.content.children.length];
+        out.shallow = [tpl.cloneNode().content.children.length, tpl.content.cloneNode().children.length];
+        return out;
+        """,
+    )
+    assert out == {
+        "append": ["a", "b"],
+        "prepend": ["a", "b", "z"],
+        "insertBefore": ["y", "a", "b", "z"],
+        "clonedTemplate": ["a", "b"],
+        "parent": True,
+        "left": [0, 2],  # inserting a fragment empties it, and the template it was cloned from keeps its rows
+        "shallow": [0, 0],
+    }
+
+
+def test_click_bubbles_honors_stop_propagation_and_binds_this(tmp_path: Path) -> None:
+    out = dashboard(
+        tmp_path,
+        """
+        const outer = document.createElement("div");
+        const inner = document.createElement("button");
+        outer.append(inner);
+        document.body.append(outer);
+        const log = [];
+        let docCount = 0;
+        let stopOuter = false;
+        inner.addEventListener("click", function () { log.push(this === inner ? "inner" : "wrong-inner"); });
+        outer.addEventListener("click", function (ev) {
+          log.push(this === outer ? "outer" : "wrong-outer");
+          if (stopOuter) ev.stopPropagation();
+        });
+        document.addEventListener("click", () => { docCount += 1; });
+        inner.click();
+        const afterBubble = { log: [...log], docCount };
+        log.length = 0;
+        stopOuter = true;
+        inner.click();
+        return { afterBubble, afterStop: { log, docCount } };
+        """,
+    )
+    assert out == {
+        "afterBubble": {"log": ["inner", "outer"], "docCount": 1},
+        "afterStop": {"log": ["inner", "outer"], "docCount": 1},
+    }
+
+
+def test_control_value_reflects_attribute_option_text_and_clones(tmp_path: Path) -> None:
+    out = dashboard(
+        tmp_path,
+        """
+        const input = document.createElement("input");
+        input.setAttribute("value", "from-attr");
+        const attrVal = input.value;
+        input.value = "updated";
+        const cloned = input.cloneNode(false).value;
+        const opt = document.createElement("option");
+        opt.textContent = "Fallback Text";
+        const optVal = opt.value;
+        return { attrVal, updated: input.value, cloned, optVal };
+        """,
+    )
+    assert out == {"attrVal": "from-attr", "updated": "updated", "cloned": "updated", "optVal": "Fallback Text"}
+
+
+def test_inner_html_parses_elements_and_template_content_and_serializes_back(tmp_path: Path) -> None:
+    out = dashboard(
+        tmp_path,
+        """
+        document.getElementById("token-btn").click();
+        const help = document.getElementById("token-help");
+        const codes = [...help.querySelectorAll("code")].map((c) => c.textContent);
+
+        const tbody = document.createElement("tbody");
+        tbody.innerHTML = '<!-- row --><tr data-id="r1"><td title="a &quot;b&quot; > c">x &amp; y</td>' +
+          '<td colspan="2"><button type="button" class="btn">Go</button><br>done</td></tr>';
+        let clicked = 0;
+        tbody.querySelector("button.btn").addEventListener("click", () => { clicked += 1; });
+        tbody.querySelector("button.btn").click();
+        const cells = tbody.rows.map((tr) => [tr.dataset.id, ...tr.cells.map((td) => [td.colSpan, td.textContent])]);
+        const title = tbody.querySelector("td").getAttribute("title");
+        const serialized = tbody.innerHTML;
+
+        const tpl = document.createElement("template");
+        tpl.innerHTML = '<tr class="from-tpl"><td>templated</td></tr>';
+        const tplDirectKids = tpl.children.length;
+        const tplHtml = tpl.innerHTML;
+        tbody.append(tpl.content.cloneNode(true));
+        const rowsAfterTpl = tbody.rows.length;
+
+        const wrap = document.createElement("div");
+        wrap.innerHTML = '<template id="nested"><span>in-content</span></template>';
+        const nested = wrap.querySelector("template#nested");
+        const nestedInfo = [nested.children.length, nested.content.querySelector("span").textContent, wrap.innerHTML];
+
+        tbody.innerHTML = "";
+        return {
+          codes,
+          helpText: help.textContent,
+          helpHtml: help.innerHTML,
+          clicked,
+          cells,
+          title,
+          serialized,
+          tplDirectKids,
+          tplHtml,
+          rowsAfterTpl,
+          nestedInfo,
+          cleared: [tbody.childNodes.length, tbody.innerHTML],
+        };
+        """,
+    )
+    assert out["codes"] == ["ARGUS_GPU_BROKER_TOKEN", "argus-iris token"]
+    assert "<code>" not in out["helpText"]
+    assert "ARGUS_GPU_BROKER_TOKEN" in out["helpText"]
+    assert "<code>ARGUS_GPU_BROKER_TOKEN</code>" in out["helpHtml"]
+    assert out["clicked"] == 1
+    assert out["cells"] == [["r1", [1, "x & y"], [2, "Godone"]]]
+    assert out["title"] == 'a "b" > c'
+    assert out["serialized"] == (
+        '<tr data-id="r1"><td title="a &quot;b&quot; > c">x &amp; y</td>'
+        '<td colspan="2"><button type="button" class="btn">Go</button><br>done</td></tr>'
+    )
+    assert out["tplDirectKids"] == 0
+    assert out["tplHtml"] == '<tr class="from-tpl"><td>templated</td></tr>'
+    assert out["rowsAfterTpl"] == 2
+    assert out["nestedInfo"] == [0, "in-content", '<template id="nested"><span>in-content</span></template>']
+    assert out["cleared"] == [0, ""]

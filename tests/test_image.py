@@ -124,6 +124,18 @@ def test_the_standalone_agent_stays_on_loopback() -> None:
     assert [n["agent_url"] for n in nodes.values()] == ["http://127.0.0.1:9110"]
 
 
+def test_the_example_llm_servers_stay_on_loopback_and_carry_what_sleep_needs() -> None:
+    """vLLM's sleep routes come with development routes no API key covers, so the example must not publish them."""
+    # Under docs/, not deploy/: these are other projects' images, which run as root, and nothing iris deploys.
+    servers = yaml.safe_load((ROOT / "docs/examples/llm-servers.compose.yaml").read_text())["services"]
+    for name, spec in servers.items():
+        assert all(p.startswith("127.0.0.1:") for p in spec["ports"]), name
+    vllm, sglang = servers["vllm"], servers["sglang"]
+    assert vllm["environment"]["VLLM_SERVER_DEV_MODE"] == "1" and "--enable-sleep-mode" in vllm["command"]
+    assert {"--enable-memory-saver", "--enable-weights-cpu-backup"} <= set(sglang["command"])
+    assert "SGLANG_ADMIN_API_KEY" in sglang["environment"]
+
+
 def _unpinned(text: str | None = None) -> list[str]:
     """Every FROM and COPY --from in the Dockerfile that names an image without a digest (stages are fine)."""
     args = dict(a.split("=", 1) for a in _instructions("ARG", text) if "=" in a)

@@ -5,9 +5,11 @@ from __future__ import annotations
 import hashlib
 import os
 import re
+import shlex
 import subprocess
 from pathlib import Path
 
+import pytest
 import yaml
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -212,8 +214,10 @@ def test_brand_runs_only_the_pinned_checker() -> None:
 
 def test_every_way_round_the_checker_pin_is_caught() -> None:
     good = {
-        "run": f'checker={CHECKER}\necho "$DH_SHARED_CHECKER_SHA256  $checker" | sha256sum --check --strict -\n'
-        'node "$checker" --check .\n'
+        "run": (
+            f'checker={CHECKER}\necho "$DH_SHARED_CHECKER_SHA256  $checker" | sha256sum --check --strict -\n'
+            'node "$checker" --check .\n'
+        )
     }
     assert _checker_step_problems({"steps": [good]}) == []
     check = 'echo "$DH_SHARED_CHECKER_SHA256  $checker" | sha256sum --check --strict -'
@@ -319,15 +323,64 @@ def test_a_tag_gets_a_github_release_after_pypi() -> None:
     assert "CHANGELOG.md" in run and "gh release create" in run and "gh release edit" in run
 
 
+def _extract_awk_program(run: str) -> str:
+    """The program of the one awk command a workflow ``run:`` block runs, as the shell would pass it: quoting is
+    parsed (``'\\''``, quoted pieces side by side, multi-line quotes), and a mention of awk in a comment or an echo
+    is no command."""
+    joined = re.sub(r"\\\n\s*", " ", run)
+    programs = []
+    buf: list[str] = []
+    for line in joined.splitlines():
+        buf.append(line)
+        try:
+            words = shlex.split("\n".join(buf), comments=True)
+        except ValueError:
+            continue
+        buf.clear()
+        starts = [i for i, w in enumerate(words) if w == "awk" and (i == 0 or words[i - 1] in ("|", "&&", "||", ";"))]
+        for i in starts:
+            args = iter(words[i + 1 :])
+            for arg in args:
+                if arg in ("-v", "-F"):
+                    next(args, None)  # the option's value
+                elif not arg.startswith("-"):
+                    programs.append(arg)
+                    break
+    if buf:
+        shlex.split("\n".join(buf), comments=True)  # raise on an unbalanced quote
+    assert len(programs) == 1, f"expected one awk command with a program, found {len(programs)} in:\n{run}"
+    return programs[0]
+
+
 def _release_notes(changelog: str, version: str) -> str:
     """The workflow's awk extraction of one version's section, run on *changelog*."""
     job = _load(WORKFLOWS / "release.yml")["jobs"]["github-release"]
     [step] = [s for s in job["steps"] if "awk" in s.get("run", "")]
-    awk = next(line for line in step["run"].splitlines() if "awk" in line).strip().removesuffix("\\").strip()
-    program = awk.split("'")[1]
+    program = _extract_awk_program(step["run"])
     return subprocess.run(
         ["awk", "-v", f"head=## [{version}]", program], input=changelog, capture_output=True, text=True, check=True
     ).stdout
+
+
+def test_extract_awk_program_handles_multiline_continuations() -> None:
+    run = (
+        "awk -v head=\"## [1.0.0]\" \\\n  'index($0, head) == 1 {found = 1; next} found' \\\n  CHANGELOG.md > notes.md"
+    )
+    assert _extract_awk_program(run) == "index($0, head) == 1 {found = 1; next} found"
+
+
+def test_extract_awk_program_handles_multiline_quoted_program() -> None:
+    run = "echo start\nawk -v head='## [1.0.0]' '\n  index($0, head) == 1 {found = 1; next}\n  found\n' CHANGELOG.md\n"
+    assert _extract_awk_program(run) == "\n  index($0, head) == 1 {found = 1; next}\n  found\n"
+
+
+def test_extract_awk_program_parses_shell_quoting_and_skips_mentions() -> None:
+    run = "echo 'awk is next' # awk 'not this'\nawk -F: '{print $1 \"'\\''\" $2}' in.txt | sort\n"
+    assert _extract_awk_program(run) == """{print $1 "'" $2}"""
+    with pytest.raises(AssertionError, match="found 0"):
+        _extract_awk_program("echo 'awk' 'x'\n")
+    with pytest.raises(ValueError, match="quotation"):
+        _extract_awk_program("awk '{print}\n")
 
 
 def test_release_notes_are_the_versions_changelog_section() -> None:
@@ -335,3 +388,21 @@ def test_release_notes_are_the_versions_changelog_section() -> None:
     assert _release_notes(changelog, "1.2.0").strip() == "- New thing"
     assert _release_notes(changelog, "9.9.9").strip() == ""  # no section: the job fails rather than publish nothing
     assert "## [Unreleased]" in (ROOT / "CHANGELOG.md").read_text()
+
+
+def test_changelog_has_no_duplicate_headings_within_a_version() -> None:
+    lines = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8").splitlines()
+    version = None
+    headings_by_version: dict[str, list[str]] = {}
+    for line in lines:
+        if line.startswith("## "):
+            version = line
+            headings_by_version.setdefault(version, [])
+        elif line.startswith("### ") and version is not None:
+            headings_by_version[version].append(line)
+
+    duplicates = {}
+    for ver, heads in headings_by_version.items():
+        if len(heads) != len(set(heads)):
+            duplicates[ver] = [h for h in heads if heads.count(h) > 1]
+    assert not duplicates, f"Duplicate headings in changelog: {duplicates}"

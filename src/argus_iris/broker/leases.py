@@ -85,7 +85,7 @@ from pydantic import BaseModel
 
 from argus_iris.broker.config import BrokerConfig
 from argus_iris.broker.policy import Policy
-from argus_iris.broker.resident_facts import ONE_PER_SERVER, no_unload
+from argus_iris.broker.resident_facts import ONE_PER_SERVER, no_unload, sleepable
 from argus_iris.models import NodeState, Resident, ResidentSource, ServiceState
 
 log = structlog.get_logger("argus_iris.leases")
@@ -109,18 +109,32 @@ def _rank(priority: str) -> int:
     return PRIORITY_CLASSES.index(priority)
 
 
-def _class_for(req: LeaseRequest, manifest: TenantManifest | None, kind: TenantKind | None) -> PriorityClass:
-    """The request's class, held to its manifest's: a registered tenant may pass a lower class, never a higher one.
+def _ceiling(manifest: TenantManifest | None, kind: TenantKind | None, unregistered: PriorityClass) -> PriorityClass:
+    """The highest class a lease of this tenant and kind may hold, whoever asks for it (ADR-0030).
 
-    The manifest's kind sets the ceiling, ``interactive`` for a kind it does not declare, so ``realtime`` is only for
-    a kind that declares it. A tenant with no manifest has no ceiling to hold it to and keeps the class it asked for.
+    The manifest's kind sets it, ``interactive`` for a kind it does not declare, so ``realtime`` is only for a kind
+    that declares it. A tenant with no manifest is held to *unregistered* (``unregistered_priority_ceiling``).
+    """
+    if manifest is None:
+        return unregistered
+    return kind.priority if kind else "interactive"
+
+
+def _clamp(priority: PriorityClass, ceiling: PriorityClass) -> PriorityClass:
+    """*priority*, or *ceiling* when it is the lower of the two."""
+    return priority if _rank(priority) >= _rank(ceiling) else ceiling
+
+
+def _class_for(
+    req: LeaseRequest, manifest: TenantManifest | None, kind: TenantKind | None, unregistered: PriorityClass
+) -> PriorityClass:
+    """The request's class, held to its ceiling: a tenant may pass a lower class, never a higher one.
+
+    The class a caller asks for is a request iris clamps, never a grant. A caller that asks for none gets its kind's
+    class, else ``interactive``, clamped the same way.
     """
     default: PriorityClass = kind.priority if kind else "interactive"
-    if req.priority is None:
-        return default
-    if manifest is None:
-        return req.priority
-    return req.priority if _rank(req.priority) >= _rank(default) else default
+    return _clamp(req.priority or default, _ceiling(manifest, kind, unregistered))
 
 
 class LeaseRecord(BaseModel):
@@ -302,11 +316,17 @@ def candidates(
     config: BrokerConfig,
     nodes: dict[str, NodeState],
     load: Mapping[str, int] | None = None,
+    *,
+    local: bool = True,
 ) -> tuple[list[Candidate], str | None]:
     """Where *rec* could run, best first, or ``([], why)`` when nowhere.
 
     *load* counts the granted leases on each service: of two that are up and have the model, the one serving fewer
     goes first, ahead of the one that has it loaded already (a load costs seconds, waiting behind a job far more).
+    A ComfyUI's own queue counts too, where it is longer than its leases.
+    *local* is whether the caller reached the broker over loopback: one that did not is never placed on a service
+    whose port is published only on the broker's loopback, where the lease's ``base_url`` would point the caller at
+    itself (ADR-0028).
     """
     wanted = constraints.node
     if rec.target == IN_PROCESS:
@@ -320,9 +340,21 @@ def candidates(
     name = target_service(rec.target)
     # A service no operator has approved is one iris does not manage yet: it gets no lease placed on it (ADR-0025).
     services = [s for s in config.services if s.answers(name) and not s.pending]
-    services = [s for s in services if (not wanted or s.node == wanted) and _meets(nodes.get(s.node), constraints)]
+    services = [
+        s
+        for s in services
+        if s.node in config.nodes and (not wanted or s.node == wanted) and _meets(nodes.get(s.node), constraints)
+    ]
     if not services:
         return [], f"no configured service serves {rec.target}" + (f" on {wanted}" if wanted else "")
+    if not local:
+        reachable = [s for s in services if not s.this_machine_only]
+        if not reachable:
+            return [], (
+                f"{services[0].id} is published only on the broker machine's loopback, and this caller is not on "
+                "that machine: publish its port on the LAN"
+            )
+        services = reachable
     model = _model_key(target_model(rec.target))
     load = load or {}
 
@@ -338,10 +370,19 @@ def candidates(
     if model and not all(lacks(s) for s in services):  # none has it: leave them all, the caller may mean to pull
         services = [s for s in services if not lacks(s)]
 
+    def busy(svc) -> int:
+        """The jobs on *svc*: its granted leases, or its own queue when that is longer. A ComfyUI also runs prompts
+        from clients that take no lease, and its queue is the only place they show (#27). A lease holder's prompt is
+        in that queue too, so the two are not added."""
+        st, leases = state_of(svc), load.get(svc.id, 0)
+        if svc.adapter != "comfyui" or st is None:
+            return leases
+        return max(leases, (st.queue_running or 0) + (st.queue_pending or 0))
+
     def order(svc) -> tuple[bool, int, bool]:
         state, st = nodes.get(svc.node), state_of(svc)
         warm = bool(model and state and any(r.service == svc.id and model in _model_keys(r) for r in state.residents))
-        return (not (st and st.up), load.get(svc.id, 0), not warm)  # stable sort keeps config order within a group
+        return (not (st and st.up), busy(svc), not warm)  # stable sort keeps config order within a group
 
     services.sort(key=order)
     return [Candidate(s.node, config.nodes[s.node].gpu, s.base_url, s.id) for s in services], None
@@ -377,6 +418,7 @@ class LeaseBook:
         self.leases: dict[str, LeaseRecord] = {}
         self._by_request: dict[tuple[str, str], str] = {}
         self._constraints: dict[str, GpuConstraints] = {}  # per lease: the manifest's, merged with the request's
+        self._remote: set[str] = set()  # leases whose caller did not reach the broker over loopback (ADR-0028)
         self._waiters: dict[str, asyncio.Event] = {}
         self.ended: Counter[tuple[str, str, str]] = Counter()  # (tenant, kind, how it ended) -> count
         # Admission. *evict* is asked to evict residents for a lease and must call evictions_done when finished.
@@ -417,18 +459,19 @@ class LeaseBook:
 
     # --- requests ------------------------------------------------------------------------------------------------
 
-    def request(self, req: LeaseRequest) -> LeaseRecord:
+    def request(self, req: LeaseRequest, *, local: bool = True) -> LeaseRecord:
+        """File *req*. *local* is whether the caller reached the broker over loopback (see :func:`candidates`)."""
         now = self._clock()
         if req.resume:
             if req.resume in self._reclaimed:
                 return self._refuse_reclaimed(req, now)
-            return self._resume(req, now)
+            return self._resume(req, now, local=local)
         if req.request_id and (known := self._by_request.get((req.tenant, req.request_id))) in self.leases:
             rec = self.leases[known]
             rec.last_poll = now
             return rec
 
-        rec = self._record(req, uuid.uuid4().hex, now)
+        rec = self._record(req, uuid.uuid4().hex, now, local=local)
         if req.request_id:
             self._by_request[(req.tenant, req.request_id)] = rec.lease_id
         if rec.deadline and rec.deadline <= now:
@@ -440,7 +483,9 @@ class LeaseBook:
             self._serve_queue(now)
         return rec
 
-    def _record(self, req: LeaseRequest, lease_id: str, now: datetime, **override: object) -> LeaseRecord:
+    def _record(
+        self, req: LeaseRequest, lease_id: str, now: datetime, *, local: bool = True, **override: object
+    ) -> LeaseRecord:
         """A queued record for *req*, its unset fields filled from the tenant manifest's kind, and filed."""
         manifest = self.tenants.get(req.tenant)
         kind = manifest.kind_for(req.kind) if manifest else None
@@ -456,7 +501,7 @@ class LeaseBook:
             # The caller's figure wins; a caller that sends none gets its manifest's declared footprint.
             "vram_mb": req.vram_mb or (kind.vram_mb if kind else 0),
             "model_mb": req.model_mb if req.vram_mb else (kind.model_mb if kind else None),
-            "priority": _class_for(req, manifest, kind),
+            "priority": _class_for(req, manifest, kind, self.config.unregistered_priority_ceiling),
             # A preemptible kind stays preemptible: a caller can opt in, never out.
             "preemptible": bool(kind and kind.preemptible)
             or (req.preemptible if req.preemptible is not None else False),
@@ -468,15 +513,20 @@ class LeaseBook:
             "wait_s": req.wait_s,
         }
         constraints = _merge(kind.constraints if kind else GpuConstraints(), req.constraints)
-        # An open policy window sets the tenant's class (DESIGN.md, "windows"), whatever the caller asked for.
+        # An open policy window sets the tenant's class (DESIGN.md, "windows"), whatever the caller asked for, but
+        # never above the ceiling: a window matches on a tenant name the caller sends (ADR-0030).
         window = self.policy.window_class(
             req.tenant, fields["target"], constraints.node or (manifest.node if manifest else None), now
         )
         if window:
-            fields["window"], fields["priority"] = window
+            ceiling = _ceiling(manifest, kind, self.config.unregistered_priority_ceiling)
+            fields["window"], fields["priority"] = window[0], _clamp(window[1], ceiling)
         rec = LeaseRecord(**(fields | override))
         self.leases[lease_id] = rec
         self._constraints[lease_id] = constraints
+        self._remote.discard(lease_id)
+        if not local:
+            self._remote.add(lease_id)
         return rec
 
     def _not_owner(self, req: LeaseRequest) -> None:
@@ -497,7 +547,7 @@ class LeaseBook:
             self._end(rec, "refused", now, reason=self._reclaimed[req.resume][1])
         return rec
 
-    def _resume(self, req: LeaseRequest, now: datetime) -> LeaseRecord:
+    def _resume(self, req: LeaseRequest, now: datetime, *, local: bool = True) -> LeaseRecord:
         """Re-attach running work under its old id: granted at once, whatever the book says (DESIGN.md, API)."""
         assert req.resume
         self._not_owner(req)
@@ -505,7 +555,7 @@ class LeaseBook:
         if rec is not None and rec.state == "granted":
             self._beat(rec, now)
             return rec
-        rec = self._record(req, req.resume, now, resumed=True, not_before=None, deadline=None)
+        rec = self._record(req, req.resume, now, local=local, resumed=True, not_before=None, deadline=None)
         cands, why = self._candidates(rec)  # the work is already running: account for it where it is likeliest
         self._grant(rec, now, cands[0] if cands else None, why=why)
         self._beat(rec, now)  # the work is running: it has, in effect, just heartbeaten
@@ -521,6 +571,7 @@ class LeaseBook:
             self.config,
             self._nodes(),
             Counter(self._services.get(o.lease_id) for o in self._granted()),
+            local=rec.lease_id not in self._remote,
         )
 
     def _granted(self) -> list[LeaseRecord]:
@@ -549,6 +600,8 @@ class LeaseBook:
         # Until the first heartbeat a grant lives only FIRST_BEAT_S (or half its TTL, if longer, so a client that
         # beats every ttl/3 is never reclaimed early).
         rec.expires_at = now + timedelta(seconds=min(rec.ttl_s, max(FIRST_BEAT_S, rec.ttl_s / 2)))
+        # A resumed lease may have been on a service before it ended: it is where this grant puts it, or nowhere.
+        self._services.pop(rec.lease_id, None)
         if where:
             self._services[rec.lease_id] = where.service
             key = (where.node, self._use_key(rec) if where.service else _model_key(target_model(rec.target)) or "")
@@ -594,6 +647,16 @@ class LeaseBook:
         ready.sort(key=lambda r: (aged(r), asked_for(r), holding[r.tenant], r.created_at))
         return ready
 
+    def _reserve(self, reserved: Counter[str], rec: LeaseRecord, node: str) -> None:
+        """Hold back what *rec* will take on *node*, not its full ``vram_mb``.
+
+        Admission fits a lease with :func:`_need`: the working set when its model is already resident, less memory
+        its tenant already holds. Reserving the full footprint keeps a smaller lease behind it off that room, or
+        sends it to evict for memory this one will not use.
+        """
+        state = self._nodes().get(node)
+        reserved[node] += _need(rec, state, self._granted(), self._leaving()) if state is not None else rec.vram_mb
+
     def _serve_queue(self, now: datetime) -> None:
         told = dict(self._yield_by)  # grace clocks already running
         self._withdraw_asks()
@@ -606,7 +669,7 @@ class LeaseBook:
                 continue
             if rec.lease_id in self._evicting:
                 if rec.node:
-                    reserved[rec.node] += rec.vram_mb
+                    self._reserve(reserved, rec, rec.node)
                 continue
             self._admit(rec, now, reserved)
         self._withdraw_asks()  # a waiter granted or moved to another node in this pass
@@ -653,7 +716,7 @@ class LeaseBook:
             self._withdraw_asks(covered=rec.lease_id)  # the plan makes room with every lease still granted
             rec.node = c.node
             self._say(rec, f"evicting {', '.join(v.id.split('/', 1)[1] for v in victims)} on {c.node} for {short} MB")
-            reserved[c.node] += rec.vram_mb
+            self._reserve(reserved, rec, c.node)
             log.info("admission_evicting", lease=rec.lease_id, node=c.node, short_mb=short, residents=ids)
             try:
                 self._evict(rec.lease_id, ids)
@@ -671,14 +734,17 @@ class LeaseBook:
         def still_short(c: Candidate) -> int:
             """What the node would still lack once the leases granted on it are released: wait where that frees it."""
             state = nodes[c.node]
-            _, admissible = _fit(c.node, state, rec, granted, reserved[c.node], leaving)
-            held = sum(_need(o, state, granted, leaving) for o in granted if o.node == c.node)
-            return max(0, _need(rec, state, granted, leaving) - (admissible or 0) - held)
+            need = _need(rec, state, granted, leaving)
+            if state.ledger is None:
+                return need
+            # _fit clamps remaining room to 0, which would hide how far over the ledger already is. After the
+            # granted leases leave, only the queue head's reservation still holds.
+            return max(0, need - max(0, state.ledger.admissible_mb - reserved[c.node]))
 
         first = min(cands, key=still_short)  # ties keep placement order
         _, admissible = _fit(first.node, nodes.get(first.node), rec, granted, reserved[first.node], leaving)
         rec.node = first.node
-        reserved[first.node] += rec.vram_mb  # the head's reservation: nothing lower takes this node's memory
+        self._reserve(reserved, rec, first.node)  # the head's reservation: nothing lower takes what it will use
         self._say(
             rec,
             f"waiting for {_need(rec, nodes[first.node], granted, leaving) - (admissible or 0)} MB on {first.node}: "
@@ -841,7 +907,7 @@ class LeaseBook:
         how = "yield + evict" if victims else "yield"
         then = f", then evict {', '.join(v.id.split('/', 1)[1] for v in victims)}" if victims else ""
         rec.node = where.node
-        reserved[where.node] += rec.vram_mb
+        self._reserve(reserved, rec, where.node)
         who = ", ".join(f"{o.tenant}/{o.kind} ({o.priority})" for o in asked)
         self._say(rec, f"waiting on {where.node}: {how}: asked {who} to yield{then}")
         return True
@@ -978,6 +1044,7 @@ class LeaseBook:
                 or (r.tenant is not None and r.tenant == rec.tenant)  # the tenant's own: evicting it is self-defeating
                 # Nor stop the very server the lease is to call.
                 or (no_unload(r) and (r.service == where.service or not self._stoppable(r)))
+                or (sleepable(r) and r.service == where.service)  # nor put it to sleep
                 or wanted in _model_keys(r)  # it has the model this lease is for
                 or (not freed_up and (r.busy or r.idle_s is None or r.idle_s < self.config.admission_min_idle_s))
                 or r.id in busy
@@ -1256,6 +1323,7 @@ class LeaseBook:
         self.leases.pop(rec.lease_id, None)
         self._services.pop(rec.lease_id, None)
         self._constraints.pop(rec.lease_id, None)
+        self._remote.discard(rec.lease_id)
         self._owner[rec.lease_id] = (rec.tenant, now)
         self._would = {pair for pair in self._would if rec.lease_id not in pair}
         # Only its own entry: a resumed record carries its request_id without owning it, and a newer lease made under
@@ -1291,6 +1359,10 @@ class LeaseBook:
         return self.get(lease_id)
 
     # --- views ---------------------------------------------------------------------------------------------------
+
+    def service_of(self, lease_id: str) -> str | None:
+        """The service a granted lease was placed on; None for an in-process lease or one placed nowhere."""
+        return self._services.get(lease_id)
 
     def _use_key(self, rec: LeaseRecord) -> str:
         placed = self._services.get(rec.lease_id)
@@ -1343,5 +1415,14 @@ def _client_peak(rec: LeaseRecord, mb: int) -> None:
 
 
 def _merge(base: GpuConstraints, over: GpuConstraints) -> GpuConstraints:
-    """The manifest kind's constraints, with any the request sets taking precedence."""
-    return base.model_copy(update=over.model_dump(exclude_none=True))
+    """The manifest kind's constraints, tightened by the request's but never loosened.
+
+    The manifest is a floor: a request may add a constraint the kind leaves unset or raise ``min_cc``, but cannot move
+    a pinned ``node``, lower ``min_cc`` or drop ``bf16``.
+    """
+    floors = [cc for cc in (base.min_cc, over.min_cc) if cc is not None]
+    return GpuConstraints(
+        node=base.node if base.node is not None else over.node,
+        min_cc=max(floors) if floors else None,
+        bf16=True if (base.bf16 or over.bf16) else (base.bf16 if base.bf16 is not None else over.bf16),
+    )

@@ -17,9 +17,9 @@ anyio==4.16.0 \
     #   fastapi
     #   httpx
     #   starlette
-argus-cortex==0.22.0 \
-    --hash=sha256:3173aa450811ed32c8bd24992126879a9fcf3415751a8eb1d43e9cfbfea4c0a4 \
-    --hash=sha256:cfcbd42c09d09ce4bab7363edb7825a8bbbff803bc45c3d631f1e30fce2dbf26
+argus-cortex==0.23.0 \
+    --hash=sha256:d14b36092f428e0ba2161895acbc76e5eeb0b802e5cddaba1ef975edcbf6f1ce \
+    --hash=sha256:ec06c7f9c40cc73a9817e54132f31ffb17c6f55e03034508b0b9025c3f718185
     # via argus-iris (pyproject.toml)
 certifi==2026.11.20 \
     --hash=sha256:7422df25243767b9877031a2248cb14d09ddac9beee846f4cef3d5c9191d488f \

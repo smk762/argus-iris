@@ -117,7 +117,8 @@ To update that agent, or to move this machine to $broker: docker rm -f $name, th
     esac
     agent_url=http://$address:$port
     # One object per node, "name" first and "agent_url" next (models.NodeState).
-    nodes=$(curl -fsS -m 5 "$broker/nodes" | tr -d ' \n') || die "cannot list the broker's nodes"
+    nodes=$(curl -fsS -m 5 "$broker/nodes") || die "cannot list the broker's nodes"
+    nodes=$(printf '%s' "$nodes" | tr -d ' \n')
     case $nodes in
     *"\"name\":\"$node\",\"agent_url\":\"$agent_url\""*) ;; # this machine, joined before
     *"\"name\":\"$node\","*)
@@ -126,10 +127,34 @@ at an old address, forget it first on the dashboard's Manage tab."
         ;;
     esac
 
-    version=$(curl -fsS -m 5 "$broker/health" | sed -n 's/.*"version": *"\([0-9]*\.[0-9]*\.[0-9]*\)".*/\1/p')
-    image=$IMAGE_REPO:${IRIS_TAG:-${version:-latest}}
+    # The agent runs the broker's release. `latest` may be another one, so it is never a silent stand-in for a version
+    # that could not be read (no reply, or a development build's version).
+    tag=${IRIS_TAG:-}
+    if [ -z "$tag" ]; then
+        health=$(curl -fsS -m 5 "$broker/health") || die "cannot read the broker's version from $broker/health.
+Set IRIS_TAG to the image tag the agent should run (the broker's release)."
+        tag=$(printf '%s' "$health" | sed -n 's/.*"version": *"\([0-9]*\.[0-9]*\.[0-9]*\)".*/\1/p')
+        [ -n "$tag" ] || die "the broker at $broker does not say which release it runs.
+Set IRIS_TAG to the image tag the agent should run (the broker's release)."
+    fi
+    image=$IMAGE_REPO:$tag
     check_gpu_in_docker "$image"
 
+    # The token goes in on standard input and stays in a volume, so `docker inspect` does not show it (ADR-0029).
+    secrets=$name-token
+    status=0
+    docker run --rm "$image" argus-iris agent-token --help >/dev/null 2>&1 || status=$?
+    case $status in 0 | 2) ;; *) die "could not run $image (docker run exited $status)" ;; esac
+    if [ "$status" = 0 ]; then # 2: no such command, a release from before it
+        printf '%s\n' "$token" | docker run --rm -i --user root --cap-drop ALL --network none \
+            -v "$secrets:/etc/argus/iris-agent" "$image" argus-iris agent-token >/dev/null ||
+            die "could not save the agent token in the Docker volume $secrets"
+        set -- -v "$secrets:/etc/argus/iris-agent:ro" -e IRIS_AGENT_TOKEN_FILE=/etc/argus/iris-agent/token
+    else
+        say "This broker's release keeps the agent token in the container's environment (docker inspect shows it)."
+        say "To change that, update the broker, remove this agent (docker rm -f $name) and run this again."
+        set -- -e IRIS_AGENT_TOKEN
+    fi
     # The same container the dashboard's "Add a GPU host" command starts (ui/pair.js). The port is published on one
     # address only: the agent holds the Docker socket.
     say "Starting the agent as $node, listening on $address:$port only."
@@ -140,11 +165,12 @@ at an old address, forget it first on the dashboard's Manage tab."
         -v /var/run/docker.sock:/var/run/docker.sock -v /sys/fs/cgroup:/sys/fs/cgroup:ro \
         -e NVIDIA_DRIVER_CAPABILITIES=utility,compute \
         -e "IRIS_AGENT_NODE=$node" \
-        -e IRIS_AGENT_TOKEN \
+        "$@" \
         -e "IRIS_BROKER_URL=$broker" \
         -e "IRIS_AGENT_URL=$agent_url" \
         "$image" argus-iris agent >/dev/null || {
         docker rm -f "$name" >/dev/null 2>&1 || true
+        docker volume rm "$secrets" >/dev/null 2>&1 || true
         die "Docker could not start the agent (see above). Is $address one of this machine's addresses?"
     }
 
@@ -153,6 +179,7 @@ at an old address, forget it first on the dashboard's Manage tab."
     wait_for "$broker/health" "\"$(printf '%s' "$node" | sed 's/\./\\./g')\": *true" || {
         docker logs --tail 20 "$name" >&2 || true
         docker rm -f "$name" >/dev/null 2>&1 || true # so that running this again works
+        docker volume rm "$secrets" >/dev/null 2>&1 || true
         die "the broker cannot read $node, so the agent was removed again. The log above says why.
 announce_failed: a firewall on the broker's machine is blocking port ${broker##*:}. Otherwise check that the broker
 can reach $address:$port, and see docs/operating.md, \"Pairing a GPU machine\".
@@ -388,9 +415,22 @@ main() {
             eval "${1#--}=\$2"
             shift
             ;;
+        --token-file)
+            [ $# -ge 2 ] || die "$1 needs a value"
+            if [ "$2" = - ]; then
+                token=$(cat)
+            else
+                [ -r "$2" ] || die "cannot read token file: $2"
+                token=$(cat "$2")
+            fi
+            token=$(printf '%s' "$token" | tr -d '\r\n')
+            [ -n "$token" ] || die "token file is empty: $2"
+            shift
+            ;;
         -h | --help)
             say "install.sh [--lan|--local] [--broker-only] [--dir DIR] [--address IP]"
-            say "install.sh agent --broker URL --token TOKEN [--node NAME] [--address IP]"
+            say "install.sh agent --broker URL [--token-file FILE | --token TOKEN] [--node NAME] [--address IP]"
+            say "  (prefer IRIS_AGENT_TOKEN or --token-file FILE so the pairing token stays out of argv)"
             return
             ;;
         *) die "unknown option $1 (see --help)" ;;

@@ -150,14 +150,14 @@ The multi-host agent listens on the LAN and holds the Docker socket:
 
 ```bash
 git clone https://github.com/smk762/argus-iris && cd argus-iris
-cp deploy/.env.example deploy/.env               # set IRIS_AGENT_NODE, IRIS_AGENT_TOKEN and HOST_IP (this host's LAN IP)
+cp deploy/.env.example deploy/.env               # set IRIS_AGENT_NODE and HOST_IP (this host's LAN IP)
 cp deploy/iris.example.yaml deploy/iris.yaml     # your nodes and services: every setting, explained
 docker compose up -d                             # broker and agent on this host; `docker compose up -d iris-agent` elsewhere
 ```
 
 Leases, tenant registration and the dashboard's warm and evict buttons need tokens. This broker reads them from a
 broker-only file, `/etc/argus/iris/broker.env` (root, group 8120, mode 640), never from its container environment;
-[docs/operating.md "Tokens"](https://github.com/smk762/argus-iris/blob/dev/docs/operating.md#tokens) has the two commands. (The standalone compose file
+[docs/operating.md "Tokens"](https://github.com/smk762/argus-iris/blob/dev/docs/operating.md#tokens) has the commands, and the agent's own token file. (The standalone compose file
 has the broker generate its own instead.) Without that file the broker still starts and the dashboard and reads
 work, but those routes answer 403 (ADR-0013). Read [SECURITY.md](https://github.com/smk762/argus-iris/blob/dev/SECURITY.md) before you expose either port: the
 agent holds the Docker socket.

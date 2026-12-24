@@ -191,7 +191,7 @@
           </div>
           </div>
           <p class="meta">The agent token lets an agent announce itself. It is not the token services use, and not the
-            operator token; the command never holds those. Add <code>-e IRIS_AGENT_MANAGE_LABEL=1</code> to let iris start
+            operator token; the command never holds those. Add <code>-e IRIS_AGENT_MANAGE_LABEL=1</code> to the second line, before the image name, to let iris start
             and stop containers on that machine labelled <code>argus.iris.manage=true</code>.</p>
           <p class="meta">If the machine will run services with an admin token, press Approve for it under
             <a href="#services">Services</a> once it shows up. Until then iris sends it none.</p>
@@ -452,6 +452,10 @@ residents:
           <span class="hint" id="node-reserve-hint">VRAM iris never hands out, e.g. what the desktop display uses.</span>
           <span class="error-msg" id="node-reserve-error">Error: a whole number of MB, 0 or more.</span>
         </div>
+      </div>
+      <div class="field">
+        <label class="check"><input type="checkbox" name="same_machine" aria-describedby="node-same-hint"> This agent runs on the same machine as iris</label>
+        <span class="hint" id="node-same-hint">Lets iris use services published only on 127.0.0.1. Leave it off for another machine, even one reached through a tunnel.</span>
       </div>
       <div class="probe" id="node-probe" role="status" hidden></div>
       <p class="form-error" id="node-error" role="alert" tabindex="-1" hidden></p>

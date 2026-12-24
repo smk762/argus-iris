@@ -34,6 +34,10 @@ are handed over one at a time (#6).
   warmed again (the agent starts it) once no lease is active on its node and the node can admit it. A llama-server
   that is not a router, a vLLM and an SGLang are treated the same way: iris calls no unload route on them. A pinned
   llama-cpp, vllm or sglang resident is never evicted, but iris does not restore one.
+- **A vLLM or SGLang with** ``evict_by: sleep`` (ADR-0031) is evicted like any resident with an adapter route:
+  idle-kill puts it to sleep, its weights in host RAM. Asleep is as far as it goes: ``unload_after`` does nothing to
+  it. A lease granted on it wakes it (``Broker.wake_for``), and one admission put to sleep is woken like one it
+  stopped.
 """
 
 from __future__ import annotations
@@ -48,7 +52,7 @@ from argus_cortex import utc_now
 
 from argus_iris.broker.config import ServiceConfig
 from argus_iris.broker.policy import Policy, ResidentRule
-from argus_iris.broker.resident_facts import RESIDUAL_SLACK_MB, no_unload, on_gpu
+from argus_iris.broker.resident_facts import RESIDUAL_SLACK_MB, no_unload, on_gpu, sleepable
 from argus_iris.models import NodeState, Resident, ResidentPolicy, ResidentSource
 
 if TYPE_CHECKING:
@@ -196,7 +200,14 @@ class Residency:
             # restart would throw the warm copy away, so only once the service has unloaded it fully.
             # Not a server iris has no unload route for: something else put it to sleep, and here "unload" would be
             # a container stop.
-            if not fixed and rule.unload_after is not None and rule.idle_kill is not None and idle is not None:
+            # Nor one iris put to sleep itself: it has no unload, and asleep is as far as it goes.
+            if (
+                not fixed
+                and not sleepable(r)
+                and rule.unload_after is not None
+                and rule.idle_kill is not None
+                and idle is not None
+            ):
                 left_s = rule.idle_kill + rule.unload_after - idle
                 if left_s <= 0:
                     return "unload", "on the CPU past unload_after: unload fully"
@@ -362,13 +373,18 @@ class Residency:
             if v.next == "restart":
                 if svc is None or not svc.container or (r.node, svc.container) in restarted:
                     continue
-                # A restart takes every resident of the container with it (Ollama's models share one): never while
-                # another of them is pinned, busy or under a lease.
-                if any(
-                    o.id != r.id and (o.busy or (o.policy and o.policy.pinned) or self.broker.leases.in_use(o))
-                    for o in self.broker.residents()
-                    if o.node == r.node and o.service == r.service
-                ):
+                if self._restart_shared(r, svc.container):
+                    continue
+                # The verdict is as old as the last poll, and work reaches a ComfyUI with no lease: read the node again
+                # and restart only what is still due. A job that arrives after this read is still lost.
+                try:
+                    await self.broker.refresh(r.node)
+                except LookupError:  # state.UnknownNode: forgotten meanwhile
+                    continue
+                fresh = next((o for o in self.broker.residents() if o.id == r.id), None)
+                still_due = fresh is not None and fresh.policy is not None and fresh.policy.next == "restart"
+                if not still_due or self._restart_shared(fresh, svc.container):
+                    log.info("residency_restart_called_off", resident=r.id, container=svc.container)
                     continue
                 restarted.add((r.node, svc.container))
             outcome = "ok"
@@ -391,6 +407,16 @@ class Residency:
                 log.warning("residency_failed", resident=r.id, action=v.next, error=str(exc))
             self.actions[(r.node, v.next, outcome)] += 1
             log.info("residency_action", resident=r.id, action=v.next, outcome=outcome, note=v.note, idle_s=v.idle_s)
+
+    def _restart_shared(self, r: Resident, container: str) -> bool:
+        """A restart takes every resident of the container with it (Ollama's models or co-located services can share
+        one): never while another of them is pinned, busy or under a lease."""
+        return any(
+            o.id != r.id and (o.busy or (o.policy and o.policy.pinned) or self.broker.leases.in_use(o))
+            for o in self.broker.residents()
+            if o.node == r.node
+            and (o.service == r.service or ((osvc := self._service(o)) is not None and osvc.container == container))
+        )
 
     async def _rewarm(self, now: datetime) -> None:
         """Start again what admission stopped for room, once no lease is active on its node. The warm itself refuses

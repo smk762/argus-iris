@@ -287,6 +287,10 @@ async def event_stream(
                 yield chunk
 
 
+def _env_token(name: str) -> str:
+    return os.environ.get(name, "").strip()
+
+
 def _from_loopback(request: Request) -> bool:
     """Whether the caller is on the broker's own loopback, so a 127.0.0.1 URL means the same machine to both."""
     return is_loopback(request.client.host) if request.client else False
@@ -381,8 +385,8 @@ def create_app(
             "report_only": report_only(),
             # Whether the broker has a caller token, so the dashboard knows if its write buttons can work. Never
             # the value.
-            "caller_token": bool(os.environ.get(config.caller_token_env, "").strip()),
-            "operator_token": bool(os.environ.get(config.operator_token_env, "").strip()),
+            "caller_token": bool(_env_token(config.caller_token_env)),
+            "operator_token": bool(_env_token(config.operator_token_env)),
             # A proxy in front adds the tokens (IRIS_INGRESS): the dashboard need not ask for them. Grants nothing.
             "ingress": behind_ingress,
             # Where another machine reaches this broker, when the operator's setup knows better than the browser.
@@ -443,7 +447,7 @@ def create_app(
         """Every route that changes something needs the caller token, and is closed while it is unset (ADR-0013).
         Closed is a 403, not cortex bearer()'s 503: cortex's client reads a 5xx as "broker down" and runs the work
         through its fallback, where a 4xx surfaces the misconfiguration to the caller."""
-        token = os.environ.get(config.caller_token_env, "")
+        token = _env_token(config.caller_token_env)
         if not token:
             raise HTTPException(403, f"this route is closed: {config.caller_token_env} is not set on the broker")
         if not check_bearer(authorization, token):
@@ -459,7 +463,7 @@ def create_app(
     def check_operator(authorization: str | None) -> None:
         """The /operator routes change iris's own services and nodes, and probe where they are told: the operator
         token, which callers never hold, and closed while it is unset (ADR-0015)."""
-        token = os.environ.get(config.operator_token_env, "")
+        token = _env_token(config.operator_token_env)
         if not token:
             raise HTTPException(403, f"this route is closed: {config.operator_token_env} is not set on the broker")
         if not check_bearer(authorization, token):
@@ -468,11 +472,7 @@ def create_app(
     def check_reader(authorization: str | None) -> None:
         """The config, policy, registry and tenant manifests say how this install is put together: the caller or the
         operator token (ADR-0024), and closed while neither is set."""
-        held = [
-            t
-            for name in (config.caller_token_env, config.operator_token_env)
-            if (t := os.environ.get(name, "").strip())
-        ]
+        held = [t for name in (config.caller_token_env, config.operator_token_env) if (t := _env_token(name))]
         if not held:
             raise HTTPException(
                 403, f"this route is closed: neither {config.caller_token_env} nor {config.operator_token_env} is set"
@@ -601,7 +601,7 @@ def create_app(
     ) -> dict:
         """An agent announces its node. Authenticated with the agent token, so only an agent that already holds the
         secret the broker sends to agents can add one. 409 when the name is held at another URL, lapsed or not."""
-        token = os.environ.get(config.agent_token_env, "")
+        token = _env_token(config.agent_token_env)
         if not token:
             raise HTTPException(403, f"node announcements are disabled: {config.agent_token_env} is not set")
         scheme, _, presented = (authorization or "").partition(" ")
@@ -782,14 +782,18 @@ def create_app(
         return list(leases.tenants.values())
 
     @app.post("/leases", response_model=LeaseStatus)
-    async def request_lease(req: LeaseRequest, authorization: str | None = Header(default=None)) -> LeaseStatus:
+    async def request_lease(
+        req: LeaseRequest, request: Request, authorization: str | None = Header(default=None)
+    ) -> LeaseStatus:
         check_caller(authorization)
         try:
-            rec = leases.request(req)
+            # A caller off the broker's loopback is not placed on a loopback-only service (ADR-0028).
+            rec = leases.request(req, local=_from_loopback(request))
         except LeaseConflict as exc:
             raise HTTPException(409, str(exc)) from exc
         if rec.state == "queued" and req.wait_s > 0:
             rec = await leases.wait(rec.lease_id, min(req.wait_s, MAX_WAIT_S)) or rec
+        await broker.wake_for(rec)  # a server iris put to sleep answers nothing until woken (ADR-0031)
         return status_of(rec)
 
     @app.get("/leases", response_model=list[ListedLease])
@@ -805,10 +809,17 @@ def create_app(
         return listed(leases, sorted((r for r in leases.active() if r.state == "queued"), key=lambda r: r.created_at))
 
     @app.get("/leases/{lease_id}", response_model=LeaseStatus)
-    async def get_lease(lease_id: str, wait_s: float = Query(0.0, ge=0)) -> LeaseStatus:
+    async def get_lease(
+        lease_id: str, wait_s: float = Query(0.0, ge=0), authorization: str | None = Header(default=None)
+    ) -> LeaseStatus:
+        """Open to read, like ``GET /leases``. Only a poll with the caller token, which cortex's client sends, wakes
+        the server the lease was granted on (ADR-0031): anyone else's would act on a GPU server through a read."""
         rec = await leases.wait(lease_id, min(wait_s, MAX_WAIT_S))
         if rec is None:
             raise HTTPException(404, f"no lease {lease_id!r}")
+        token = _env_token(config.caller_token_env)
+        if token and check_bearer(authorization, token):
+            await broker.wake_for(rec)
         return status_of(rec)
 
     @app.post("/leases/{lease_id}/heartbeat", response_model=HeartbeatReply)

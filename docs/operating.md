@@ -27,7 +27,8 @@ IRIS_AGENT_NODE=rtx3090 IRIS_AGENT_TOKEN=... IRIS_AGENT_CONTAINERS=comfyui argus
 
 It listens on localhost unless `IRIS_AGENT_HOST` is set (the broker: `IRIS_HOST`; compose: `HOST_IP`).
 The agent needs `pid: host`, `cgroup: host`, NVML, the Docker socket and `/sys/fs/cgroup` read-only. Container actions are disabled
-unless `IRIS_AGENT_TOKEN` is set, and apply only to containers in `IRIS_AGENT_CONTAINERS`.
+unless the agent has a token, and apply only to containers in `IRIS_AGENT_CONTAINERS`. The token is `IRIS_AGENT_TOKEN`, or
+better, in a file that `IRIS_AGENT_TOKEN_FILE` names; the compose file reads only the file ([The agent's token](#the-agents-token)).
 
 The broker, on one host (see [deploy/iris.example.yaml](../deploy/iris.example.yaml)):
 
@@ -55,12 +56,18 @@ agent token. [deploy/broker.staging.compose.yaml](../deploy/broker.staging.compo
 `IRIS_INGRESS=1` is for a broker served through a proxy that authenticates the user and adds the bearer tokens
 itself, which is what the Home Assistant add-on does (ADR-0017). A browser write whose origin is the host it was sent
 to then passes the write guard under any host name, and the dashboard asks for no token. It grants nothing: every
-write route still needs its token, so the proxy must add it. Leave it unset everywhere else. The dashboard works under
+write route still needs its token, so the proxy must add it. Leave it unset everywhere else. It is safe only while the
+proxy is the one way to reach the broker's port: unless `IRIS_ALLOWED_HOSTS` is set, the broker then answers any `Host`
+name, so a web page that rebinds its own DNS name to a directly reachable port can read iris (ADR-0023), and its writes
+pass the guard and are stopped only by the token. Bind the broker to loopback or an interface only the proxy reaches,
+or list the names you use in `IRIS_ALLOWED_HOSTS`. A token typed into the dashboard is kept in the tab's session
+storage, which any script on the dashboard's origin can read. The dashboard works under
 a path prefix either way; point the proxy at `/ui/`, with the trailing slash.
 
 `IRIS_PAIRING_URL` is the address other machines use for this broker, which the Connect tab puts in its command in
 place of the browser's guess. Set it to `none` while there is no such address (the port is not published), and the tab
-says so instead of showing a command. The Home Assistant add-on sets it.
+says so instead of showing a command. The Home Assistant add-on sets it. `/health` repeats that address with any
+userinfo removed, because the route needs no token.
 
 `IRIS_ZEROCONF=1` advertises the broker on the LAN over zeroconf (mDNS), as `_argus-iris._tcp` at its port, so a
 client such as the Home Assistant integration can offer it without a typed URL (ADR-0018). It is off by default, and
@@ -98,7 +105,7 @@ A fleet needs no deploy tool. The scripts in [scripts/deploy/](../scripts/deploy
 so they run the same from a shell as from Octopus. On the broker host, from a checkout of the release you deploy:
 
 ```bash
-export IRIS_ENV=production IRIS_TAG=0.6.0 HOST_IP=<the LAN address services bind to>
+export IRIS_ENV=production IRIS_TAG=0.7.0 HOST_IP=<the LAN address services bind to>
 # Writes {iris,policy}.yaml.next in the deploy directory (IRIS_DEPLOY_ROOT) and checks them with the release's own image.
 IRIS_CONFIG_BODY="$(cat iris.yaml)" IRIS_POLICY_BODY="$(cat policy.yaml)" sudo -E scripts/deploy/render-config.sh
 # Swaps the files in and restarts the broker only when something changed.
@@ -111,11 +118,12 @@ sudo -E scripts/deploy/deploy-broker.sh
 given stay in that file as they are: to remove one, delete its line and restart the broker. On each GPU host:
 
 ```bash
-IRIS_TAG=0.6.0 IRIS_AGENT_NODE=<node name in iris.yaml> HOST_IP=<LAN address> IRIS_BROKER_URL=http://<broker>:8120 \
-  IRIS_AGENT_TOKEN=<agent token> scripts/deploy/deploy-agent.sh
+export IRIS_TAG=0.7.0 IRIS_AGENT_NODE=<node name in iris.yaml> HOST_IP=<LAN address> IRIS_BROKER_URL=http://<broker>:8120
+export IRIS_AGENT_TOKEN=<agent token>   # the first deploy of 0.7.0 or later, and to change it
+sudo -E scripts/deploy/deploy-agent.sh
 ```
 
-It replaces the running agent and waits until it reports that version. `IRIS_ENV=staging` runs the report-only
+It writes the token to [its file](#the-agents-token), replaces the running agent and waits until it reports that version. `IRIS_ENV=staging` runs the report-only
 broker on `:8121` instead; with `IRIS_AGENT_TOKEN` exported, the script gives it the read-only token it needs.
 
 ### Octopus Deploy (optional)
@@ -152,7 +160,7 @@ For iris to start or restart a registered container, the host's agent must allow
 where the agent sets `IRIS_AGENT_MANAGE_LABEL=1`, labelled `argus.iris.manage: "true"` in the service's own compose file.
 Neither the broker nor a manifest can widen that.
 
-A new GPU host runs `iris-agent` with `IRIS_AGENT_NODE`, `IRIS_AGENT_TOKEN` and `IRIS_BROKER_URL`. It announces itself
+A new GPU host runs `iris-agent` with `IRIS_AGENT_NODE`, `IRIS_BROKER_URL` and the [agent token](#the-agents-token). It announces itself
 every minute (`POST /nodes`, authenticated with the agent token) and becomes a node at the address it called from
 (`IRIS_AGENT_URL` overrides that). Configured nodes win on name; `DELETE /nodes/{name}` forgets an announced one. An announced node keeps its address,
 lapsed or not: if a host's address changes (a re-IP, a new DHCP lease, often without `IRIS_AGENT_URL`), its
@@ -180,8 +188,9 @@ again (0.4.0 does not keep the mark): check the list.
 
 ### Pairing a GPU machine
 
-The dashboard's **Connect** tab has one command under **Add a GPU host** ([ADR-0019](adr/0019-the-operator-pairs-an-agent-with-one-command.md)).
-Run it on the GPU machine: it starts the agent in Docker with this broker's address, a node name and the agent token,
+The dashboard's **Connect** tab has a command, two lines to paste together, under **Add a GPU host** ([ADR-0019](adr/0019-the-operator-pairs-an-agent-with-one-command.md)).
+Run it on the GPU machine. Its first line saves the agent token in a Docker volume, `iris-agent-token`, and its second
+starts the agent in Docker with this broker's address and a node name, reads the token from that volume,
 publishes port 9110 on the machine's LAN address only (type it in; Docker's published ports bypass ufw), and the node appears on the GPUs tab within a minute. If it will run services with an admin token, then press **Approve**
 for it under **Services**.
 
@@ -189,23 +198,40 @@ for it under **Services**.
   broker that generates its tokens (`IRIS_GENERATE_CALLER_TOKEN=1`) makes the agent token at that moment and keeps it in
   `<state_dir>/agent-token`, mode 600. An agent token you set yourself (`IRIS_AGENT_TOKEN`) is never shown: paste it in.
 - **The broker must be reachable from the GPU machine.** A standalone broker listens on `127.0.0.1`. Put
-  `IRIS_BIND=0.0.0.0` in the `.env` file beside `compose.yaml` and run `docker compose up -d`. This opens the
-  broker (8120) to your network, not the local agent, which stays on `127.0.0.1`. Anyone there can read the broker;
-  changing anything still needs a token. The Home Assistant
-  add-on's port 8120 is closed until you set it under the add-on's **Configuration → Network**.
+  `IRIS_BIND=<this machine's LAN address>` in the `.env` file beside `compose.yaml` and run `docker compose up -d`; the
+  dashboard is then at that address, no longer at `localhost`, so point anything on this machine that uses
+  `127.0.0.1:8120` there too, and give each service among them `ARGUS_PLAIN_HTTP_KEY_HOSTS=<that address>:8120`, or it
+  stops using the broker ([why](#adding-a-service-or-a-gpu-host)). `IRIS_BIND=0.0.0.0` keeps `localhost` working but
+  listens on every interface, a VPN's included. Either opens the
+  broker (8120) to your network, not the local agent, which stays on `127.0.0.1`. Anyone there can read the broker,
+  with no token; changing anything still needs one. To narrow that, allow port 8120 only from the GPU machine's
+  address in this machine's firewall. The Home Assistant
+  add-on's port 8120 is closed until you set it under the add-on's **Configuration → Network**. Opening it makes the
+  port directly reachable with `IRIS_INGRESS=1` set: anyone who can reach it can read the broker, and it does not check
+  the `Host` name ([Run](#run)). The add-on has no setting that narrows this, so open the port only on a network you
+  trust, and close it if you stop using it.
 - **The GPU machine's port 9110 must be reachable from the broker.** The broker polls the agent there.
+- **The tokens cross your network unencrypted**: the operator token you type into the dashboard, the agent token in
+  the command it gives back, and the agent token each agent and the broker send one another. Anyone who can capture
+  traffic between the machines can read them, and the agent token starts and stops the containers each agent allows.
+  Pair on a network you trust. A TLS proxy in front of the broker, with its `https://` address in the dashboard and
+  in the command, covers only what the browser and the agents send the broker. The broker still sends the agent token
+  to each agent's port 9110 over plain HTTP whenever it starts, stops or restarts a container, so between machines on
+  a network you do not trust, use a VPN such as WireGuard as well.
 
 If the node does not show up, run `docker logs iris-agent` on the GPU machine. The agent tries again every minute:
 
 | It says | Do this |
 |---|---|
+| `agent_token_file_missing`, `agent_token_file_refused` | It has no usable token. Run the command's first line again, then `docker restart iris-agent`. |
 | `announce_failed` | It cannot reach the broker: check the address, the broker's bind and the firewall. |
 | `announce_refused`, 401 | The token is not this broker's agent token. Copy the command again. |
 | `announce_refused`, 403 | The broker has no agent token. Press the button on the Connect tab, or set `IRIS_AGENT_TOKEN`. |
 | `announce_refused`, 409 | Another agent holds that node name. Use another name, or forget the old node (ADR-0012). |
 | Nothing, but the node is unreachable | The broker cannot open port 9110 on the GPU machine. |
 
-To run the command again, remove the old container first: `docker rm -f iris-agent`.
+To run the command again, remove the old container first: `docker rm -f iris-agent`. To take the token off the machine
+as well, `docker volume rm iris-agent-token`.
 
 ### Adding services and nodes without editing the config
 
@@ -248,16 +274,24 @@ curl -s -X POST -H "$OP" -H 'Content-Type: application/json' -d '{"approvals": [
 A changed address, port, container, path or lease target needs approving again. So does a service approved on a
 development build of 0.6.0 whose approvals did not cover lease targets.
 
+Services registered with 0.5.0 or earlier are approved as they are first placed after the upgrade, with the lease targets
+they were saved with; a target claimed after that needs an operator. So does a service first placed later than
+`registration_ttl_s` after the upgraded broker's first start. Nobody has reviewed the targets approved this way: check them on the
+**Services** tab. To withdraw such an approval, press **Forget** on the tenant; when it registers again, it waits for
+approval.
+
 ### Service directory
 
 Any container whose compose file labels it `argus.peer: <name>` (the name callers ask for: `nudenet`, `singguard`,
 `lens`) is listed in iris's service directory, GPU or not. iris finds it in the node agents' inventories and reaches it
 at the agent's host and the published port. The rules match registered residents: the optional `argus.port` label picks
-one when a container publishes several. A port published only on loopback is used when the node's `agent_url` is that
-same loopback address (`localhost` covers `127.0.0.1` and `::1`), and `/directory/{peer}` and `/directory/sd` give it
-only to callers on loopback; otherwise it is reported and not served. A lease's `base_url` is not filtered this way, so
-publish on the LAN a service that callers elsewhere lease. A tunnelled agent also looks local: don't reach a remote
-agent through a loopback `agent_url` (#249). Health comes from
+one when a container publishes several. A port published only on loopback is used when the node has
+`same_machine: true` and its `agent_url` is that same loopback address (`localhost` covers `127.0.0.1` and `::1`);
+otherwise it is reported and not served. Set `same_machine` only for an agent that runs on the broker's own machine,
+never for one reached through a tunnel: a loopback `agent_url` alone does not say which machine answers. The
+one-machine `iris.yaml` sets it. Such a service is for callers on that machine: `/directory/{peer}` and
+`/directory/sd` give it only to callers on loopback, and a lease asked for from anywhere else is granted without a
+node or a `base_url`, with the reason. Publish on the LAN a service that callers elsewhere use. Health comes from
 `argus.health` (default `/health`) every 30 s. A body that validates as argus-cortex's `ServiceHealth` is read through
 that model (`health.contract` is true); anything else is read field by field and is up or down by its HTTP status.
 `health.capabilities` is always a list of the names that are on, whether the service sent a list or a map of name to
@@ -266,17 +300,21 @@ boolean (`service_version` 1.1, argus-cortex 0.16.1).
 
 The entries and the lookup reply are argus-cortex's wire models (`argus_cortex.service.DirectoryEntry`, `EntryHealth`,
 `PeerLookup`; `directory_version` 1.0, `service-directory-schema.json`), the ones cortex's `peers` client reads. A peer
-name is lowercase letters, digits and single hyphens (`^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$`). A container labelled with
+name is lowercase letters, digits and single hyphens (`^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$`), and never `sd`, which is
+the directory's own route below. A container labelled with
 anything else, or with a health path that is not a path, is left out of the directory and logged once
 (`directory_label_refused`); a `peers:` key that is not a peer name fails when the config loads.
 
-- `GET /directory`: every entry, with its URL (or why it has none) and health.
+- `GET /directory`: every entry, with its URL (or why it has none) and health. It needs no token, like `GET /nodes`
+  and `GET /services` (ADR-0024): anyone who can reach the broker's port can read which labelled containers run where
+  and at which addresses, so [bind or firewall the port](#pairing-a-gpu-machine) to the network that should see that.
 - `GET /directory/{peer}`: where to reach a peer, best first (healthiest, then node order). Callers use it to find a
   peer (`argus_cortex.peers.peer_url(..., discover=True)`). It decides where work is sent, so it needs
   `ARGUS_GPU_BROKER_TOKEN` set on the broker and presented by the caller. A peer with nothing reachable, or a name no
   peer can have, is a 404.
 - `GET /directory/sd`: Prometheus HTTP service discovery (`http_sd_configs`), one target per reachable service, labelled
-  `argus_peer`, `argus_service`, `node`, `container` and `argus_health_path`.
+  `argus_peer`, `argus_service`, `node`, `container` and `argus_health_path`. It needs no token either, so that
+  Prometheus can read it, and it lists the same addresses as `GET /directory`.
 
 The dashboard's **Suite** view (`/ui/#suite`) lists them, with any failing checks at the top.
 
@@ -298,7 +336,7 @@ answers 200. `GET /health?checks=0` skips the checks.
 `token_env`) from an env file (`argus_cortex.settings`) when the environment leaves them unset or blank. The
 environment wins, nothing else is taken from the file, and only the names are printed. `ARGUS_ENV_FILE` names the file
 (`off` disables it); unset, it is the suite file (`~/.config/argus/suite.env`, or `/etc/argus/suite.env`). The agent
-does not read either.
+reads neither ([The agent's token](#the-agents-token)).
 
 In a container the broker reads a file of its own, never the suite file ([ADR-0011](adr/0011-the-broker-reads-its-tokens-from-a-broker-only-file.md)):
 `deploy/broker.compose.yaml` mounts `${IRIS_SECRETS_DIR:-/etc/argus/iris}` read-only at `/etc/argus/iris`, sets
@@ -320,6 +358,27 @@ With `IRIS_GENERATE_CALLER_TOKEN=1`, no caller token set, and a state directory,
 `argus-iris token` (in compose: `docker compose exec broker argus-iris token`), then enter it in the dashboard and give
 it to callers as `ARGUS_GPU_BROKER_TOKEN`. A token that is set always wins and nothing is written. To rotate it, delete
 the file and restart. `/health` says whether the broker has a caller token (`caller_token`), never what it is.
+
+### The agent's token
+
+Every agent holds the same token, the broker's `IRIS_AGENT_TOKEN`. In a container the agent reads it from a file, so
+`docker inspect` does not show it ([ADR-0029](adr/0029-the-agent-reads-its-token-from-a-file.md)). `deploy/agent.compose.yaml` mounts
+`${IRIS_AGENT_SECRETS_DIR:-/etc/argus/iris-agent}` read-only and reads the file `token` there. On each GPU host:
+
+```bash
+sudo install -d -m 0700 /etc/argus/iris-agent
+sudo install -m 0600 /dev/null /etc/argus/iris-agent/token   # then put the token in it as root, and nothing else
+docker compose up -d --force-recreate iris-agent
+```
+
+The file must belong to root and be closed to everyone else (mode 600), or the agent refuses it and logs
+`agent_token_file_refused`. `deploy-agent.sh` writes it for you. Releases up to 0.6.0 do not read it, so set
+`IRIS_TAG` to a later one. `GET :9110/health` shows `actions_enabled: true` once the
+agent has a token. An `IRIS_AGENT_TOKEN` line left in `deploy/.env` does nothing now: move its value to the file and
+delete the line.
+
+An agent you run without a container takes `IRIS_AGENT_TOKEN`, which wins, or `IRIS_AGENT_TOKEN_FILE`, a file of the same
+kind owned by the user it runs as. `argus-iris agent-token --file PATH` writes one from standard input.
 
 ### Leases
 
@@ -343,7 +402,9 @@ It needs `ARGUS_GPU_BROKER_TOKEN` (callers) and `IRIS_AGENT_TOKEN` (matching the
 The other manual action frees a resident's VRAM through its adapter: Ollama gets `keep_alive: 0` for that model,
 ComfyUI `POST /free`, a llama.cpp router `POST /models/unload` for each model it runs, an argus-http service its
 `evict_path` (GPU to CPU, kept warm) or else its `unload_path`, and an external service (Immich's ML server) or a
-vLLM, SGLang or single-model llama.cpp server has its container stopped, only with `evict_by: stop` (else 422). A busy
+vLLM, SGLang or single-model llama.cpp server has its container stopped, only with `evict_by: stop` (else 422). A vLLM
+or SGLang with `evict_by: sleep` is put to sleep instead, and a warm or a lease wakes it
+([compatibility.md](compatibility.md#sleep-and-wake-evict_by-sleep)). A busy
 resident is refused with 409; iris then waits until the agent sees the memory come back (`evict_confirm_s`, 30 s) and
 reports what the resident still holds (a CUDA context, say, which only a restart frees):
 

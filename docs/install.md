@@ -241,11 +241,20 @@ a bare `docker compose up -d`: it would also start the agent, which needs a GPU.
    docker compose up -d broker
    ```
 
-   Anyone on your network can then read the dashboard. Changing anything still needs a token, sent over plain HTTP:
-   do this only on a network you trust, or put a TLS proxy in front.
+   Anyone on your network can then read the dashboard. These broker reads need no token: `GET /health`, `GET /nodes`,
+   `GET /residents`, `GET /services`, `GET /leases`, `GET /queue`, `GET /events`, `GET /directory`, `GET /directory/sd`,
+   `GET /metrics` and the dashboard's files. `GET /directory` lists labelled containers and peer addresses, and
+   `GET /directory/sd` does too. Configuration (`GET /config`, `GET /policy`, `GET /registry`, `GET /tenants`) needs the
+   caller token, or the operator token. Container listings need a token too: Docker's `GET /containers/json` is the
+   agent's socket, not this port, and that inventory leaves `GET /snapshot` only with the broker→agent token. This
+   bind does not publish the local agent. Changing anything still needs a token, sent over plain HTTP: do this only
+   on a network you trust, or put a TLS proxy in front.
 
 4. Open the dashboard's **Connect** tab, press **Add a GPU host**, and run the command it gives you on the GPU
-   machine. It asks for the operator token: `docker compose exec broker argus-iris token --operator`.
+   machine. It asks for the operator token: `docker compose exec broker argus-iris token --operator`. That token,
+   and the agent token in the command, cross your network over plain HTTP like every other token here: on a network
+   you do not trust, put a TLS proxy in front of the broker first. The proxy does not cover the agent token the
+   broker later sends to the GPU machine's port 9110: that needs a VPN between the machines.
    [Pairing a GPU machine](operating.md#pairing-a-gpu-machine) covers ports and errors.
 
 ## Without Docker

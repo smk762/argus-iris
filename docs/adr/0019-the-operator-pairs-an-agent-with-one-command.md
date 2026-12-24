@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 date: 2026-12-16
 deciders: [smk762]
 supersedes: []
@@ -42,6 +42,10 @@ ingress it gave Home Assistant's address as the broker's. #158 asks for a single
   `<state_dir>/agent-token` (mode 600, the same checks as ADR-0014) and uses it at once. Later starts read it.
 - A token the broker generated is returned. One from the environment or a token file is not: `source` is
   `environment` and `token` is null. The page then asks for it to be pasted.
+- On a broker that generates its tokens, what decides is the value, not where this start read it: the token in use is
+  `generated` when it equals the one in `<state_dir>/agent-token`, so a generated token stays `generated` across
+  restarts. That file is the broker's own. A token someone writes there by hand counts as generated and is returned,
+  so a token that must stay unreadable goes in the environment or the token file, never there.
 - 409 when the broker has no token and may not make one, or has `register_nodes: false`.
 
 The Connect tab builds the command from a node name, the broker's address and that token. Both fields are checked
@@ -65,7 +69,8 @@ empty, and under ingress it is the page's host at port 8120. Both cases say what
 - Bad: whoever holds the operator token can now read a generated agent token. ADR-0015 withholds the agent token from a
   host an operator names, and for a generated token that no longer keeps it from the operator. The agent's own
   allowlist still decides which containers it touches (ADR-0004), and the command allows none.
-- Bad: the token is in the GPU machine's shell history and in `docker inspect` there, as with the agent compose file.
+- Bad: the token is in the GPU machine's shell history. It was also in `docker inspect` there until ADR-0029, which
+  made the command two lines.
 - Bad: one agent token is shared by every agent, so replacing it means pairing them all again.
 
 ## When to revisit

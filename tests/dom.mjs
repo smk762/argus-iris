@@ -13,6 +13,141 @@ const spec = JSON.parse(readFileSync(0, "utf8"));
 const camel = (s) => s.replace(/-(\w)/g, (_, c) => c.toUpperCase());
 const dashed = (s) => s.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`);
 
+const VOID = new Set(["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"]);
+const RAW_TEXT = new Set(["script", "style", "textarea", "title"]);
+const ENTITIES = {
+  amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: "\u00a0",
+  middot: "\u00b7", rarr: "\u2192", ndash: "\u2013", mdash: "\u2014", hellip: "\u2026",
+};
+const AUTO_CLOSE = {
+  td: new Set(["td", "th", "tr", "tbody", "thead", "tfoot"]),
+  th: new Set(["td", "th", "tr", "tbody", "thead", "tfoot"]),
+  tr: new Set(["tr", "tbody", "thead", "tfoot"]),
+  thead: new Set(["tbody", "tfoot"]),
+  tbody: new Set(["tbody", "tfoot"]),
+  tfoot: new Set(["tbody"]),
+  li: new Set(["li"]),
+  option: new Set(["option", "optgroup"]),
+  optgroup: new Set(["optgroup"]),
+  p: new Set(["p", "div", "table", "ul", "ol", "pre", "blockquote", "hr", "section", "article", "header", "footer"]),
+};
+
+function decodeHTML(s) {
+  return s.replace(/&(?:#(\d+)|#x([\da-f]+)|([a-z\d]+));/gi, (all, dec, hex, named) => {
+    if (dec || hex) {
+      const cp = dec ? Number(dec) : parseInt(hex, 16);
+      return cp === 0 || (cp >= 0xd800 && cp <= 0xdfff) || cp > 0x10ffff ? "\ufffd" : String.fromCodePoint(cp);
+    }
+    const key = Object.hasOwn(ENTITIES, named) ? named : named.toLowerCase();
+    return Object.hasOwn(ENTITIES, key) ? ENTITIES[key] : all;
+  });
+}
+
+const escapeText = (s) => s.replace(/&/g, "&amp;").replace(/\u00a0/g, "&nbsp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+const escapeAttr = (s) => s.replace(/&/g, "&amp;").replace(/\u00a0/g, "&nbsp;").replace(/"/g, "&quot;");
+
+function serializeChildren(node) {
+  const raw = node.localName === "script" || node.localName === "style";
+  return node.childNodes.map((n) => {
+    if (!(n instanceof Element)) return raw ? n.data : escapeText(n.data);
+    const attrs = [...n.attributes].map(([k, v]) => ` ${k}="${escapeAttr(v)}"`).join("");
+    return VOID.has(n.localName) ? `<${n.localName}${attrs}>` : `<${n.localName}${attrs}>${n.innerHTML}</${n.localName}>`;
+  }).join("");
+}
+
+function parseHTML(html) {
+  const root = new Element("#root");
+  const stack = [root];
+  const into = () => stack.at(-1).content ?? stack.at(-1);
+  const pushText = (raw, decode = true) => {
+    if (!raw) return;
+    const text = decode ? decodeHTML(raw) : raw;
+    const last = into().childNodes.at(-1);
+    if (last instanceof Text) last.data += text;
+    else into().append(new Text(text));
+  };
+  let i = 0;
+  while (i < html.length) {
+    const lt = html.indexOf("<", i);
+    if (lt === -1) { pushText(html.slice(i)); break; }
+    if (lt > i) { pushText(html.slice(i, lt)); i = lt; }
+    if (html.startsWith("<!--", i)) {
+      const end = html.indexOf("-->", i + 4);
+      i = end === -1 ? html.length : end + 3;
+      continue;
+    }
+    if (html.startsWith("<!", i) || html.startsWith("<?", i)) {
+      const end = html.indexOf(">", i + 2);
+      i = end === -1 ? html.length : end + 1;
+      continue;
+    }
+    const endMatch = /^<\/([a-zA-Z][\w:-]*)\s*>/.exec(html.slice(i));
+    if (endMatch) {
+      const tag = endMatch[1].toLowerCase();
+      i += endMatch[0].length;
+      for (let s = stack.length - 1; s > 0; s--) {
+        if (stack[s].localName === tag) { stack.length = s; break; }
+        if (stack[s].localName === "template") break;
+      }
+      continue;
+    }
+    const startMatch = /^<([a-zA-Z][\w:-]*)/.exec(html.slice(i));
+    if (!startMatch) { pushText("<", false); i += 1; continue; }
+    const tag = startMatch[1].toLowerCase();
+    let p = i + startMatch[0].length;
+    const attrs = [];
+    let selfClosing = false;
+    let closed = false;
+    while (p < html.length) {
+      while (p < html.length && /\s/.test(html[p])) p++;
+      if (p >= html.length) break;
+      if (html[p] === ">") { p++; closed = true; break; }
+      if (html[p] === "/" && html[p + 1] === ">") { selfClosing = true; p += 2; closed = true; break; }
+      if (html[p] === "/") { p++; continue; }
+      const nameStart = p;
+      while (p < html.length && !/[\s=/>]/.test(html[p])) p++;
+      const name = html.slice(nameStart, p).toLowerCase();
+      if (!name) { p++; continue; }
+      while (p < html.length && /\s/.test(html[p])) p++;
+      let value = "";
+      if (html[p] === "=") {
+        p++;
+        while (p < html.length && /\s/.test(html[p])) p++;
+        if (html[p] === '"' || html[p] === "'") {
+          const quote = html[p++];
+          const closeQuote = html.indexOf(quote, p);
+          if (closeQuote === -1) { value = decodeHTML(html.slice(p)); p = html.length; }
+          else { value = decodeHTML(html.slice(p, closeQuote)); p = closeQuote + 1; }
+        } else {
+          const valStart = p;
+          while (p < html.length && !/[\s>]/.test(html[p])) p++;
+          value = decodeHTML(html.slice(valStart, p));
+        }
+      }
+      attrs.push([name, value]);
+    }
+    if (!closed) break;
+    while (AUTO_CLOSE[stack.at(-1).localName]?.has(tag)) stack.pop();
+    const el = new Element(tag);
+    for (const [name, value] of attrs) if (!el.hasAttribute(name)) el.setAttribute(name, value);
+    into().append(el);
+    if (VOID.has(tag) || selfClosing) {
+      i = p;
+    } else if (RAW_TEXT.has(tag)) {
+      const closeRe = new RegExp(`</${tag}\\s*>`, "gi");
+      closeRe.lastIndex = p;
+      const closeMatch = closeRe.exec(html);
+      const raw = closeMatch ? html.slice(p, closeMatch.index) : html.slice(p);
+      if (raw) el.append(new Text(tag === "textarea" || tag === "title" ? decodeHTML(raw) : raw));
+      i = closeMatch ? closeMatch.index + closeMatch[0].length : html.length;
+    } else {
+      stack.push(el);
+      i = p;
+    }
+  }
+  return [...root.childNodes];
+}
+
 class Node {
   childNodes = [];
   parentNode = null;
@@ -33,23 +168,24 @@ class Node {
     node.parentNode = this;
     return node;
   }
-  append(...kids) { for (const k of kids) this.childNodes.push(this.adopt(k)); }
-  prepend(...kids) { this.childNodes.unshift(...kids.map((k) => this.adopt(k))); }
+  append(...kids) { for (const k of spliced(kids)) this.childNodes.push(this.adopt(k)); }
+  prepend(...kids) { this.childNodes.unshift(...spliced(kids).map((k) => this.adopt(k))); }
   replaceChildren(...kids) {
     for (const k of this.childNodes) k.parentNode = null;
     this.childNodes = [];
     this.append(...kids);
   }
   insertBefore(kid, before) {
-    const node = this.adopt(kid);
+    const nodes = spliced([kid]).map((k) => this.adopt(k));
     const at = before ? this.childNodes.indexOf(before) : this.childNodes.length;
-    this.childNodes.splice(at, 0, node);
+    this.childNodes.splice(at, 0, ...nodes);
   }
   remove() {
     if (!this.parentNode) return;
     this.parentNode.childNodes.splice(this.parentNode.childNodes.indexOf(this), 1);
     this.parentNode = null;
   }
+  cloneKids() { return this.childNodes.map((n) => (n instanceof Element ? n.cloneNode(true) : new Text(n.data))); }
 
   *descendants() {
     for (const kid of this.children) {
@@ -64,7 +200,7 @@ class Node {
   dispatch(type, event = { target: this, preventDefault() {} }) {
     for (const l of [...(this.listeners[type] ?? [])]) {
       if (l.once) this.listeners[type].splice(this.listeners[type].indexOf(l), 1);
-      l.fn(event);
+      l.fn.call(this, event);
     }
   }
 }
@@ -74,6 +210,17 @@ class Text {
   constructor(data) { this.data = data; }
   remove() { Node.prototype.remove.call(this); }
 }
+
+// A template's content. Inserting it moves its children into the parent and leaves it empty.
+class Fragment extends Node {
+  cloneNode(deep) {
+    const copy = new Fragment();
+    if (deep) copy.append(...this.cloneKids());
+    return copy;
+  }
+}
+
+const spliced = (kids) => kids.flatMap((k) => (k instanceof Fragment ? k.childNodes : [k]));
 
 // One compound selector: tag, #id, .class, [attr], [attr=v], [attr^=v] and :not(...) of those.
 const PART = /^(?:([a-z][\w-]*)|#([\w-]+)|\.([\w-]+)|\[([\w-]+)(?:(\^?=)["']?([^"'\]]*)["']?)?\]|:not\(([^()]+)\))/i;
@@ -100,17 +247,22 @@ function matchesCompound(element, compound) {
 class Element extends Node {
   attributes = new Map();
   returnValue = "";
-  value = "";
+  _value = undefined;
   style = { setProperty(name, value) { this[name] = value; } };
 
   constructor(localName) {
     super();
     this.localName = localName;
-    if (localName === "template") this.content = new Element("#content");
+    if (localName === "template") this.content = new Fragment();
     this.dataset = new Proxy({}, {
-      get: (_, key) => this.getAttribute(`data-${dashed(key)}`) ?? undefined,
+      get: (_, key) => (typeof key === "string" ? this.getAttribute(`data-${dashed(key)}`) ?? undefined : undefined),
       set: (_, key, value) => (this.setAttribute(`data-${dashed(key)}`, value), true),
       ownKeys: () => [...this.attributes.keys()].filter((k) => k.startsWith("data-")).map((k) => camel(k.slice(5))),
+      getOwnPropertyDescriptor: (_, key) => {
+        if (typeof key !== "string") return undefined;
+        const value = this.getAttribute(`data-${dashed(key)}`);
+        return value === null ? undefined : { value, enumerable: true, configurable: true, writable: true };
+      },
     });
   }
 
@@ -140,7 +292,11 @@ class Element extends Node {
   cloneNode(deep) {
     const copy = new Element(this.localName);
     copy.attributes = new Map(this.attributes);
-    if (deep) copy.append(...this.childNodes.map((n) => (n instanceof Element ? n.cloneNode(true) : new Text(n.data))));
+    copy._value = this._value;
+    if (deep) {
+      copy.append(...this.cloneKids());
+      copy.content?.append(this.content.cloneNode(true));
+    }
     return copy;
   }
 
@@ -151,11 +307,23 @@ class Element extends Node {
   get colSpan() { return Number(this.getAttribute("colspan") ?? 1); }
   set colSpan(n) { this.setAttribute("colspan", n); }
   get innerText() { return this.textContent; }
-  set innerHTML(html) { this.textContent = html; }
+  get innerHTML() { return serializeChildren(this.content ?? this); }
+  set innerHTML(html) { (this.content ?? this).replaceChildren(...parseHTML(html === null ? "" : String(html))); }
 
   click() {
-    this.dispatch("click");
-    document.dispatch("click", { target: this, preventDefault() {} });
+    let stopped = false;
+    let reachedDocument = false;
+    const event = {
+      target: this,
+      preventDefault() {},
+      stopPropagation() { stopped = true; },
+    };
+    for (let current = this; current; current = current.parentNode) {
+      if (current === document) reachedDocument = true;
+      current.dispatch("click", event);
+      if (stopped) return;
+    }
+    if (!reachedDocument) document.dispatch("click", event);
   }
   showModal() { this.open = true; }
   close(value) {
@@ -183,6 +351,14 @@ for (const flag of ["hidden", "disabled"]) {
     set(value) { this.toggleAttribute(flag, Boolean(value)); },
   });
 }
+Object.defineProperty(Element.prototype, "value", {
+  get() {
+    if (this._value !== undefined) return this._value;
+    if (this.hasAttribute("value")) return this.getAttribute("value");
+    return this.localName === "option" ? this.textContent : "";
+  },
+  set(v) { this._value = String(v); },
+});
 
 function build([localName, attributes, kids]) {
   const element = new Element(localName);

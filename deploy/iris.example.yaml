@@ -11,6 +11,8 @@ nodes:
     agent_url: http://rtx4060:9110
   gtx1070:
     agent_url: http://gtx1070:9110
+  # same_machine: true on a node says its agent runs on the broker's own machine, reached at 127.0.0.1 or localhost:
+  # iris then uses ports its containers publish only on loopback. Never set it for an agent reached through a tunnel.
 
 # Services that hold residents. `container` matches the agent's GPU processes to the service; without it the
 # service's VRAM shows up as an unclaimed "process" resident instead. A lease target names a service by its id, its
@@ -20,7 +22,10 @@ services:
   - { id: comfyui, node: rtx3090, adapter: comfyui, base_url: "http://rtx3090:8188", container: comfyui }
 
   # Two Ollamas: placement prefers the one with the model loaded, then config order. The broker must reach them, so
-  # bind them to a LAN address, not 127.0.0.1.
+  # bind them to a LAN address, not 127.0.0.1. Ollama's API has no authentication: whoever reaches port 11434 can
+  # pull, delete and run models. Publish it on that one address, not 0.0.0.0, and allow the port only from the broker
+  # and from the machines whose services call it: a lease's grant gives the caller this base_url to call itself (a
+  # firewall rule; Docker's published ports bypass ufw). Or put a proxy that authenticates in front.
   - { id: ollama-rtx4060, node: rtx4060, adapter: ollama, base_url: "http://rtx4060:11434", container: ollama }
   - { id: ollama-gtx1070, node: gtx1070, adapter: ollama, base_url: "http://gtx1070:11434", container: ollama }
 
@@ -37,6 +42,10 @@ services:
   # argus-lens is not listed: it registers itself (resident `lens-captioner`) with its own admin token, and iris places
   # it from the agent that sees its container. An entry here would win over that registration.
 
+  # vLLM and SGLang: `evict_by: stop` as for external below, or `evict_by: sleep` to have iris move the weights to host
+  # RAM and wake the server when it grants a lease there. A sleeping server answers nothing to clients that take no
+  # lease, and each server needs launch flags for it: docs/compatibility.md, "Sleep and wake".
+  # - { id: vllm, node: rtx3090, adapter: vllm, base_url: "http://rtx3090:8000", container: vllm, evict_by: sleep }
   # external: no resident contract, up/down from health_path only. evict_by: stop lets iris stop the container (its
   # clients must have a fallback) once a policy rule matching it is enforced. Its container must also be in that
   # agent's IRIS_AGENT_CONTAINERS.
@@ -61,6 +70,7 @@ lease_stall_reclaim: false       # true: also end a stalled lease that blocks th
 # Preemption by priority (with admission: enforce). false only logs whom iris would ask (lease_would_yield).
 preempt_by_priority: false       # true: a waiting higher class asks preemptible batch/background leases to yield
 yield_grace_s: 120               # a lease that was asked ends this long after it was told, whatever it heartbeats
+unregistered_priority_ceiling: interactive  # highest class a tenant with no manifest gets; realtime needs a manifest
 pinned: []                    # resident ids (fnmatch) admission never evicts, e.g. "gtx1070/ollama-gtx1070/qwen3:8b"
 
 # Self-registration. A tenant's gpu-tenant.yaml residents become services once an agent reports their containers (node

@@ -273,3 +273,18 @@ def test_report_only_applies_to_a_config_built_in_code(monkeypatch) -> None:
     broker = Broker(config, policy=policy)
     assert broker.config.admission == "observe"
     assert not broker.policy.residents[0].enforce and broker.policy.residents[0].idle_kill == 300
+
+
+@pytest.mark.parametrize("name", ["../../snapshot?", "a/../../tokens", "x#frag", ".hidden", ""])
+async def test_a_container_name_that_is_not_one_never_reaches_the_agent(name) -> None:
+    """The agent token goes only to /containers/{name}/{action}: a name with '/', '..', '?' or '#' would point it at
+    another agent route, so it is refused before anything is sent."""
+    from argus_iris.broker.actions import container_action
+
+    world = World()
+    broker = broker_for(world)
+    svc = next(s for s in broker.config.services if s.id == "comfyui").model_copy(update={"container": name})
+    with pytest.raises(ActionError, match="not a container name") as exc:
+        await container_action(broker, svc, "stop")
+    assert exc.value.status == 409
+    assert world.calls == []
