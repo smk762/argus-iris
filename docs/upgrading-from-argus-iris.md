@@ -66,6 +66,9 @@ Run the installer again:
 curl -fsSL https://raw.githubusercontent.com/smk762/vramstoker/main/deploy/standalone/install.sh | sh
 ```
 
+This host holds your broker tokens. To read the script first and run a fixed release, follow
+[a release you have looked at](install.md#a-release-you-have-looked-at) instead.
+
 It finds `~/iris`, renames `iris.yaml` to `vramstoker.yaml` and the `IRIS_*` lines in `.env`, stops the old
 containers, copies the state volume `iris_iris-state` to `vramstoker_vramstoker-state`, and starts the new ones. The
 old volume is left in place. Remove it once you are satisfied: `docker volume rm iris_iris-state`.

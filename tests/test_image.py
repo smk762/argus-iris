@@ -140,6 +140,7 @@ def test_the_example_llm_servers_stay_on_loopback_and_carry_what_sleep_needs() -
     servers = yaml.safe_load((ROOT / "docs/examples/llm-servers.compose.yaml").read_text())["services"]
     for name, spec in servers.items():
         assert all(p.startswith("127.0.0.1:") for p in spec["ports"]), name
+        assert "ipc" not in spec and spec["shm_size"], f"{name} needs its own, larger /dev/shm, not the host's"
     vllm, sglang = servers["vllm"], servers["sglang"]
     assert vllm["environment"]["VLLM_SERVER_DEV_MODE"] == "1" and "--enable-sleep-mode" in vllm["command"]
     assert {"--enable-memory-saver", "--enable-weights-cpu-backup"} <= set(sglang["command"])
