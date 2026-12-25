@@ -187,8 +187,7 @@ class Agent:
             log.warning("nvml_sample_failed", error=sample.error)
         else:
             tracked = self.tracker.update(sample, now=now, wall=wall)
-
-        if not sample.error:  # nor the caches: with no processes to go by, every lookup would be redone next poll
+            # Not after an NVML error: with no processes to go by, every lookup would be redone next poll.
             for gone in set(self._pid_cgroup) - {t.pid for t in tracked}:
                 del self._pid_cgroup[gone]
 

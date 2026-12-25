@@ -250,7 +250,6 @@ class Registry:
         status = "changed" if old else "added"
         if old is None or old.agent_url != node.agent_url:
             self.verified_operator_nodes.discard(name)
-            self.refused.pop(name, None)
             # The old host's containers say nothing about the new one: placing tenants' services from them would send
             # their admin tokens to an address that has reported nothing.
             self.inventory.pop(name, None)
@@ -933,7 +932,6 @@ class Registry:
             except (KeyError, TypeError, ValueError, ValidationError) as exc:
                 log.warning("operator_service_skipped", service=i, error=str(exc)[:300])
         self._combine()
-        self._apply_nodes()
         log.info(
             "registrations_loaded",
             tenants=sorted(self.tenants),

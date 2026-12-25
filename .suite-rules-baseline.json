@@ -37,18 +37,6 @@
  ],
  "entries": [
   {
-   "rule": "agent-instruction-owners",
-   "path": ".cursor/rules/agent-coding-packs.mdc",
-   "text": "---",
-   "count": 1
-  },
-  {
-   "rule": "agent-instruction-owners",
-   "path": "AGENTS.md",
-   "text": "<!-- ai-audit:agent-packs:start -->",
-   "count": 1
-  },
-  {
    "rule": "cortex-util-copy",
    "path": "scripts/sync_brand.py",
    "text": "def file_hash(path: Path) -> str:",

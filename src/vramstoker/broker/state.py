@@ -46,7 +46,6 @@ class UnknownNode(LookupError):
 
     def __init__(self, name: str) -> None:
         super().__init__(f"no node {name!r}: it was forgotten")
-        self.node = name
 
 
 TICK_S = 1.0

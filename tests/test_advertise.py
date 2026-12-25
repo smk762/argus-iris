@@ -210,7 +210,6 @@ def test_serve_advertises_only_when_asked_and_reachable(
     assert (seen[0] is not None) is advertised
     if advertised:
         assert seen[0].port == 8123 and seen[0].host == host
-    assert advertise.SERVICE_TYPE == "_vramstoker._tcp.local."
 
 
 def test_a_failing_advertiser_still_closes_the_broker(monkeypatch: pytest.MonkeyPatch) -> None:

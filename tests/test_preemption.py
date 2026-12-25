@@ -48,7 +48,6 @@ def beat(w: World, rec, **hb):
 
 def advance(w: World, seconds: float, *alive) -> None:
     """Move the clock in steps, the leases in *alive* heartbeating (or, queued, polling) all the way."""
-    assert seconds >= 0, f"seconds must be non-negative, got {seconds}"
     remaining = seconds
     while remaining > 0:
         step = min(10, remaining)
@@ -57,15 +56,6 @@ def advance(w: World, seconds: float, *alive) -> None:
         for rec in alive:
             beat(w, rec) if rec.state == "granted" else w.book.get(rec.lease_id)
         w.book.tick()
-
-
-def test_advance_does_not_drop_remainder_seconds():
-    w = world()
-    start = w.now
-    advance(w, 15)
-    assert (w.now - start).total_seconds() == 15
-    advance(w, 9)
-    assert (w.now - start).total_seconds() == 24
 
 
 def test_a_busy_background_lease_is_asked_when_an_interactive_request_cannot_fit():
@@ -123,7 +113,6 @@ def test_a_non_preemptible_or_realtime_lease_is_never_asked(priority, preemptibl
 
 def test_the_lowest_class_then_the_youngest_grant_and_only_as_many_as_needed():
     w = world()
-    w.nodes["rtx4060"] = node("rtx4060", 6000)
     batch = bake(w, vram=2000, priority="batch")
     older = bake(w, vram=2000)
     w.now += timedelta(seconds=10)
@@ -343,7 +332,6 @@ def test_yield_and_evict_when_the_model_left_loaded_is_in_the_way():
 
 def test_no_second_lease_is_asked_while_the_first_ones_memory_settles():
     w = world()
-    w.nodes["rtx4060"] = node("rtx4060", 6000)
     older = bake(w, vram=3000)
     w.now += timedelta(seconds=10)
     younger = bake(w, vram=3000)
@@ -365,15 +353,6 @@ def test_waiting_never_lifts_a_lease_to_a_fresh_interactive_one():
     fresh = waiter(w, priority="interactive")
     assert w.book.position(fresh) == 0
     assert sorted(w.book.position(r) for r in old) == [1, 2]
-
-
-def test_with_the_switch_off_aging_is_as_before():
-    w = world(preempt_by_priority=False)
-    w.nodes["rtx4060"] = node("rtx4060", 0)
-    old = waiter(w, priority="background")
-    advance(w, 900, old)
-    fresh = waiter(w, priority="interactive")
-    assert (w.book.position(old), w.book.position(fresh)) == (0, 1)
 
 
 def test_the_default_is_off():

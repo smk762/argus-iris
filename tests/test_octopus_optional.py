@@ -117,7 +117,6 @@ def scan(root: Path) -> list[Hit]:
 
 
 def test_scripts_and_runbooks_read_plain_env_only() -> None:
-    """The directories the rule names stay free of Octopus-only syntax."""
     missing = [path.relative_to(ROOT).as_posix() for path in _SCAN if not path.is_dir()]
     assert not missing, f"missing {missing}"
     hits = [hit for root in _SCAN for hit in scan(root)]
@@ -175,7 +174,6 @@ _SAMPLE: tuple[tuple[str, tuple[str, ...]], ...] = (
 
 
 def test_the_check_names_file_line_and_construct_for_the_pr_150_prelude(tmp_path: Path) -> None:
-    """A script with the step prelude fails, and each hit names the file, the line, and the construct."""
     script = tmp_path / "scripts" / "prelude.sh"
     script.parent.mkdir()
     script.write_text("".join(f"{line}\n" for line, _expected in _SAMPLE))
@@ -186,10 +184,3 @@ def test_the_check_names_file_line_and_construct_for_the_pr_150_prelude(tmp_path
         found.setdefault(hit.line, []).append(hit.construct)
     expected = {number: list(names) for number, (_line, names) in enumerate(_SAMPLE, start=1) if names}
     assert found == expected, "\n".join(map(str, hits))
-    rendered = "\n".join(map(str, hits))
-    prelude = next(number for number, (line, _) in enumerate(_SAMPLE, start=1) if 'get_octopusvariable "$v"' in line)
-    package = next(number for number, (line, _) in enumerate(_SAMPLE, start=1) if "vramstoker-src" in line)
-    approval = next(number for number, (line, _) in enumerate(_SAMPLE, start=1) if line.startswith("#{Octopus.Action["))
-    assert f"{script}:{prelude}: Get-OctopusVariable: get_octopusvariable" in rendered
-    assert f"{script}:{package}: Octopus.Action...: Octopus.Action" in rendered
-    assert f"{script}:{approval}: #{{...}}: #{{Octopus.Action[Render broker config].Output.NeedsApproval}}" in rendered

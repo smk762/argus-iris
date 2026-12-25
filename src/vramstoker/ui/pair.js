@@ -120,5 +120,4 @@ $("#pair-token").addEventListener("click", async (e) => {
 // Read the node names when the tab is shown: app.js toggles the panel's hidden attribute.
 const panel = $("#panel-connect");
 new MutationObserver(() => { if (!panel.hidden) refresh(); }).observe(panel, { attributes: true, attributeFilter: ["hidden"] });
-render();
 if (!panel.hidden) refresh();

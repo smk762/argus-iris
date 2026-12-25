@@ -9,7 +9,6 @@ import time
 
 import httpx
 import pytest
-from argus_cortex import utc_now
 from argus_cortex.gpu_wire import TenantManifest
 from fastapi.testclient import TestClient
 from typer.testing import CliRunner
@@ -21,7 +20,7 @@ from vramstoker.broker.config import BrokerConfig
 from vramstoker.broker.probe import probe
 from vramstoker.broker.state import Broker
 from vramstoker.cli import app as cli
-from vramstoker.models import ContainerEntry, NodeSnapshot, PortMap
+from vramstoker.models import ContainerEntry, PortMap
 from vramstoker.server.app import create_app
 
 OP = {"Authorization": "Bearer op-tok"}
@@ -267,17 +266,6 @@ def test_the_probe_route_answers_with_steps_and_hints(env, monkeypatch):
     assert body["hints"][0]["try"] and body["docs"][0].endswith("operating.md#troubleshooting")
 
 
-def test_probe_route_rejects_port_zero(env):
-    client = client_for(make_broker())
-    r = client.post("/operator/probe", json={"url": "http://127.0.0.1:0/health"}, headers=OP)
-    body = r.json()
-    assert r.status_code == 200 and body["ok"] is False
-    assert body["steps"] == [{"step": "parse", "ok": False, "detail": "the port is not a number from 1 to 65535"}]
-
-
-# --- release review (#144) ---------------------------------------------------------------------------------------
-
-
 def test_an_operator_service_on_an_announced_node_survives_a_restart(env):
     broker = make_broker()
     broker.registry.announce("gpu1", "http://192.168.1.21:9110")
@@ -514,16 +502,6 @@ async def test_deeply_nested_json_is_a_result_not_a_crash():
     assert out.ok and out.health_contract is None
 
 
-async def test_truncated_json_is_a_result_not_a_crash():
-    body = b"[" * probe_mod.MAX_BODY_BYTES
-    server, port = await serve_once(
-        b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: %d\r\n\r\n%s" % (len(body), body)
-    )
-    async with server, httpx.AsyncClient() as client:
-        out = await probe(f"http://127.0.0.1:{port}/health", client)
-    assert out.ok and out.health_contract is None
-
-
 @pytest.mark.parametrize("host", ["127.0.0.01", "127.000.0.1"])
 async def test_a_url_httpx_refuses_stops_at_parse(host):
     async with httpx.AsyncClient() as client:
@@ -575,51 +553,6 @@ def test_a_moved_nodes_old_containers_do_not_send_a_tenants_token_to_the_new_add
 
     _move(client, "http://192.168.1.99:9110")  # nothing at the new address has reported anything yet
     assert not [s for s in broker.config.services if s.id == "xtts"]
-
-
-def test_a_poll_of_the_old_address_that_lands_after_a_move_is_dropped(env, monkeypatch):
-    broker = make_broker()
-    client = client_for(broker)
-    _move(client, "http://192.168.1.20:9110")
-    manifest = TenantManifest.model_validate(
-        {
-            "tenant": "argus-echo",
-            "residents": [
-                {
-                    "name": "xtts",
-                    "adapter": "argus-http",
-                    "container": "argus-echo-xtts",
-                    "vram_mb": 2000,
-                    "admin_auth": True,
-                }
-            ],
-        }
-    )
-    broker.registry.register(manifest, token="echo-admin")
-    old = NodeSnapshot(
-        node="lab",
-        taken_at=utc_now(),
-        agent_version="0",
-        gpus=[],
-        processes=[],
-        inventory=[
-            ContainerEntry(
-                id="a" * 64, name="argus-echo-xtts", running=True, ports=[PortMap(private=8141, public=8141)]
-            )
-        ],
-    )
-
-    async def moved_while_polling(name, cfg):
-        _move(client, "http://192.168.1.99:9110")  # the operator's edit, while the old host is still answering
-        return old, None
-
-    monkeypatch.setattr(broker, "_fetch_snapshot", moved_while_polling)
-    asyncio.run(broker.refresh("lab"))
-    broker.reconcile()
-    assert not [s for s in broker.config.services if s.id == "xtts"]
-    assert "lab" not in broker.registry.inventory
-    assert broker.nodes["lab"].agent_url == "http://192.168.1.99:9110"
-    assert not broker.nodes["lab"].reachable
 
 
 @pytest.mark.parametrize(

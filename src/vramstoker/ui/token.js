@@ -66,17 +66,14 @@ export const brokerAcceptsWrites = (kind = "caller") => (kindOf(kind), brokerHas
  * counts as true for the caller token (its routes predate the flag) and false for the operator token (no such routes).
  */
 export function setBrokerToken(has, kind = "caller") {
-  kindOf(kind);
   brokerHas[kind] = has ?? kind === "caller";
   notify(kind);
 }
 
-/** Call `fn({kind, token, broker})` now and whenever either changes for `kind`. Returns an unsubscribe function. */
+/** Call `fn({kind, token, broker})` now and whenever either changes for `kind`. */
 export function onTokenChange(fn, kind = "caller") {
-  kindOf(kind);
   listeners[kind].add(fn);
   fn(stateOf(kind));
-  return () => listeners[kind].delete(fn);
 }
 
 // ---------- the dialog (index.html #token-dialog), shared by both kinds ----------
@@ -122,7 +119,6 @@ dlg.addEventListener("close", () => {
   const { kind, resolve } = pending;
   pending = null;
   const v = dlg.returnValue === "save" ? read(kind) : null;
-  dlg.returnValue = "";
   resolve(v);
   notify(kind);
 });

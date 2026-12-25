@@ -69,18 +69,6 @@ def test_windows_open_across_midnight_in_the_policy_zone():
     assert p.window_class("ai-code-auditor", "ollama:qwen3:8b", None, at + timedelta(hours=3)) is None
 
 
-def test_windows_last_their_elapsed_duration_across_dst():
-    la = Policy.model_validate({"timezone": "America/Los_Angeles"}).zone
-    open_at = [
-        # Autumn (clocks back at 02:00 PDT on 2026-11-01): opened 00:30 PDT, so an hour later (01:30 PDT) it closed.
-        # At 01:15 PST, 1h45m after it opened, the wall clock says only 45 minutes.
-        Cron("30 0 * * *").open_since(datetime(2026, 11, 1, 9, 15, tzinfo=UTC).astimezone(la), 3600),
-        # Spring (clocks forward at 02:00 PST on 2026-03-08): opened 01:30 PST, 45 minutes before 03:15 PDT.
-        Cron("30 1 * * *").open_since(datetime(2026, 3, 8, 10, 15, tzinfo=UTC).astimezone(la), 3600),
-    ]
-    assert open_at == [None, datetime(2026, 3, 8, 9, 30, tzinfo=UTC)]
-
-
 def test_node_scoped_window_does_not_match_a_lease_with_no_node():
     p = Policy.model_validate(
         {

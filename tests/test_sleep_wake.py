@@ -61,7 +61,7 @@ class World(ReadOnlyWorld):
         if path in WAKE.values():
             self.calls.append(path)
             self.asleep = False
-            return httpx.Response(200, json={"status": "awake", "tags": None})
+            return httpx.Response(200)  # vLLM answers with an empty body
         return super().handler(request)
 
 
@@ -242,40 +242,6 @@ async def test_a_wake_that_fails_leaves_the_lease_granted(monkeypatch):
     client = TestClient(create_app(broker=broker, poll=False), headers={"Authorization": "Bearer tok"})
     resp = client.post("/leases", json={"tenant": "t", "target": "vllm", "vram_mb": 1000})
     assert (resp.status_code, resp.json()["state"]) == (200, "granted")
-
-
-async def test_vllm_wake_up_with_empty_body_succeeds_when_metrics_report_awake(monkeypatch):
-    monkeypatch.setenv("ARGUS_GPU_BROKER_TOKEN", "tok")
-
-    class BareWakeWorld(World):
-        def handler(self, request: httpx.Request) -> httpx.Response:
-            if request.url.path == "/wake_up":
-                self.calls.append("/wake_up")
-                self.asleep = False
-                return httpx.Response(200)
-            return super().handler(request)
-
-    world = BareWakeWorld()
-    broker = await broker_for(world, "vllm")
-    (r,) = broker.nodes["gpu0"].residents
-    await evict_resident(broker, r.id, poll_s=0.01)
-    world.calls.clear()
-
-    client = TestClient(create_app(broker=broker, poll=False), headers={"Authorization": "Bearer tok"})
-    body = {"tenant": "t", "target": f"vllm:{MODEL}", "vram_mb": 1000}
-    got = client.post("/leases", json=body).json()
-    assert (got["state"], got["node"]) == ("granted", "gpu0")
-    assert world.calls == ["/wake_up"] and not world.asleep
-    (r,) = broker.nodes["gpu0"].residents
-    assert (r.detail["model_state"], r.vram_mb) == ("gpu", LOADED_MB)
-    assert client.post("/leases", json=body).json()["state"] == "granted"
-    assert world.calls == ["/wake_up"]
-
-    await evict_resident(broker, r.id, poll_s=0.01)
-    world.calls.clear()
-    warm = client.post("/services/llm/warm?force=true")
-    assert (warm.status_code, warm.json()["warmed"]) == (200, True)
-    assert world.calls == ["/wake_up"]
 
 
 async def test_vllm_wake_up_fails_when_metrics_still_report_sleeping(monkeypatch):

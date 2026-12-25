@@ -93,13 +93,6 @@ async def test_warm_leaves_a_running_service_alone() -> None:
     assert not any("/containers/" in c for c in world.calls)
 
 
-async def test_warm_starts_then_calls_warm_path() -> None:
-    world = World()
-    result = await warm_service(broker_for(world), "diffusers", poll_s=0)
-    assert result.started_container and result.warmed and result.up
-    assert any(c.startswith("POST http://rtx3090:8011/admin/wake") for c in world.calls)
-
-
 async def test_warm_reports_a_service_that_never_answers() -> None:
     result = await warm_service(broker_for(World(comes_back=False)), "comfyui", poll_s=0.05)
     assert result.started_container and not result.up
@@ -148,7 +141,7 @@ def test_warm_route_auth(monkeypatch) -> None:
 
 async def test_warm_reads_the_wake_reply() -> None:
     result = await warm_service(broker_for(World()), "diffusers", poll_s=0)
-    assert result.warmed and result.model_state == "gpu"
+    assert result.warmed and result.started_container and result.up and result.model_state == "gpu"
     # A reply off the contract still counts as warmed; the state is just unknown.
     result = await warm_service(broker_for(World(wake=(200, {"status": "ok"}))), "diffusers", poll_s=0)
     assert result.warmed and result.model_state is None

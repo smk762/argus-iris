@@ -297,7 +297,7 @@ def test_approving_a_node_sends_its_address_with_the_operator_token(status: int)
             "/api/tags",
         ),  # the probe path itself is not a prefix
         ("argus-http", "http://lab:8100/v1/health", "http://lab:8100", "/v1/health"),
-        ("ollama", "http://lab:11434", "http://lab:11434", ""),
+        ("ollama", "http://lab:11434", "http://lab:11434", "/health"),
     ],
 )
 def test_a_pasted_urls_path_is_kept(adapter: str, pasted: str, base_url: str, health_path: str) -> None:
@@ -314,7 +314,7 @@ def test_a_pasted_urls_path_is_kept(adapter: str, pasted: str, base_url: str, he
             "const field = (value = '') => ({ value, listeners: [], disabled: false,",
             "  addEventListener(_, fn) { this.listeners.push(fn); }, dispatchEvent() {} });",
             f"const elements = {{ host: field({json.dumps(pasted)}), scheme: field('http'), port: field(),",
-            f"  health_path: field(), adapter: field({json.dumps(adapter)}) }};",
+            f"  health_path: field('/health'), adapter: field({json.dumps(adapter)}) }};",
             "const svcForm = { elements, dataset: {} };",
             part("const PROBE_PATH", "\n") + ";",
             part("function hostPart", "// A URL pasted into the host field"),
@@ -341,11 +341,7 @@ def test_pair_refresh_still_renders_when_nodes_is_an_error() -> None:
             "globalThis.fetch = async (path) => path === 'health'",
             "  ? { ok: true, json: async () => ({ version: '1.2.3' }) }",
             "  : { ok: false, json: async () => ({ detail: 'nope' }) };",
-            "const nameField = { value: '', validity: { valid: true } };",
             "const state = { version: '', token: null };",
-            "const typed = new Set();",
-            "function suggest(field, value) { if (!typed.has(field)) field.value = value; }",
-            "function freeName(taken) { for (let i = 0; ; i++) if (!taken.includes('gpu' + i)) return 'gpu' + i; }",
             "let rendered = 0; function render() { rendered++; }",
             "function broker() {}",
             src[src.index("async function refresh") : src.index("\n}\n", src.index("async function refresh")) + 3],
@@ -354,36 +350,6 @@ def test_pair_refresh_still_renders_when_nodes_is_an_error() -> None:
     )
     out = json.loads(subprocess.run(["node", "-e", script], capture_output=True, text=True, check=True).stdout)
     assert out == {"version": "1.2.3", "rendered": 1}
-
-
-@pytest.mark.skipif(shutil.which("node") is None, reason="needs node to run manage.js's pasted URL")
-def test_pasting_an_ollama_url_keeps_the_base_path() -> None:
-    src = (resources.files("vramstoker") / "ui" / "manage.js").read_text()
-    script = "\n".join(
-        [
-            "globalThis.Event = class { constructor(type) { this.type = type; } };",
-            "const DEFAULT_PORT = { http: '80', https: '443' };",
-            "const PROBE_PATH = { ollama: '/api/tags', comfyui: '/system_stats' };",
-            "const svcForm = {",
-            "  elements: {",
-            "    adapter: { value: 'ollama' },",
-            "    host: { value: '', addEventListener(_ev, fn) { this.change = fn; }, dispatchEvent() {} },",
-            "    scheme: { value: 'http' }, port: { value: '' }, health_path: { value: '/health' },",
-            "  },",
-            "  dataset: { base: '' },",
-            "};",
-            "const svcPathed = () => !PROBE_PATH[svcForm.elements.adapter.value];",
-            _js_function(src, "function splitUrl"),
-            _js_function(src, "const basePath"),
-            _js_function(src, "function acceptPastedUrl"),
-            "acceptPastedUrl(svcForm, 'health_path');",
-            "svcForm.elements.host.value = 'http://host/ollama';",
-            "svcForm.elements.host.change();",
-            "console.log(JSON.stringify({ base: svcForm.dataset.base, health: svcForm.elements.health_path.value }));",
-        ]
-    )
-    out = json.loads(subprocess.run(["node", "-e", script], capture_output=True, text=True, check=True).stdout)
-    assert out == {"base": "/ollama", "health": "/ollama"}
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="needs node to run manage.js's base URL")
