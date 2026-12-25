@@ -464,3 +464,48 @@ def test_snapshot_needs_the_read_token_once_the_agent_has_a_token(host) -> None:
         assert client.get("/snapshot", headers=read).status_code == 200
         # The read token reads, and does nothing else.
         assert client.post("/containers/imagegen_comfyui/stop", headers=read).status_code == 401
+
+
+@pytest.mark.parametrize(
+    ("config", "waits"),
+    [
+        ({}, 40.0),  # Docker's default 10 s
+        ({"StopTimeout": 0}, 40.0),
+        ({"StopTimeout": 90}, 120.0),
+        ({"StopTimeout": 3600}, 150.0),  # capped
+        ({"StopTimeout": -1}, 150.0),  # Docker waits forever; the agent does not
+    ],
+)
+@pytest.mark.parametrize("action", [ContainerAction.STOP, ContainerAction.RESTART])
+async def test_a_stop_is_waited_for_as_long_as_the_container_may_take(config, waits, action) -> None:
+    read: list[float] = []
+
+    def docker(request: httpx.Request) -> httpx.Response:
+        if request.method == "GET":
+            return httpx.Response(200, json={"Id": "a" * 64, "Name": "/vllm", "Config": config, "State": {}})
+        read.append(request.extensions["timeout"]["read"])
+        return httpx.Response(204)
+
+    assert await DockerClient(transport=httpx.MockTransport(docker)).act("vllm", action) == "done"
+    assert read == [waits]
+
+
+async def test_a_stop_docker_has_not_finished_says_so(host) -> None:
+    """Not "docker unreachable: " with no reason: Docker has the request and will usually finish it."""
+
+    class Slow(FakeDocker):
+        def handler(self, request: httpx.Request) -> httpx.Response:
+            if request.method == "POST":
+                raise httpx.ReadTimeout("", request=request)
+            return super().handler(request)
+
+    result = await make_agent(host, Slow()).act("imagegen_comfyui", ContainerAction.STOP)
+    assert not result.ok
+    assert "not finished after 40s" in result.detail and "may still complete" in result.detail
+
+
+async def test_the_broker_outwaits_the_agent_on_a_stop() -> None:
+    from vramstoker.agent.docker import MAX_STOP_TIMEOUT_S, STOP_MARGIN_S
+    from vramstoker.broker.actions import AGENT_ACTION_TIMEOUT_S
+
+    assert AGENT_ACTION_TIMEOUT_S > MAX_STOP_TIMEOUT_S + STOP_MARGIN_S

@@ -136,6 +136,23 @@ async def test_evict_by_stop_stops_the_container_and_confirms_on_nvml(monkeypatc
     assert broker.stopped == {}  # a manual stop is not warmed again by residency
 
 
+async def test_a_stop_the_agent_is_still_waiting_for_is_not_called_unreachable(monkeypatch):
+    monkeypatch.setenv("VRAMSTOKER_AGENT_TOKEN", "t")
+    world, broker = await broker_for(cfg(evict_by="stop"))
+    waited = []
+
+    def agent(request: httpx.Request) -> httpx.Response:
+        if request.method != "POST":
+            return world.handler(request)
+        waited.append(request.extensions["timeout"]["read"])
+        raise httpx.ReadTimeout("", request=request)
+
+    monkeypatch.setattr(broker, "_client", httpx.AsyncClient(transport=httpx.MockTransport(agent)))
+    with pytest.raises(ActionError, match="the stop of immich_machine_learning may still complete"):
+        await evict_resident(broker, "rtx4060/immich-ml")
+    assert waited == [170.0]
+
+
 async def test_residency_view_says_what_admission_would_do():
     r = Resident(
         id="rtx4060/immich-ml", node="rtx4060", service="immich-ml", source="external", vram_mb=380, idle_s=900

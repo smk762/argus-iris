@@ -438,6 +438,9 @@ docker compose exec broker vramstoker bench              # what can be benchmark
 docker compose exec broker vramstoker bench ollama qwen3:8b   # add --json for the whole report
 ```
 
+The command reads the caller token where the broker does: the environment, the file `ARGUS_ENV_FILE` names, or the
+token the broker generated.
+
 What it does to a running fleet:
 
 - It takes a `batch`, preemptible lease as tenant `vramstoker-bench` (ADR-0032), so with `admission: enforce` it queues

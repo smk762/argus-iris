@@ -1,4 +1,4 @@
-"""``vramstoker serve`` takes the tokens its config names from the suite file, and nothing else."""
+"""``vramstoker serve`` takes the tokens its config names from the suite file, and nothing else; ``bench`` takes the caller's."""
 
 from __future__ import annotations
 
@@ -6,6 +6,7 @@ import os
 import subprocess
 import sys
 
+import httpx
 import pytest
 from typer.testing import CliRunner
 
@@ -202,3 +203,42 @@ def test_without_the_cli_extra_the_command_says_what_to_install() -> None:
     done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=False)
     assert done.returncode == 1
     assert "vramstoker[server,cli]" in done.stderr and "Traceback" not in done.stderr
+
+
+@pytest.mark.parametrize(
+    ("in_file", "in_environment", "sent"),
+    [
+        (CALLER, "", "from-file"),  # blank is compose's ${NAME:-}
+        (CALLER, "from-environment", "from-environment"),
+        ("IRIS_TEST_CALLER_TOKEN", "", "from-file"),  # a broker.env written before the rename (ADR-0033)
+    ],
+)
+def test_bench_sends_the_caller_token_the_broker_reads(tmp_path, monkeypatch, in_file, in_environment, sent) -> None:
+    """A fleet broker's tokens are in a file and not in its environment (ADR-0011), and bench runs in its container."""
+    suite = tmp_path / "broker.env"
+    suite.write_text(f"{in_file}=from-file\n{OTHER}=not-asked-for\n")
+    suite.chmod(0o600)
+    config = tmp_path / "vramstoker.yaml"
+    config.write_text(f"nodes: {{}}\ncaller_token_env: {CALLER}\n")
+    monkeypatch.setenv("ARGUS_ENV_FILE", str(suite))
+    monkeypatch.setattr("vramstoker.legacy.adopted", [])
+    names = (CALLER, OTHER, "IRIS_TEST_CALLER_TOKEN")
+    for name in names:
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv(CALLER, in_environment)
+    seen: list[str | None] = []
+
+    def broker(request: httpx.Request) -> httpx.Response:
+        seen.append(request.headers.get("Authorization"))
+        return httpx.Response(503)
+
+    real = httpx.AsyncClient
+    monkeypatch.setattr(httpx, "AsyncClient", lambda **kw: real(transport=httpx.MockTransport(broker), **kw))
+    try:
+        result = CliRunner().invoke(app, ["bench", "--config", str(config)])
+        assert os.environ.get(OTHER) is None
+    finally:
+        for name in names:  # apply() wrote to os.environ behind monkeypatch's back
+            os.environ.pop(name, None)
+    assert seen == [f"Bearer {sent}"], result.output
+    assert "from-file" not in result.output

@@ -13,6 +13,8 @@ src/vramstoker/_version.py
 # Local secrets (see deploy/.env.example)
 .env
 deploy/vramstoker.yaml
+# its name before ADR-0033
+deploy/iris.yaml
 deploy/policy.yaml
 .env.*
 !.env.example
