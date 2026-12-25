@@ -30,6 +30,23 @@ running it again updates vramstoker and keeps your `vramstoker.yaml`, `policy.ya
 `compose.yaml.bak`). That updates this machine only: on another GPU machine, `docker rm -f vramstoker-agent` and run its
 command again. [Read it](../deploy/standalone/install.sh) first if you like.
 
+### A release you have looked at
+
+The command above runs what is on `main` now and installs the `latest` image. To choose both, take the script and the
+files it downloads from one [release](https://github.com/smk762/vramstoker/releases) (0.8.0 or later) and run its
+image:
+
+```bash
+V=X.Y.Z                                # the release you chose
+base=https://raw.githubusercontent.com/smk762/vramstoker/v$V/deploy/standalone
+curl -fsSLO "$base/install.sh"
+less install.sh                        # read it before you run it
+VRAMSTOKER_BASE_URL=$base VRAMSTOKER_TAG=$V sh install.sh
+```
+
+The tag is kept in `.env`, so updating means doing this again with a newer `V`. A git tag can be moved; a commit
+cannot, so for files that stay exactly as you read them put the release's full commit SHA in `base` instead of `v$V`.
+
 If you said yes, it ends with:
 
 - a command to run on each other GPU machine, which installs its agent and joins it to this broker (it holds the agent

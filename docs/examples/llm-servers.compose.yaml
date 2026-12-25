@@ -19,7 +19,9 @@
 
 x-gpu: &gpu
   restart: unless-stopped
-  ipc: host            # both servers share tensors between their processes through /dev/shm
+  # Both servers share tensors between their processes through /dev/shm, and Docker's 64 MB is too small for that.
+  # Their own IPC namespace with a larger one does it: `ipc: host` would open the host's shared memory to them.
+  shm_size: 8gb        # raise it if a server says it ran out of shared memory
   volumes:
     - hf-cache:/root/.cache/huggingface
   deploy:

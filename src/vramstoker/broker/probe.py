@@ -17,7 +17,7 @@ import ipaddress
 import json
 import socket
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import urljoin, urlsplit
 
 import httpx
 from pydantic import AliasChoices, BaseModel, Field
@@ -175,6 +175,17 @@ async def _fetch_limited(
         return resp.status_code, resp.headers.get("content-type"), resp.headers.get("location"), body
 
 
+def _same_host_redirect(url: str, location: str | None) -> str:
+    """Where a redirect from *url* goes, as far as the reply may say. ``Location`` is the target's own text and may
+    name an internal address, so only one on the host already probed is repeated, without userinfo or query."""
+    if location:
+        with contextlib.suppress(ValueError):
+            to = urlsplit(urljoin(url, location))
+            if to.scheme in ("http", "https") and to.hostname == urlsplit(url).hostname:
+                return f"{to.scheme}://{to.netloc.rpartition('@')[2]}{to.path}"
+    return "another address"
+
+
 async def probe(url: str, client: httpx.AsyncClient, *, timeout_s: float = 3.0) -> ProbeResult:
     timeout_s = min(max(timeout_s, 0.1), MAX_TIMEOUT_S)
     container = in_container()
@@ -301,7 +312,7 @@ async def probe(url: str, client: httpx.AsyncClient, *, timeout_s: float = 3.0) 
             )
         )
     elif 300 <= status < 400:
-        where = location or "elsewhere"
+        where = _same_host_redirect(url, location)
         out.hints.append(Hint(problem=f"The service redirects to {where}.", try_=["Use the address it redirects to"]))
     elif status >= 500:
         out.hints.append(Hint(problem="Reachable, but the service reports an error.", try_=["Check its logs"]))

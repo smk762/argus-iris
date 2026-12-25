@@ -384,6 +384,24 @@ async def test_a_redirect_is_not_a_pass():
     assert not out.ok and out.steps[-1].ok is False and "redirects" in out.hints[0].problem
 
 
+@pytest.mark.parametrize(
+    ("location", "said"),
+    [
+        ("/ready?key=s3cret", "http://127.0.0.1:{port}/ready"),
+        ("https://u:pw@127.0.0.1:8443/health", "https://127.0.0.1:8443/health"),
+        ("http://internal.example/admin", "another address"),
+        ("//internal.example/admin", "another address"),
+        ("http://[broken", "another address"),
+    ],
+)
+async def test_a_redirect_is_repeated_only_on_the_probed_host(location, said):
+    reply = f"HTTP/1.1 302 Found\r\nLocation: {location}\r\nContent-Length: 0\r\n\r\n".encode()
+    server, port = await serve_once(reply)
+    async with server, httpx.AsyncClient() as client:
+        out = await probe(f"http://127.0.0.1:{port}/health", client)
+    assert out.hints[0].problem == f"The service redirects to {said.format(port=port)}."
+
+
 class _Chunks(httpx.AsyncByteStream):
     def __init__(self, chunks: list[bytes], counter: dict[str, int]) -> None:
         self.chunks = chunks
