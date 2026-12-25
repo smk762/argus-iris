@@ -301,6 +301,8 @@ class Residency:
             if match is None or not self.policy.kept(match[1], now) or svc is None:
                 del self.pins[rid]  # no longer pinned (policy changed, window closed) or no longer configured
                 continue
+            if svc.pending:
+                continue  # no operator approved it: nothing to try, and nothing to log every cooldown
             rule = match[1]
             if not rule.enforce or not rule.restore or (memo.next_try and now < memo.next_try):
                 continue
@@ -321,11 +323,12 @@ class Residency:
             except ActionError as exc:
                 outcome = "failed"
                 log.warning("residency_failed", resident=rid, action="restore", error=str(exc))
+            after = self._clock()
             if outcome == "ok":
-                memo.restored_at, memo.note = now, None
+                memo.restored_at, memo.missed, memo.next_try, memo.note = after, 0, None, None
             else:
                 memo.fails += 1
-                memo.next_try = now + self._backoff(memo.fails)
+                memo.next_try = after + self._backoff(memo.fails)
             self.actions[(r.node, "restore", outcome)] += 1
             log.info(
                 "residency_action",
@@ -370,10 +373,24 @@ class Residency:
             if svc is not None and svc.pending:
                 continue  # no operator approved it: nothing to try, and nothing to log every cooldown
             self._cooldown[r.id] = now + timedelta(seconds=COOLDOWN_S)
+            if v.next in ("evict", "unload"):
+                if r.busy or self.broker.leases.in_use(r):
+                    log.info("residency_action_called_off", resident=r.id, action=v.next)
+                    continue
+                try:
+                    await self.broker.refresh(r.node)
+                except LookupError:  # state.UnknownNode: forgotten meanwhile
+                    continue
+                fresh = next((o for o in self.broker.residents() if o.id == r.id), None)
+                still_due = fresh is not None and fresh.policy is not None and fresh.policy.next == v.next
+                if not still_due or fresh.busy or self.broker.leases.in_use(fresh):
+                    log.info("residency_action_called_off", resident=r.id, action=v.next)
+                    continue
+                r = fresh
             if v.next == "restart":
                 if svc is None or not svc.container or (r.node, svc.container) in restarted:
                     continue
-                if self._restart_shared(r, svc.container):
+                if r.busy or self.broker.leases.in_use(r) or self._restart_shared(r, svc.container):
                     continue
                 # The verdict is as old as the last poll, and work reaches a ComfyUI with no lease: read the node again
                 # and restart only what is still due. A job that arrives after this read is still lost.
@@ -383,7 +400,12 @@ class Residency:
                     continue
                 fresh = next((o for o in self.broker.residents() if o.id == r.id), None)
                 still_due = fresh is not None and fresh.policy is not None and fresh.policy.next == "restart"
-                if not still_due or self._restart_shared(fresh, svc.container):
+                if (
+                    not still_due
+                    or fresh.busy
+                    or self.broker.leases.in_use(fresh)
+                    or self._restart_shared(fresh, svc.container)
+                ):
                     log.info("residency_restart_called_off", resident=r.id, container=svc.container)
                     continue
                 restarted.add((r.node, svc.container))
@@ -405,18 +427,31 @@ class Residency:
             except ActionError as exc:
                 outcome = "failed"
                 log.warning("residency_failed", resident=r.id, action=v.next, error=str(exc))
+            self._cooldown[r.id] = self._clock() + timedelta(seconds=COOLDOWN_S)
             self.actions[(r.node, v.next, outcome)] += 1
             log.info("residency_action", resident=r.id, action=v.next, outcome=outcome, note=v.note, idle_s=v.idle_s)
 
     def _restart_shared(self, r: Resident, container: str) -> bool:
         """A restart takes every resident of the container with it (Ollama's models or co-located services can share
         one): never while another of them is pinned, busy or under a lease."""
-        return any(
+        if any(
             o.id != r.id and (o.busy or (o.policy and o.policy.pinned) or self.broker.leases.in_use(o))
             for o in self.broker.residents()
             if o.node == r.node
             and (o.service == r.service or ((osvc := self._service(o)) is not None and osvc.container == container))
-        )
+        ):
+            return True
+        now = self._clock()
+        for rid, memo in self.pins.items():
+            if rid == r.id or memo.resident.node != r.node:
+                continue
+            psvc = self._service(memo.resident)
+            if memo.resident.service != r.service and (psvc is None or psvc.container != container):
+                continue
+            match = self.policy.rule_for(memo.resident)
+            if match is not None and self.policy.kept(match[1], now):
+                return True
+        return False
 
     async def _rewarm(self, now: datetime) -> None:
         """Start again what admission stopped for room, once no lease is active on its node. The warm itself refuses
@@ -427,6 +462,8 @@ class Residency:
             svc = next((s for s in self.broker.config.services if s.id == service_id), None)
             if svc is None:  # pragma: no cover - only configured services are stopped
                 self.broker.stopped.pop(service_id, None)
+                continue
+            if svc.pending:
                 continue
             key = f"rewarm:{service_id}"
             until = self._cooldown.get(key)
