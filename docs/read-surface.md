@@ -62,7 +62,7 @@ and the lease write routes follow argus-cortex's `tenant_version`, `directory_ve
 - **`NodeState`:** `name`, `reachable`, `last_seen`, `error`; `gpu` (`name`, `total_mb`, `free_mb`, `used_mb`,
   `util_pct`, and since 1.2 `power_w`: the card's draw in watts, `null` where the card or driver reports none);
   `host` (`total_mb`, `available_mb`); `ledger` (`admissible_mb`: what a new lease could get without evicting
-  anything); `residents`; `services` (each with `id`, `up`, `error`, `need_mb`, `crowded_out`). `gpu`, `host`
+  anything); `residents`; `services` (each with `id`, `up`, `error`, `need_mb`, `crowded_out`, `queue_running`). `gpu`, `host`
   and `ledger` are `null` until the agent has answered once.
 - **`Resident`:** `id` (what `POST /residents/{id}/evict` takes), `node`, `service`, `source`, `model`, `vram_mb`,
   `idle_s`, `busy`, and `policy` (`pinned`, `idle_s`, `due_in_s`, `next`) when a policy rule matches it.
