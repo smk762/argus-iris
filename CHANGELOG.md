@@ -44,6 +44,7 @@ Entries up to 0.7.0 use the names of their time (`argus-iris`, `IRIS_*`, `iris.y
 - CI calls argus-ci v1.5.0 and runs the tests in four processes (`test-workers: 4`), so a PR waits less for them.
 - `docs/operating.md` names 0.7.0 as the first release that reads the agent token file in "The agent's token",
   and the fleet-deploy steps point there instead of repeating a version of their own.
+- CI checks the branch rules: PRs into `dev`, and `main` following `dev` (`.github/workflows/branch-rules.yml`).
 
 ### Fixed
 
