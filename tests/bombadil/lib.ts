@@ -21,7 +21,7 @@ function parseSize(text: string): { mb: number; slack: number } | null {
   const m = /([\d.]+)\s*(GB|MB)/.exec(text);
   if (!m) return null;
   if (m[2] === "MB") return { mb: Number(m[1]), slack: 0.5 };
-  return { mb: Number(m[1]) * 1024, slack: decimals ? 51.2 : 512 };
+  return { mb: Number(m[1]) * 1024, slack: m[1].includes(".") ? 51.2 : 512 };
 }
 
 function visible(el: Element | null): boolean {
