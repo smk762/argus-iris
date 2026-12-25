@@ -5,23 +5,26 @@ build-backend = "hatchling.build"
 [project]
 name = "vramstoker"
 dynamic = ["version"]
-description = "VRAM-aware GPU lease broker for homelabs and small GPU fleets: priorities, schedules, keepalive and idle-kill across NVIDIA cards, standalone or in the Argus suite"
+description = "VRAM-aware GPU lease broker for NVIDIA homelabs and small fleets: share GPUs across Ollama, ComfyUI, llama.cpp, vLLM, and SGLang with priority queues, idle eviction, and NVML-verified memory tracking."
 readme = "README.md"
 license = "MIT"
 requires-python = ">=3.12"
 authors = [{ name = "smk762" }]
 keywords = [
-    "gpu-lease-broker",
     "vram",
-    "vram-scheduling",
-    "multi-gpu",
-    "homelab-gpu",
-    "gpu-orchestration",
-    "ml-infrastructure",
-    "argus-suite",
+    "gpu-lease-broker",
     "gpu-scheduling",
-    "idle-kill",
-    "keepalive",
+    "multi-gpu",
+    "ollama",
+    "comfyui",
+    "vllm",
+    "llamacpp",
+    "sglang",
+    "nvidia-gpu",
+    "homelab",
+    "local-llm",
+    "oom-prevention",
+    "idle-eviction",
 ]
 classifiers = [
     "Development Status :: 3 - Alpha",

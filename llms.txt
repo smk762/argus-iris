@@ -1,0 +1,24 @@
+# vramstoker
+
+> vramstoker is an open-source, VRAM-aware GPU lease broker for NVIDIA homelabs and small fleets. It lets ComfyUI, Ollama, llama.cpp, vLLM, SGLang, speech, and training jobs share one or more mixed NVIDIA GPUs without out-of-memory (OOM) crashes. Formerly known as `argus-iris`.
+
+## Core facts
+
+- **What it does:** Tracks real GPU VRAM via NVML, queues or routes leases across one or more NVIDIA cards, evicts idle models according to residency policy, and optionally preempts lower-priority batch/background leases.
+- **What it does not do:** It never proxies inference traffic or executes workloads; callers talk directly to their GPU services.
+- **Supported GPU services:** ComfyUI, Ollama, llama.cpp, vLLM, SGLang, and custom/Docker GPU workloads.
+- **Hardware:** NVIDIA GPUs via NVML (Linux native/Docker, Windows Docker Desktop WSL 2 untested). Broker and dashboard also run on macOS, Raspberry Pi (ARM64), and alongside Home Assistant OS. AMD, Intel, and Apple GPUs are not supported for the agent.
+- **Deployment:** Standalone Docker Compose (`linux/amd64`, `linux/arm64`) or Python 3.12+ (`pip install 'vramstoker[server,agent,cli]'` / `uvx`).
+- **License:** MIT. Built on the [Argus suite](https://dragonhound.dev/#suite) (`argus-cortex`), runs standalone with no suite required.
+
+## Documentation
+
+- [README](https://github.com/smk762/vramstoker/blob/dev/README.md): Overview, quickstart, platform matrix, comparison table, and FAQ.
+- [Install Guide](https://github.com/smk762/vramstoker/blob/dev/docs/install.md): Prerequisites and setup for Linux, Windows, macOS, and Raspberry Pi.
+- [Operating Guide](https://github.com/smk762/vramstoker/blob/dev/docs/operating.md): Multi-host deployment, tokens, adding services and GPU nodes, and fleet management.
+- [Home Assistant Integration](https://github.com/smk762/vramstoker/blob/dev/docs/home-assistant.md): GPU VRAM sensors, warming and unloading models from automations, and sidebar ingress.
+- [Architecture & Design](https://github.com/smk762/vramstoker/blob/dev/DESIGN.md): Admission control, VRAM ledger, priority aging, eviction, and preemption.
+- [Read Surface & API](https://github.com/smk762/vramstoker/blob/dev/docs/read-surface.md): Stable HTTP routes, SSE events, and schema versioning.
+- [Compatibility](https://github.com/smk762/vramstoker/blob/dev/docs/compatibility.md): Adapter and platform compatibility notes.
+- [Upgrading from argus-iris](https://github.com/smk762/vramstoker/blob/dev/docs/upgrading-from-argus-iris.md): Migration guide and backwards-compatible legacy names (ADR-0033).
+- [Security](https://github.com/smk762/vramstoker/blob/dev/SECURITY.md): Port exposure, token model, and Docker socket boundary.
