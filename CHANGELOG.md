@@ -41,6 +41,13 @@ Entries up to 0.7.0 use the names of their time (`argus-iris`, `IRIS_*`, `iris.y
 
 ### Changed
 
+- Every variable the broker, the agent and the command read is declared in one place, and `.env.example` at the
+  repository root lists them all (argus-cortex#409). No variable changes its name, and `IRIS_*` is still read.
+  `deploy/.env.example` stays the one to copy for the compose files.
+- **A `VRAMSTOKER_REPORT_ONLY` that is not a yes or a no (`1`/`true`/`yes`/`on`, `0`/`false`/`no`/`off`) stops the broker
+  from starting.** It was read as off, so a typo made a broker that acts.
+- A variable that is set but blank is unset everywhere: a blank `VRAMSTOKER_AGENT_POLL_S`, `VRAMSTOKER_AGENT_PORT` or other
+  agent number gives the default, where the agent used to stop with an error. Spaces around a value are dropped.
 - CI calls argus-ci v1.5.0 and runs the tests in four processes (`test-workers: 4`), so a PR waits less for them.
 - `docs/operating.md` names 0.7.0 as the first release that reads the agent token file in "The agent's token",
   and the fleet-deploy steps point there instead of repeating a version of their own.

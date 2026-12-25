@@ -14,8 +14,9 @@ from argus_cortex.gpu_wire import TenantManifest
 from fastapi.testclient import TestClient
 from typer.testing import CliRunner
 
+from vramstoker import declared
 from vramstoker.broker import probe as probe_mod
-from vramstoker.broker.caller_token import GENERATE_ENV, OPERATOR_TOKEN_FILE, ensure_caller_token
+from vramstoker.broker.caller_token import OPERATOR_TOKEN_FILE, ensure_caller_token
 from vramstoker.broker.config import BrokerConfig
 from vramstoker.broker.probe import probe
 from vramstoker.broker.state import Broker
@@ -37,7 +38,7 @@ def env(tmp_path, monkeypatch):
     monkeypatch.setenv("VRAMSTOKER_STATE_DIR", str(tmp_path))
     monkeypatch.setenv("VRAMSTOKER_OPERATOR_TOKEN", "op-tok")
     monkeypatch.setenv("ARGUS_GPU_BROKER_TOKEN", "caller-tok")
-    monkeypatch.delenv(GENERATE_ENV, raising=False)
+    monkeypatch.delenv(declared.GENERATE_CALLER_TOKEN.name, raising=False)
     return tmp_path
 
 
@@ -160,7 +161,7 @@ def test_an_agent_cannot_take_an_operator_nodes_name(env):
 
 
 def test_a_standalone_broker_generates_the_operator_token_too(env, monkeypatch, tmp_path):
-    monkeypatch.setenv(GENERATE_ENV, "1")
+    monkeypatch.setenv(declared.GENERATE_CALLER_TOKEN.name, "1")
     monkeypatch.setenv("VRAMSTOKER_OPERATOR_TOKEN", "")
     monkeypatch.setenv("ARGUS_GPU_BROKER_TOKEN", "")
     ensure_caller_token(BrokerConfig.model_validate(CONFIG))

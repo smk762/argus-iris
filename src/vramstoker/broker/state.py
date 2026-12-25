@@ -10,7 +10,6 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import fnmatch
-import os
 from collections.abc import AsyncIterator
 from pathlib import Path
 
@@ -18,7 +17,7 @@ import httpx
 import structlog
 from argus_cortex import utc_now
 
-from vramstoker import agent_read
+from vramstoker import agent_read, declared
 from vramstoker.broker.adapters import Adapter, ServiceReading, build_adapter
 from vramstoker.broker.adapters.base import unreachable
 from vramstoker.broker.adapters.openai_server import SLEEP_ROUTES
@@ -276,7 +275,7 @@ class Broker:
         self._client = client or httpx.AsyncClient(timeout=httpx.Timeout(config.agent_timeout_s))
         # Tenants' manifests and announced agents (registry.py): loaded before anything reads config.nodes/services,
         # since registered nodes and services join those same collections.
-        state_dir = os.environ.get("VRAMSTOKER_STATE_DIR") or config.state_dir
+        state_dir = declared.STATE_DIR.get() or config.state_dir
         self.registry = Registry(config, state_dir=Path(state_dir) if state_dir else None)
         self.registry.load()
         self.registry.reconcile()
@@ -317,8 +316,8 @@ class Broker:
         """The read token for node *name*'s agent (ADR-0024), sent only where the agent token may go (ADR-0015)."""
         if not self.registry.agent_token_allowed(name):
             return {}
-        token = os.environ.get(agent_read.READ_TOKEN_ENV, "").strip()
-        if not token and (agent_token := os.environ.get(self.config.agent_token_env, "").strip()):
+        token = declared.AGENT_READ_TOKEN.get()
+        if not token and (agent_token := declared.named(self.config.agent_token_env)):
             token = agent_read.read_token(agent_token)
         return {"Authorization": f"Bearer {token}"} if token else {}
 

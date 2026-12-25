@@ -44,5 +44,6 @@ dashboard in `src/vramstoker/ui/` is plain HTML and ES modules with no build ste
 - Branch from `dev` and open the PR against **`dev`**. `main` only receives releases.
 - Keep a PR to one change. Add or update tests, and add a line under `[Unreleased]` in [CHANGELOG.md](CHANGELOG.md)
   for anything a user would notice.
+- Add or change an environment variable in `src/vramstoker/declared.py`, then run `make env-example`.
 - `make lint` and `make test` must pass. CI runs the same checks.
 - Don't edit the version: it comes from git tags.

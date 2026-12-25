@@ -14,7 +14,10 @@ from urllib.parse import urlsplit, urlunsplit
 
 import yaml
 from argus_cortex.peers import PEER_NAME_PATTERN
+from argus_cortex.server import env_flag
 from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, field_validator, model_validator
+
+from vramstoker import declared
 
 DEFAULT_HEADROOM_MB = 512
 
@@ -111,7 +114,7 @@ class ServiceConfig(BaseModel):
     def headers(self) -> dict[str, str]:
         # Stripped: a trailing newline makes an illegal header, and the client's error for that quotes the token into
         # the service's ``error`` on the read routes.
-        token = os.environ.get(self.token_env, "").strip() if self.token_env else ""
+        token = declared.named(self.token_env) if self.token_env else ""
         return {"Authorization": f"Bearer {token}"} if token else {}
 
     @field_validator("base_url")
@@ -216,11 +219,11 @@ class BrokerConfig(BaseModel):
     trusted_origins: list[str] = Field(default_factory=list)
     # Env vars holding the tokens (never the tokens themselves). The caller token is what argus-cortex's client sends
     # (ARGUS_GPU_BROKER_TOKEN); manual actions are disabled until it is set. The agent token is sent to the agents.
-    caller_token_env: str = "ARGUS_GPU_BROKER_TOKEN"
-    agent_token_env: str = "VRAMSTOKER_AGENT_TOKEN"
+    caller_token_env: str = declared.CALLER_TOKEN.name
+    agent_token_env: str = declared.AGENT_TOKEN.name
     # The operator token guards the /operator routes, which change vramstoker's own services and nodes and probe addresses
     # from the broker. Callers never need it: a service holding the caller token cannot redirect vramstoker (ADR-0015).
-    operator_token_env: str = "VRAMSTOKER_OPERATOR_TOKEN"
+    operator_token_env: str = declared.OPERATOR_TOKEN.name
     # How long a warm waits for a started service to answer its health check.
     warm_timeout_s: float = Field(180.0, gt=0, le=900)
     # How long an evict waits to see the memory come back on the agent's NVML view.
@@ -316,8 +319,9 @@ def report_only() -> bool:
     """``VRAMSTOKER_REPORT_ONLY``: a broker that reports and never acts, whatever its files say (#65). A staging broker runs
     beside production on the same GPUs with production's config and policy; enforced residency rules act through the
     adapters (Ollama keep_alive, argus-http evict/warm), not the agent token, so only this keeps it from moving them.
-    The manual warm and evict routes refuse too."""
-    return os.environ.get("VRAMSTOKER_REPORT_ONLY", "").strip().lower() in {"1", "true", "yes", "on"}
+    The manual warm and evict routes refuse too. A value that is neither a yes nor a no raises: read as off, a typo would
+    let a broker act that was meant only to watch."""
+    return env_flag(declared.REPORT_ONLY)
 
 
 def ingress() -> bool:
@@ -326,7 +330,7 @@ def ingress() -> bool:
     write whose ``Origin`` is the host it was sent to passes the write guard whatever that host is called, and
     ``/health`` says ``ingress: true`` so the dashboard does not ask for tokens it need not send. Every write route
     still needs its token."""
-    return os.environ.get("VRAMSTOKER_INGRESS", "").strip().lower() in {"1", "true", "yes", "on"}
+    return declared.is_on(declared.INGRESS)
 
 
 def pairing_url() -> str | None:
@@ -334,7 +338,7 @@ def pairing_url() -> str | None:
     where the page's own address cannot say (behind ingress it is Home Assistant's, or a remote-access name). ``none``
     says there is no such address yet: the port is not published. None (unset, or not an http URL) leaves the
     dashboard to work it out. Userinfo is stripped: ``/health`` needs no token, so it must not echo a password."""
-    value = os.environ.get("VRAMSTOKER_PAIRING_URL", "").strip().rstrip("/")
+    value = (declared.PAIRING_URL.get() or "").rstrip("/")
     if value == "none":
         return "none"
     if not value.startswith(("http://", "https://")):
@@ -351,7 +355,7 @@ def pairing_url() -> str | None:
 
 
 def load_config(path: str | os.PathLike[str] | None = None) -> BrokerConfig:
-    path = path or os.environ.get("VRAMSTOKER_CONFIG")
+    path = path or declared.CONFIG.get()
     if not path:
         raise RuntimeError("no broker config: pass --config or set VRAMSTOKER_CONFIG")
     data = yaml.safe_load(Path(path).read_text()) or {}

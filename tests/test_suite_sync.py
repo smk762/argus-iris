@@ -1,7 +1,7 @@
 """Vramstoker's Kind, Port and suite ownership stay aligned with argus-cortex's SUITE.md.
 
 Kind is `.copier-answers.yml`'s `has_server` flag: true is a `service`. The broker port is the default
-on `vramstoker serve`, the agent port the default on `vramstoker agent`, and the compose files,
+on `vramstoker serve`, the agent port the default on `vramstoker agent`, and the declared settings, the compose files,
 announcement default and `EXPOSE` that publish those ports name the same numbers. SUITE.md writes
 the pair as ``8120 (agent 9110)``. A "Need it? Use it" row belongs to vramstoker when its Use cell names
 ``**vramstoker**``, or one of the names SUITE.md used before the rename (``**iris**``, ``**argus-iris**``). Leases and the resident contract are cortex's rows, so vramstoker owns
@@ -24,6 +24,8 @@ from pathlib import Path
 import pytest
 import yaml
 
+from vramstoker import declared
+
 ROOT = Path(__file__).resolve().parent.parent
 CORTEX_SUITE_URL = "https://raw.githubusercontent.com/smk762/argus-cortex/dev/SUITE.md"
 
@@ -39,7 +41,7 @@ _ENV_DEFAULT = re.compile(r"\$\{[A-Z0-9_]+:-(\d+)\}")
 
 
 def _int_from(node: ast.AST | None) -> int | None:
-    """An int default: a literal, ``Field``/``Option``'s first argument, or ``env(name, default)``."""
+    """An int default: a literal, or ``Field``/``Option``'s first argument."""
     if isinstance(node, ast.Constant):
         if isinstance(node.value, bool):
             return None
@@ -57,8 +59,6 @@ def _int_from(node: ast.AST | None) -> int | None:
         name = func.attr
     else:
         return None
-    if name == "env" and len(node.args) >= 2:
-        return _int_from(node.args[1])
     if name in {"int", "Option", "Field"} and node.args:
         return _int_from(node.args[0])
     return None
@@ -94,26 +94,6 @@ def _class_attr(path: Path, class_name: str, attr: str) -> int:
                 assert value is not None, f"{path} {class_name}.{attr} default is not an int"
                 return value
     raise AssertionError(f"{path} has no {class_name}.{attr}")
-
-
-def _from_env_port(path: Path, class_name: str) -> int:
-    for node in _tree(path).body:
-        if not isinstance(node, ast.ClassDef) or node.name != class_name:
-            continue
-        for stmt in node.body:
-            if not isinstance(stmt, ast.FunctionDef) or stmt.name != "from_env":
-                continue
-            found = [
-                _int_from(kw.value)
-                for child in ast.walk(stmt)
-                if isinstance(child, ast.Call)
-                for kw in child.keywords
-                if kw.arg == "port"
-            ]
-            values = [v for v in found if v is not None]
-            assert len(values) == 1, f"{path} {class_name}.from_env port default is {found}"
-            return values[0]
-    raise AssertionError(f"{path} has no {class_name}.from_env")
 
 
 def _compose(rel: str) -> dict:
@@ -173,6 +153,7 @@ def _declared_ports() -> tuple[int, int]:
         "broker port",
         {
             "cli serve": _function_default(cli, "serve", "port"),
+            "PORT setting": int(declared.PORT.default),
             f"{broker_compose} argus.port": _label_port(broker_spec, broker_compose),
             f"{broker_compose} container": _container_port(broker_spec, broker_compose),
             f"{staging} container": _container_port(staging_spec, staging),
@@ -184,7 +165,7 @@ def _declared_ports() -> tuple[int, int]:
         {
             "cli agent": _function_default(cli, "agent", "port"),
             "AgentSettings.port": _class_attr(agent, "AgentSettings", "port"),
-            "AgentSettings.from_env": _from_env_port(agent, "AgentSettings"),
+            "AGENT_PORT setting": int(declared.AGENT_PORT.default),
             "NodeAnnouncement.port": _class_attr(server, "NodeAnnouncement", "port"),
             f"{agent_compose} argus.port": _label_port(agent_spec, agent_compose),
             f"{agent_compose} container": _container_port(agent_spec, agent_compose),

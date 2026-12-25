@@ -14,7 +14,6 @@ the token. A validation error names the field and the problem, never the value s
 from __future__ import annotations
 
 import ipaddress
-import os
 from urllib.parse import urlsplit
 
 from fastapi import FastAPI, Request
@@ -23,14 +22,15 @@ from fastapi.responses import JSONResponse
 from starlette.datastructures import Headers
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-ALLOWED_HOSTS_ENV = "VRAMSTOKER_ALLOWED_HOSTS"
+from vramstoker import declared
+
 PRIVATE_SUFFIXES = (".local", ".lan", ".internal", ".home.arpa", ".localhost")
 MAX_BODY_BYTES = 1024 * 1024  # a large tenant manifest is a few KiB
 MAX_ERRORS = 20
 
 
 def allowed_hosts() -> frozenset[str]:
-    raw = os.environ.get(ALLOWED_HOSTS_ENV, "")
+    raw = declared.ALLOWED_HOSTS.get() or ""
     return frozenset(h.strip().lower().rstrip(".") for h in raw.split(",") if h.strip())
 
 
@@ -73,7 +73,7 @@ class RequestGuard:
             return
         headers = Headers(scope=scope)
         if self.check_host and not host_allowed(headers.get("host"), allowed_hosts()):
-            detail = f"vramstoker does not answer to this Host name: add it to {ALLOWED_HOSTS_ENV}"
+            detail = f"vramstoker does not answer to this Host name: add it to {declared.ALLOWED_HOSTS.name}"
             await JSONResponse({"detail": detail}, status_code=421)(scope, receive, send)
             return
         length = headers.get("content-length", "")

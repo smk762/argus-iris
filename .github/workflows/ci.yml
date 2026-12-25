@@ -21,6 +21,7 @@ jobs:
       test-workers: 4
       ruff-version: "0.15.16"
       test-extras: "dev"
+      post-test: "make env-example ENV_EXAMPLE_ARGS=--check" # .env.example matches src/vramstoker/declared.py
 
   suite-rules:
     # argus-ci suite rules: lint rules that each eliminate a finding class. New violations fail;

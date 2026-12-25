@@ -16,7 +16,6 @@ import asyncio
 import contextlib
 import hmac
 import ipaddress
-import os
 import socket
 import time
 from collections.abc import AsyncIterator, Callable
@@ -35,7 +34,7 @@ from prometheus_client import CONTENT_TYPE_LATEST, CollectorRegistry, generate_l
 from prometheus_client.core import GaugeMetricFamily
 
 import vramstoker
-from vramstoker import agent_read, guards
+from vramstoker import agent_read, declared, guards
 from vramstoker.agent import procfs
 from vramstoker.agent.docker import DEFAULT_SOCKET, MANAGE_LABEL, ContainerInfo, DockerClient, DockerError, label_true
 from vramstoker.agent.nvml import NvmlSampler, Sample
@@ -87,21 +86,20 @@ class AgentSettings:
 
     @classmethod
     def from_env(cls) -> AgentSettings:
-        env = os.environ.get
         return cls(
-            node=env("VRAMSTOKER_AGENT_NODE") or socket.gethostname(),
-            poll_s=float(env("VRAMSTOKER_AGENT_POLL_S", "5")),
-            token=(env("VRAMSTOKER_AGENT_TOKEN") or "").strip() or _token_from_file(env("VRAMSTOKER_AGENT_TOKEN_FILE")),
-            containers=_csv(env("VRAMSTOKER_AGENT_CONTAINERS", "")),
-            docker_socket=env("VRAMSTOKER_AGENT_DOCKER_SOCKET", DEFAULT_SOCKET),
-            proc_root=Path(env("VRAMSTOKER_AGENT_PROC", "/proc")),
-            cgroup_root=Path(env("VRAMSTOKER_AGENT_CGROUP_ROOT", "/sys/fs/cgroup")),
-            idle_util_pct=int(env("VRAMSTOKER_AGENT_IDLE_UTIL_PCT", "5")),
-            manage_label=_label_setting(env("VRAMSTOKER_AGENT_MANAGE_LABEL", "")),
-            broker_url=(env("VRAMSTOKER_BROKER_URL") or "").rstrip("/") or None,
-            advertise_url=(env("VRAMSTOKER_AGENT_URL") or "").rstrip("/") or None,
-            port=int(env("VRAMSTOKER_AGENT_PORT", "9110")),
-            gpu=int(env("VRAMSTOKER_AGENT_GPU", "0")),
+            node=declared.AGENT_NODE.get() or socket.gethostname(),
+            poll_s=float(declared.AGENT_POLL_S.get()),
+            token=declared.AGENT_TOKEN.get() or _token_from_file(declared.AGENT_TOKEN_FILE.get()),
+            containers=_csv(declared.AGENT_CONTAINERS.get() or ""),
+            docker_socket=declared.AGENT_DOCKER_SOCKET.get(),
+            proc_root=Path(declared.AGENT_PROC.get()),
+            cgroup_root=Path(declared.AGENT_CGROUP_ROOT.get()),
+            idle_util_pct=int(declared.AGENT_IDLE_UTIL_PCT.get()),
+            manage_label=_label_setting(declared.AGENT_MANAGE_LABEL.get()),
+            broker_url=(declared.BROKER_URL.get() or "").rstrip("/") or None,
+            advertise_url=(declared.AGENT_URL.get() or "").rstrip("/") or None,
+            port=int(declared.AGENT_PORT.get()),
+            gpu=int(declared.AGENT_GPU.get()),
         )
 
 

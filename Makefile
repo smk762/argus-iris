@@ -1,6 +1,6 @@
 UV ?= uv
 
-.PHONY: help install lint format test check schema ui-properties build clean dh-shared brand brand-sync
+.PHONY: help install lint format test check schema env-example ui-properties build clean dh-shared brand brand-sync
 
 help:  ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-12s\033[0m %s\n", $$1, $$2}'
@@ -30,6 +30,11 @@ test:  ## Run the test suite
 
 schema:  ## Regenerate the committed read-surface-schema.json (tests fail when it is stale)
 	$(UV) run --no-sync python -c "from pathlib import Path; from vramstoker.read_surface import READ_SCHEMA_FILE, read_surface_schema; Path(READ_SCHEMA_FILE).write_text(read_surface_schema(), encoding='utf-8')"
+
+# ENV_EXAMPLE_ARGS=--check compares instead of writing: CI runs that after the tests
+env-example:  ## Regenerate .env.example from src/vramstoker/declared.py
+	$(UV) run --no-sync python -m argus_cortex.settings --env-example vramstoker.declared:SETTINGS \
+		--title "vramstoker: read from the process environment only (compose uses deploy/.env.example)" $(ENV_EXAMPLE_ARGS)
 
 ui-properties:  ## Bombadil explores the dashboard on a seeded broker (needs node and Chrome; TIME_LIMIT=60s per mode)
 	cd tests/bombadil && npm ci --no-audit --no-fund

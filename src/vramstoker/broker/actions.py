@@ -22,7 +22,6 @@ container restart returns.
 from __future__ import annotations
 
 import asyncio
-import os
 import re
 import time
 from typing import TYPE_CHECKING, Literal
@@ -33,6 +32,7 @@ import structlog
 from argus_cortex.gpu_wire import ResidentActionReply, ResidentBusyReply
 from pydantic import BaseModel, ValidationError
 
+from vramstoker import declared
 from vramstoker.broker.adapters.openai_server import SleepRefused
 from vramstoker.broker.config import RegisteredService, ServiceConfig
 from vramstoker.broker.resident_facts import RESIDUAL_SLACK_MB, no_unload, on_gpu, sleepable
@@ -96,7 +96,7 @@ async def container_action(broker: Broker, svc: ServiceConfig, action: Literal["
             f"agent with VRAMSTOKER_AGENT_NODE={svc.node} and VRAMSTOKER_BROKER_URL set to this broker, or put the node in vramstoker.yaml",
             409,
         )
-    token = os.environ.get(broker.config.agent_token_env, "").strip()
+    token = declared.named(broker.config.agent_token_env)
     if not token:
         raise ActionError(
             f"cannot {action} {svc.container}: {broker.config.agent_token_env} is not set on the broker", 503

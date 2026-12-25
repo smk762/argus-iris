@@ -49,6 +49,7 @@ import yaml
 from argus_cortex.gpu_wire import PriorityClass
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, PlainSerializer, field_validator
 
+from vramstoker import declared
 from vramstoker.broker.config import report_only
 from vramstoker.models import Resident
 
@@ -242,7 +243,7 @@ class Policy(_Model):
 
 def load_policy(path: str | os.PathLike[str] | None = None) -> Policy:
     """The policy at *path* (or ``VRAMSTOKER_POLICY``); an empty policy when neither is set."""
-    path = path or os.environ.get("VRAMSTOKER_POLICY")
+    path = path or declared.POLICY.get()
     if not path:
         return Policy()
     data = yaml.safe_load(Path(path).read_text()) or {}

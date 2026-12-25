@@ -43,6 +43,9 @@ evicts). Step 4's residency policy (`policy.py`, `residency.py`) is report-only 
   ADR-0015), `advertise.py` (zeroconf, `VRAMSTOKER_ZEROCONF`, the `[zeroconf]` extra; ADR-0018). Operator-added services and nodes live in `registry.py` (ADR-0015).
 - `bench.py` — the benchmark (`vramstoker bench`, `POST /bench`, the dashboard's Benchmark tab; ADR-0032). It is a
   lease client and must stay one: no service call that a granted lease does not cover.
+- `declared.py` — every variable the package reads, as cortex `Setting`s; `.env.example` is generated from it. Read a
+  setting through it, never `os.environ`. The names stay `VRAMSTOKER_*` (ADR-0033, not cortex ADR-0010's prefix), and
+  only the process environment is read, never the suite file (ADR-0011, ADR-0029).
 - `token_file.py` (a file holding one token, mode 600: the broker's generated ones and the agent's, ADR-0029), `guards.py` (Host check, body cap; ADR-0023) and `agent_read.py` (the derived `/snapshot` token; ADR-0024), shared by broker and agent.
 - `legacy.py` — every name the project had as argus-iris that is still read (ADR-0033): `IRIS_*` variables, the
   `argus-iris` command, the old label, metric names and zeroconf type. **A new setting gets no old name.** `/health`'s
@@ -76,6 +79,7 @@ make test      # pytest --tb=short -q
 make lint      # ruff check + format --check (pinned ruff 0.15.16)
 make format    # ruff format + --fix
 make schema     # regenerate read-surface-schema.json after a model change
+make env-example # regenerate .env.example after a change to declared.py
 make dh-shared # sync-shared.mjs --check: vendor/dh must match .dh-shared.json
 make brand     # sync_brand.py --check: ui/brand must match .brand.json
 make brand-sync CORTEX=../argus-cortex # re-copy brand/packages/iris and rewrite .brand.json
