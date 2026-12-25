@@ -470,6 +470,20 @@ async def test_one_malformed_health_path_does_not_stop_the_round() -> None:
     assert health["nudenet"].status == "ok"
 
 
+async def test_one_deeply_nested_health_body_does_not_stop_the_round() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.port == 8200:
+            return httpx.Response(200, text="[" * 200_000)
+        return httpx.Response(200, json={"status": "ok"})
+
+    client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    d = Directory(BrokerConfig.model_validate(CONFIG), client)
+    d.rebuild({"rtx3090": [c("bad", (80, 8200), labels={"argus.peer": "bad"}), *INVENTORIES["rtx3090"]]})
+    await d.probe()
+    health = {e.peer: e.health for e in d.entries}
+    assert health["bad"].contract is False and health["nudenet"].status == "ok"
+
+
 async def test_a_rebuild_during_a_probe_drops_results_that_no_longer_apply() -> None:
     d = directory()
     here = {"rtx3090": [c("argus-retina-nudenet-1", (8080, 8130), labels={"argus.peer": "nudenet"})]}

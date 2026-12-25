@@ -11,7 +11,9 @@ from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
 import vramstoker
+from vramstoker.broker.adapters.http import parse_health
 from vramstoker.broker.config import BrokerConfig, load_config
+from vramstoker.broker.policy import Policy
 from vramstoker.broker.state import Broker
 from vramstoker.models import GpuInfo, GpuProcess, NodeSnapshot
 from vramstoker.server.app import create_app
@@ -320,8 +322,6 @@ def test_standalone_example_matches_its_compose_file() -> None:
 
 
 def test_parse_health_reads_the_resident_contract() -> None:
-    from vramstoker.broker.adapters.http import parse_health
-
     # ResidentHealth (argus-cortex 0.7): imagegen image-gen-diffusers, agent-composer's sidecars, extras kept
     r = parse_health(
         {"status": "ok", "model_state": "gpu", "busy": False, "idle_s": 3.5, "gpu": {"total_mb": 24576, "loaded": True}}
@@ -332,8 +332,6 @@ def test_parse_health_reads_the_resident_contract() -> None:
 
 
 def test_parse_health_reads_shapes_off_the_contract() -> None:
-    from vramstoker.broker.adapters.http import parse_health
-
     # imagegen Miso (smk762/imagegen#26): busy is an object while working, null when idle. Busy must not read as idle.
     miso = {"status": "ok", "model_state": "gpu", "idle_s": None, "gpu": {"allocated_mb": 8.1, "reserved_mb": 2004.0}}
     r = parse_health({**miso, "busy": {"request_id": "r1", "endpoint": "stream", "busy_s": 3.2}})
@@ -437,3 +435,78 @@ def test_a_node_carries_what_its_agent_cannot_read(monkeypatch) -> None:
     assert state.docker_error.startswith("docker unreachable") and state.error == state.nvml_error
     gone = compose_node("gpu0", NodeConfig(agent_url="http://a:9110"), [], None, agent_error="ConnectError: refused")
     assert (gone.error, gone.nvml_error, gone.docker_error) == ("ConnectError: refused", None, None)
+
+
+@pytest.mark.parametrize("adapter", ["comfyui", "ollama", "argus-http", "external", "llama-cpp", "vllm", "sglang"])
+@pytest.mark.parametrize("url", ["http://rtx3090:81x", "http://rtx3090:99999999"])
+async def test_a_service_with_a_bad_port_does_not_stop_the_round(adapter: str, url: str) -> None:
+    bad = {"id": "bad", "node": "rtx3090", "adapter": adapter, "base_url": url}
+    config = BrokerConfig.model_validate({**CONFIG, "services": [*CONFIG["services"], bad]})
+    # A real transport refuses a port out of range only when it connects; MockTransport never does, so raise for it.
+    inner = network()._transport  # noqa: SLF001
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.port == 99999999:
+            raise OverflowError("port must be 0-65535")
+        return inner.handler(request)
+
+    broker = Broker(config, client=httpx.AsyncClient(transport=httpx.MockTransport(handler)))
+    await broker.poll_once()
+    assert broker.polls == 1
+    assert all(n.reachable for n in broker.nodes.values())
+    assert broker.nodes["rtx4060"].ledger is not None
+    services = {s.id: s for s in broker.nodes["rtx3090"].services}
+    assert not services["bad"].up and services["comfyui"].up
+
+
+@pytest.mark.parametrize(
+    "health",
+    [
+        httpx.Response(200, json={"resident_version": "2.0", "model_state": "gpu", "busy": False}),
+        httpx.Response(200, text="[" * 200_000),
+        httpx.Response(200, json={"model_state": ["gpu"], "busy": False}),
+        httpx.Response(200, json={"model_state": {"a": 1}}),
+        httpx.Response(200, text='{"idle_s": 1' + "0" * 400 + "}"),
+    ],
+    ids=["newer-contract", "deep-json", "list-state", "object-state", "huge-idle"],
+)
+async def test_a_strange_health_body_does_not_stop_the_round(health: httpx.Response) -> None:
+    inner = network()._transport  # noqa: SLF001
+    rule = {"residents": [{"match": {"resident": "rtx3090/lens"}, "idle_kill": "1s"}]}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if str(request.url) == "http://rtx3090:8101/health":
+            return httpx.Response(health.status_code, content=health.content)
+        return inner.handler(request)
+
+    broker = Broker(
+        BrokerConfig.model_validate(CONFIG),
+        client=httpx.AsyncClient(transport=httpx.MockTransport(handler)),
+        policy=Policy.model_validate(rule),
+    )
+    await broker.poll_once()
+    assert broker.polls == 1
+    assert all(n.reachable for n in broker.nodes.values())
+
+
+async def test_a_token_no_header_can_carry_fails_its_service_only_and_is_logged_once(monkeypatch) -> None:
+    monkeypatch.setenv("LENS_TOKEN", "abc\u201dd")
+    config = BrokerConfig.model_validate(CONFIG)
+    next(s for s in config.services if s.id == "lens").token_env = "LENS_TOKEN"
+    broker = Broker(config, client=network())
+    logged: list[dict] = []
+    monkeypatch.setattr(
+        "vramstoker.broker.state.log.warning", lambda event, **kw: logged.append({"event": event, **kw})
+    )
+    await broker.poll_once()
+    await broker.poll_once()
+    assert broker.polls == 2 and all(n.reachable for n in broker.nodes.values())
+    lens = next(s for s in broker.nodes["rtx3090"].services if s.id == "lens")
+    assert not lens.up and "abc" not in (lens.error or "")
+    assert [e["service"] for e in logged if e["event"] == "service_read_failed"] == ["lens"]
+
+
+def test_a_newer_resident_contract_is_off_contract_not_down() -> None:
+    reading = parse_health({"resident_version": "2.0", "model_state": "gpu", "busy": True})
+    assert reading.up and reading.busy
+    assert reading.detail["model_state"] == "gpu" and "2.0" in reading.detail["off_contract"]

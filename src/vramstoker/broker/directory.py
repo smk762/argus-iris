@@ -290,7 +290,7 @@ class Directory:
             return read_health(None, None, error=f"{type(exc).__name__}: {exc}"[:200])
         try:
             body = resp.json()
-        except ValueError:
+        except (ValueError, RecursionError):  # deep nesting recurses
             body = None
         return read_health(resp.status_code, body)
 

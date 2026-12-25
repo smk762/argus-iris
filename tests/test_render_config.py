@@ -99,3 +99,28 @@ def test_the_check_mounts_only_the_rendered_and_live_files(tmp_path: Path, fake_
     ]
     assert args[args.index("--previous-config") + 1] == "/cfg/vramstoker.yaml"
     assert "--previous-policy" not in args  # there is no live policy yet
+
+
+@pytest.mark.parametrize("failing", ["check", "missing config"])
+def test_a_failed_render_leaves_nothing_for_deploy_broker_to_swap_in(
+    tmp_path: Path, fake_docker: Path, failing: str
+) -> None:
+    root = tmp_path / "staging"
+    root.mkdir()
+    (root / "vramstoker.yaml").write_text("broker: {}\n")
+    (root / "vramstoker.yaml.next").write_text("left by an earlier run\n")
+    env = {
+        "PATH": f"{fake_docker}:{os.environ['PATH']}",
+        "VRAMSTOKER_ENV": "staging",
+        "VRAMSTOKER_TAG": "0.0.0",
+        "VRAMSTOKER_DEPLOY_ROOT": str(root),
+        "VRAMSTOKER_SECRETS_GID": str(os.getegid()),
+    }
+    if failing == "check":
+        env["VRAMSTOKER_CONFIG_BODY"] = "nodez: {}"
+        (fake_docker / "docker").write_text('#!/bin/sh\n[ "$1" = run ] && exit 1\nexit 0\n')
+    done = subprocess.run(["bash", str(SCRIPT)], env=env, capture_output=True, text=True)
+
+    assert done.returncode != 0
+    assert sorted(p.name for p in root.iterdir()) == ["vramstoker.yaml"]
+    assert (root / "vramstoker.yaml").read_text() == "broker: {}\n"
