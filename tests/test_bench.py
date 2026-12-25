@@ -437,7 +437,7 @@ async def test_bench_refuses_to_send_service_token_when_lease_has_no_base_url() 
                 BenchRequest(service="ollama", model=MODEL),
                 service_headers={"Authorization": "Bearer secret-svc-token"},
             )
-    assert [r.url.path for r in service_calls if r.url.path == "/api/generate"] == []
+    assert [r.url.path for r in service_calls] == ["/api/tags", "/api/version"]
     assert released == ["/leases/L-empty-url/release"]
 
 
