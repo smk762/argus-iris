@@ -129,7 +129,16 @@ def deploy(tmp_path: Path):
     root.mkdir()
     log = tmp_path / "docker.log"
     stub = bin_dir / "docker"
-    stub.write_text(f'#!/usr/bin/env bash\n{{ echo "ARGS $*"; env; }} >>"{log}"\n')
+    stub.write_text(
+        f'#!/usr/bin/env bash\n{{ echo "ARGS $*"; env | grep -v ^STUB_; }} >>"{log}"\n'
+        # No container or volume exists unless a test says so: STUB_OLD names the argus-iris broker's state volume.
+        'case "$*" in\n'
+        '  "inspect --type container argus-iris --format"*) echo "$STUB_OLD" ;;\n'
+        '  "inspect --type container argus-iris") [ -n "${STUB_OLD:-}" ] ;;\n'
+        "  inspect*) exit 1 ;;\n"
+        '  "volume inspect"*) [ -n "${STUB_NEW_VOLUME:-}" ] ;;\n'
+        "esac\n"
+    )
     stub.chmod(0o755)
 
     def run(**tokens: str) -> str:
@@ -249,3 +258,30 @@ def test_a_bom_on_the_first_line_stays_on_the_first_line(deploy) -> None:
     run(VRAMSTOKER_AGENT_TOKEN="agent-2")
     text = env_file.read_bytes().decode("utf-8-sig")  # as argus_cortex.settings reads it
     assert parse_env(text)[0] == {"ARGUS_GPU_BROKER_TOKEN": "caller", "VRAMSTOKER_AGENT_TOKEN": "agent-2"}
+
+
+def test_a_broker_deployed_as_argus_iris_keeps_its_state(deploy) -> None:
+    """Another container name, project and volume (ADR-0033): the state is copied, then the old container removed."""
+    run, _ = deploy
+    lines = [line for line in run(STUB_OLD="argus-iris_iris-state").splitlines() if line.startswith("ARGS ")]
+    created = next(i for i, line in enumerate(lines) if line.startswith("ARGS volume create"))
+    copied = next(i for i, line in enumerate(lines) if " cp -a /from/. /to/" in line)
+    removed = lines.index("ARGS rm -f argus-iris")
+    up = next(i for i, line in enumerate(lines) if " up -d" in line)
+    assert created < copied < removed < up
+    assert lines[created].endswith(" vramstoker_vramstoker-state")
+    assert "-v argus-iris_iris-state:/from:ro -v vramstoker_vramstoker-state:/to" in lines[copied]
+    assert "--network none" in lines[copied]
+    assert not [line for line in lines if "volume rm" in line]  # the old volume stays
+
+
+def test_a_retried_deploy_does_not_copy_over_the_new_state(deploy) -> None:
+    run, _ = deploy
+    calls = run(STUB_OLD="argus-iris_iris-state", STUB_NEW_VOLUME="1")
+    assert "cp -a" not in calls and "volume create" not in calls and "ARGS rm -f argus-iris" in calls
+
+
+def test_a_host_never_deployed_as_argus_iris_removes_and_copies_nothing(deploy) -> None:
+    run, _ = deploy
+    calls = run()
+    assert "ARGS rm" not in calls and "cp -a" not in calls and "volume create" not in calls

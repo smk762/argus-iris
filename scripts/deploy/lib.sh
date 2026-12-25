@@ -3,6 +3,20 @@
 # step starts, so each step's inline script exports what these need first (.octopus/README.md, "Steps").
 set -euo pipefail
 
+# The variables these scripts took as argus-iris (ADR-0033): each IRIS_X is read as VRAMSTOKER_X where that one is
+# unset, so an Octopus project or a shell set up before the rename runs them unchanged.
+adopt_old_names() {
+  local old new adopted=()
+  for old in $(compgen -v IRIS_ || true); do
+    new=VRAMSTOKER_${old#IRIS_}
+    if [ -n "${!old}" ] && [ -z "${!new:-}" ]; then export "$new=${!old}"; adopted+=("$old"); fi
+  done
+  if [ "${#adopted[@]}" -gt 0 ]; then echo "read as VRAMSTOKER_*: ${adopted[*]}"; fi
+}
+adopt_old_names
+
+IMAGE_REPO=ghcr.io/smk762/vramstoker
+
 # Where the broker and the agent share one compose project (the root compose.yaml starts both as `vramstoker`), each of
 # these scripts runs one compose file and compose calls the other's container an orphan, on stderr, which Octopus
 # marks as a warning on a healthy step. They are not orphans.
@@ -26,6 +40,27 @@ output() {
   echo "output $1=$2"
   if [ -n "${VRAMSTOKER_IN_OCTOPUS:-}" ]; then echo "##octopus[setVariable name='$enc_name' value='$enc_value']"; fi
 }
+
+# deploy_root ENV: where this environment's rendered files live. A host deployed as argus-iris keeps its directory.
+deploy_root() {
+  local old=/srv/argus-iris/$1 new=/srv/vramstoker/$1
+  if [ -z "${VRAMSTOKER_DEPLOY_ROOT:-}" ] && [ -d "$old" ] && [ ! -d "$new" ]; then new=$old; fi
+  var VRAMSTOKER_DEPLOY_ROOT "$new"
+}
+
+# adopt_old_config ROOT: the config was iris.yaml before the rename. Rename what is there, once.
+adopt_old_config() {
+  local suffix
+  for suffix in "" .prev; do
+    if [ -f "$1/iris.yaml$suffix" ] && [ ! -e "$1/vramstoker.yaml$suffix" ]; then
+      mv "$1/iris.yaml$suffix" "$1/vramstoker.yaml$suffix"
+      echo "$1/iris.yaml$suffix is now vramstoker.yaml$suffix"
+    fi
+  done
+}
+
+# has_container NAME: whether this host has a container of that name, running or not.
+has_container() { docker inspect --type container "$1" >/dev/null 2>&1; }
 
 # The repository checkout or extracted source package: the directory holding deploy/.
 repo_dir() {

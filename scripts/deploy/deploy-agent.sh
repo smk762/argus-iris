@@ -10,7 +10,10 @@ VRAMSTOKER_TAG=$(var VRAMSTOKER_TAG); export VRAMSTOKER_TAG
 VRAMSTOKER_AGENT_NODE=$(var VRAMSTOKER_AGENT_NODE); export VRAMSTOKER_AGENT_NODE
 HOST_IP=$(var HOST_IP 127.0.0.1); export HOST_IP
 VRAMSTOKER_ALLOWED_HOSTS=$(var VRAMSTOKER_ALLOWED_HOSTS ""); export VRAMSTOKER_ALLOWED_HOSTS
-VRAMSTOKER_AGENT_SECRETS_DIR=$(var VRAMSTOKER_AGENT_SECRETS_DIR /etc/vramstoker-agent); export VRAMSTOKER_AGENT_SECRETS_DIR
+# A host deployed as argus-iris keeps its token where it is (ADR-0033).
+secrets_default=/etc/vramstoker-agent
+if [ -s /etc/argus/iris-agent/token ] && [ ! -e "$secrets_default/token" ]; then secrets_default=/etc/argus/iris-agent; fi
+VRAMSTOKER_AGENT_SECRETS_DIR=$(var VRAMSTOKER_AGENT_SECRETS_DIR "$secrets_default"); export VRAMSTOKER_AGENT_SECRETS_DIR
 # The token goes to the agent in a file (ADR-0029). Unset here, so no docker or compose call below sees it.
 token=${VRAMSTOKER_AGENT_TOKEN:-}; unset VRAMSTOKER_AGENT_TOKEN
 token=${token#"${token%%[![:space:]]*}"}; token=${token%"${token##*[![:space:]]}"}  # a blank one is none
@@ -27,32 +30,41 @@ VRAMSTOKER_BROKER_URL=$(var VRAMSTOKER_BROKER_URL ""); export VRAMSTOKER_BROKER_
 VRAMSTOKER_AGENT_URL=$(var VRAMSTOKER_AGENT_URL ""); export VRAMSTOKER_AGENT_URL
 VRAMSTOKER_AGENT_POLL_S=$(var VRAMSTOKER_AGENT_POLL_S 5); export VRAMSTOKER_AGENT_POLL_S
 
-# Replace the running agent in place: reuse the compose project that owns the vramstoker-agent container (vramstoker where
-# the root compose.yaml runs it, vramstoker-agent on hosts set up by hand), else a second project clashes on container_name.
-# An vramstoker-agent that compose did not create (docker run) cannot be replaced by any project, and removing it here would
+# Replace the running agent in place: reuse the compose project that owns the vramstoker-agent container (vramstoker
+# where the root compose.yaml runs it, vramstoker-agent on hosts set up by hand), else a second project clashes on
+# container_name. An agent deployed as argus-iris is called iris-agent (ADR-0033): it is removed below, once the new
+# image and the token file are here, and the new one starts in the vramstoker project.
+# A container that compose did not create (docker run) cannot be replaced by any project, and removing it here would
 # lose whatever it was started with: stop and say so.
-if docker inspect vramstoker-agent >/dev/null 2>&1; then
-  project=$(docker inspect vramstoker-agent --format '{{index .Config.Labels "com.docker.compose.project"}}')
-  if [ -z "$project" ]; then
-    echo "the vramstoker-agent container on this host was not created by compose, so this deploy cannot replace it." >&2
-    echo "Note its settings (docker inspect vramstoker-agent), remove it (docker rm -f vramstoker-agent), then retry." >&2
+running="" old_agent=""
+if has_container vramstoker-agent; then
+  running=vramstoker-agent
+elif has_container iris-agent; then
+  running=iris-agent old_agent=iris-agent
+fi
+project=vramstoker
+if [ -n "$running" ]; then
+  owner=$(docker inspect "$running" --format '{{index .Config.Labels "com.docker.compose.project"}}')
+  if [ -z "$owner" ]; then
+    echo "the $running container on this host was not created by compose, so this deploy cannot replace it." >&2
+    echo "Note its settings (docker inspect $running), remove it (docker rm -f $running), then retry." >&2
     exit 1
   fi
+  if [ -z "$old_agent" ]; then project=$owner; fi
   # An agent deployed before the token file existed has its token in its environment only: replacing it without one
   # would quietly end its container actions and its announcements.
   if [ -z "$token" ] && [ ! -s "$file" ] &&
-    docker inspect vramstoker-agent --format '{{range .Config.Env}}{{println .}}{{end}}' | grep '^VRAMSTOKER_AGENT_TOKEN=.' >/dev/null; then
+    docker inspect "$running" --format '{{range .Config.Env}}{{println .}}{{end}}' |
+    grep -E '^(VRAMSTOKER|IRIS)_AGENT_TOKEN=.' >/dev/null; then
     echo "the running agent has a token in its environment and there is none in $file:" >&2
     echo "run this once with VRAMSTOKER_AGENT_TOKEN set to that token (the broker's), to move it there" >&2
     exit 1
   fi
-else
-  project=vramstoker
 fi
 echo "compose project: $project"
 docker compose --progress quiet -p "$project" -f "$repo/deploy/agent.compose.yaml" pull vramstoker-agent
 
-image=ghcr.io/smk762/vramstoker:$VRAMSTOKER_TAG
+image=$IMAGE_REPO:$VRAMSTOKER_TAG
 if [ -n "$token" ] || [ -s "$file" ]; then
   status=0
   docker run --rm "$image" vramstoker agent-token --help >/dev/null 2>&1 || status=$?
@@ -82,6 +94,10 @@ elif [ -s "$file" ]; then
   echo "agent token: none given, $file left as it is"
 else
   echo "agent token: none given and none in $file: this agent takes no container actions and does not announce itself"
+fi
+if [ -n "$old_agent" ]; then
+  docker rm -f "$old_agent" >/dev/null
+  echo "removed the $old_agent container: vramstoker-agent replaces it"
 fi
 # Always a new container: the agent reads the file at start only, and compose does not see that it changed.
 docker compose --progress quiet -p "$project" -f "$repo/deploy/agent.compose.yaml" up -d --no-build --force-recreate vramstoker-agent

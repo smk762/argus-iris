@@ -127,8 +127,8 @@ def deploy(tmp_path: Path):
 {{ echo "ARGS $*"; env | grep -v ^STUB_; }} >>"{log}"
 case "$*" in
   *Config.Env*) echo "$STUB_AGENT_ENV" ;;
-  *Config.Labels*) echo vramstoker-agent ;;
-  inspect*) [ -n "${{STUB_AGENT_ENV:-}}" ] ;;
+  *Config.Labels*) echo "${{STUB_PROJECT-vramstoker-agent}}" ;;
+  inspect*) [ -n "${{STUB_AGENT_ENV:-}}" ] && [ "$4" = "${{STUB_AGENT_NAME:-vramstoker-agent}}" ] ;;
   *"agent-token --help") exit "${{STUB_PROBE_EXIT:-0}}" ;;
   *"test -r"*) exit "${{STUB_READ_EXIT:-0}}" ;;
   *" up "*) exit "${{STUB_UP_EXIT:-0}}" ;;
@@ -225,3 +225,38 @@ def test_a_blank_token_is_none_and_keeps_the_file(deploy) -> None:
     assert (
         run(VRAMSTOKER_AGENT_TOKEN="", STUB_AGENT_ENV="VRAMSTOKER_AGENT_TOKEN=old")[0].returncode == 0
     )  # the file has it
+
+
+def test_an_agent_deployed_as_argus_iris_is_replaced_in_the_new_project(deploy) -> None:
+    """Its container is iris-agent, in another compose project (ADR-0033): removed once the token file is in place."""
+    run, path = deploy
+    done, calls = run(VRAMSTOKER_AGENT_TOKEN=TOKEN, STUB_AGENT_ENV="IRIS_AGENT_NODE=gpu0", STUB_AGENT_NAME="iris-agent")
+    assert done.returncode == 0, done.stderr
+    assert read_token(path) == TOKEN
+    lines = [line for line in calls.splitlines() if line.startswith("ARGS ")]
+    removed = lines.index("ARGS rm -f iris-agent")
+    up = next(i for i, line in enumerate(lines) if " up -d" in line)
+    assert removed < up and "-p vramstoker " in lines[up]
+    assert "removed the iris-agent container" in done.stdout
+
+
+def test_an_argus_iris_agent_with_its_token_in_its_environment_is_left_running(deploy) -> None:
+    run, _ = deploy
+    done, calls = run(STUB_AGENT_ENV="IRIS_AGENT_TOKEN=old", STUB_AGENT_NAME="iris-agent")
+    assert done.returncode == 1 and "has a token in its environment" in done.stderr
+    assert "rm -f" not in calls and " up -d" not in calls
+
+
+def test_an_argus_iris_agent_started_with_docker_run_is_left_running(deploy) -> None:
+    run, _ = deploy
+    done, calls = run(STUB_AGENT_ENV="IRIS_AGENT_NODE=gpu0", STUB_AGENT_NAME="iris-agent", STUB_PROJECT="")
+    assert done.returncode == 1 and "docker rm -f iris-agent" in done.stderr
+    assert "ARGS rm -f" not in calls and " up -d" not in calls
+
+
+def test_the_scripts_read_the_variables_argus_iris_used(deploy, tmp_path: Path) -> None:
+    run, _ = deploy
+    done, calls = run(VRAMSTOKER_TAG="", VRAMSTOKER_AGENT_NODE="", IRIS_TAG="0.0.0", IRIS_AGENT_NODE="gpu0")
+    assert done.returncode == 0, done.stderr
+    assert "read as VRAMSTOKER_*: IRIS_AGENT_NODE IRIS_TAG" in done.stdout
+    assert "VRAMSTOKER_AGENT_NODE=gpu0" in calls

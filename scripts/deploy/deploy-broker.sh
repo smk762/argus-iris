@@ -7,7 +7,8 @@ source "$(dirname "$0")/lib.sh"
 
 repo=$(repo_dir)
 env_name=$(var VRAMSTOKER_ENV)
-root=$(var VRAMSTOKER_DEPLOY_ROOT "/srv/vramstoker/$env_name")
+root=$(deploy_root "$env_name")
+adopt_old_config "$root"
 VRAMSTOKER_TAG=$(var VRAMSTOKER_TAG); export VRAMSTOKER_TAG
 HOST_IP=$(var HOST_IP 127.0.0.1); export HOST_IP
 VRAMSTOKER_ALLOWED_HOSTS=$(var VRAMSTOKER_ALLOWED_HOSTS ""); export VRAMSTOKER_ALLOWED_HOSTS
@@ -19,13 +20,14 @@ export VRAMSTOKER_CONFIG_FILE="$root/vramstoker.yaml" VRAMSTOKER_POLICY_FILE="$r
 
 case "$env_name" in
   production)
-    project=vramstoker file=broker.compose.yaml service=vramstoker
+    project=vramstoker file=broker.compose.yaml service=vramstoker old_container=argus-iris state=vramstoker-state
     # Only production gets tokens, in a file of its own that the broker reads at start (ADR-0011): never compose's
     # environment, which `docker inspect` shows, and never the suite file, which holds every service's secrets.
     secrets=$(var VRAMSTOKER_SECRETS_DIR "$root/secrets"); export VRAMSTOKER_SECRETS_DIR=$secrets
     ;;
   staging)
     project=vramstoker-staging file=broker.staging.compose.yaml service=vramstoker-staging
+    old_container=argus-iris-staging state=vramstoker-staging-state
     VRAMSTOKER_STAGING_PORT=$(var VRAMSTOKER_PORT 8121); export VRAMSTOKER_STAGING_PORT
     # Agents with a token want one on /snapshot (ADR-0024). Staging gets the read token derived from it, which reads and
     # can do nothing else, never the agent token itself (vramstoker/agent_read.py).
@@ -105,6 +107,23 @@ done
 # nothing to change when only the files did (the same image, a config-only release): recreate. With both files
 # unchanged, leave it to compose, which recreates only for a new image or environment, so a release that changes
 # nothing does not restart the broker.
+# A broker deployed as argus-iris (ADR-0033): another container name, compose project and state volume. Copy its
+# state (registrations, announced nodes, generated tokens) into the new volume, then remove it, so the new one takes
+# its port. The old volume is left where it is. Only when the new volume does not exist yet: a retry copies nothing.
+if has_container "$old_container"; then
+  old_volume=$(docker inspect --type container "$old_container" --format '{{range .Mounts}}{{if eq .Type "volume"}}{{.Name}}{{end}}{{end}}')
+  new_volume=${project}_$state
+  if [ -n "$old_volume" ] && ! docker volume inspect "$new_volume" >/dev/null 2>&1; then
+    docker volume create --label "com.docker.compose.project=$project" --label "com.docker.compose.volume=$state" \
+      "$new_volume" >/dev/null
+    docker run --rm --user root --network none -v "$old_volume:/from:ro" -v "$new_volume:/to" \
+      "$IMAGE_REPO:$VRAMSTOKER_TAG" cp -a /from/. /to/
+    echo "state copied from $old_volume to $new_volume ($old_volume is kept)"
+  fi
+  docker rm -f "$old_container" >/dev/null
+  echo "removed the $old_container container: $service replaces it"
+fi
+
 recreate=()
 if [ "$changed" = 1 ]; then recreate=(--force-recreate); else echo "config, policy and tokens unchanged: no forced restart"; fi
 docker compose --progress quiet -p "$project" -f "$repo/deploy/$file" up -d "${recreate[@]}" "$service"

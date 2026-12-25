@@ -208,7 +208,12 @@ jobs:
       - id: meta
         uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
         with:
-          images: ghcr.io/${{ github.repository_owner }}/vramstoker
+          # Also under the name it had before the rename, so an install still pulling
+          # argus-iris gets this release (ADR-0033). Drop the second line when the
+          # old names are removed.
+          images: |
+            ghcr.io/${{ github.repository_owner }}/vramstoker
+            ghcr.io/${{ github.repository_owner }}/argus-iris
           labels: org.opencontainers.image.revision=${{ needs.release-tag.outputs.sha }}
           # A pre-release (v1.5.0-rc1, or PEP 440 v0.2.0rc1) gets its own tag only:
           # never `latest`. metadata-action already skips {{major}}.{{minor}} for one.

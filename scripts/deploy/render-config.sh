@@ -10,7 +10,7 @@ source "$(dirname "$0")/lib.sh"
 
 env_name=$(var VRAMSTOKER_ENV)
 tag=$(var VRAMSTOKER_TAG)
-root=$(var VRAMSTOKER_DEPLOY_ROOT "/srv/vramstoker/$env_name")
+root=$(deploy_root "$env_name")
 # Since 0.3.0 the image runs as uid 8120 in group argus (gid 8120), not root: the `check` below and the broker itself
 # read these files, so they are root-owned, group argus, mode 640, like broker.env (deploy-broker.sh). A file rendered
 # by an older release is root:root and gets the group here too; deploy-broker.sh keeps it when nothing changed.
@@ -26,6 +26,7 @@ if [ "$(stat -c %g "$root")" = "$gid" ] && [ "$(id -g)" != "$gid" ]; then chgrp 
 body() {
   if [ -n "${!2:-}" ]; then printf '%s' "${!2}" | base64 -d; else var "$1" "${3:-}"; fi
 }
+adopt_old_config "$root"
 config_body=$(body VRAMSTOKER_CONFIG_BODY VRAMSTOKER_CONFIG_B64)
 policy_body=$(body VRAMSTOKER_POLICY_BODY VRAMSTOKER_POLICY_B64 "residents: []")
 printf '%s\n' "$config_body" >"$root/vramstoker.yaml.next"
@@ -41,7 +42,7 @@ fi
 # Validated by the code that will read it, so a bad file fails here and the running broker is never restarted onto
 # it. A clean environment: VRAMSTOKER_REPORT_ONLY would hide the enforced rules this compares.
 # Docker writes pull progress to stderr, which Octopus logs as errors: pull quietly first, so only real errors reach it.
-docker pull --quiet "ghcr.io/smk762/vramstoker:$tag" >/dev/null
+docker pull --quiet "$IMAGE_REPO:$tag" >/dev/null
 # Each file is mounted on its own, so the check (uid 8120) sees these four and nothing else under the root.
 mounts=() previous=()
 for f in vramstoker.yaml.next policy.yaml.next; do mounts+=(-v "$root/$f:/cfg/$f:ro"); done
@@ -50,7 +51,7 @@ for pair in vramstoker.yaml:config policy.yaml:policy; do
   if [ -f "$root/$f" ]; then mounts+=(-v "$root/$f:/cfg/$f:ro"); previous+=("--previous-${pair#*:}" "/cfg/$f"); fi
 done
 summary=$(docker run --rm --entrypoint vramstoker "${mounts[@]}" -e ARGUS_ENV_FILE=off \
-  "ghcr.io/smk762/vramstoker:$tag" check -c /cfg/vramstoker.yaml.next --policy /cfg/policy.yaml.next "${previous[@]}")
+  "$IMAGE_REPO:$tag" check -c /cfg/vramstoker.yaml.next --policy /cfg/policy.yaml.next "${previous[@]}")
 echo "$summary"
 
 reasons=$(python3 -c 'import json,sys; print("; ".join(json.load(sys.stdin)["approval"]))' <<<"$summary")

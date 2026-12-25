@@ -108,3 +108,17 @@ def test_the_agent_read_token_is_derived_as_before_the_rename() -> None:
     """A broker and an agent on different releases must derive the same token, so its label never changes."""
     expected = "7c0e27cd5b5fe051a11282901770330abe00bdac59fec0257e1d1d4868656352"
     assert agent_read.read_token("agent-token") == expected
+
+
+def test_a_release_is_also_pushed_under_the_old_image_name() -> None:
+    """An install that still pulls ghcr.io/.../argus-iris keeps getting releases, and runs them unedited."""
+    import yaml  # noqa: PLC0415
+
+    release = yaml.safe_load((ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8"))
+    (meta,) = [s for s in release["jobs"]["publish-image"]["steps"] if s.get("id") == "meta"]
+    assert meta["with"]["images"].splitlines() == [
+        "ghcr.io/${{ github.repository_owner }}/vramstoker",
+        "ghcr.io/${{ github.repository_owner }}/argus-iris",
+    ]
+    dockerfile = (ROOT / "Dockerfile").read_text(encoding="utf-8")
+    assert "/var/lib/argus-iris" in dockerfile  # the old compose files mount the state volume there
