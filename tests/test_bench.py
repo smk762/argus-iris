@@ -170,6 +170,7 @@ async def test_a_loaded_model_keeps_its_context_and_is_not_reloaded(monkeypatch)
     async with world.link() as link:
         await link.post("/bench", json={"service": "ollama", "model": MODEL})
         report = (await world.finished(link))["current"]["report"]
+    assert world.generates
     assert all(g["stream"] and g["options"]["num_ctx"] == 8192 for g in world.generates)
     assert (report["was_loaded"], report["load_s"], report["num_ctx"]) == (True, None, 8192)
 
