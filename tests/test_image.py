@@ -42,7 +42,7 @@ def test_the_image_ends_on_a_non_root_user() -> None:
     assert users[-1] in ("vramstoker", "vramstoker:argus"), f"the image ends on USER {users[-1]}"
     # uid 8120 in the suite file's group (gid 8120), owning the state directory a new vramstoker-state volume copies.
     assert re.search(r"groupadd --system --gid 8120 argus", text)
-    assert re.search(r"useradd --uid 8120 --gid argus(\s|$)", text)
+    assert re.search(r"useradd --uid 8120 --gid argus ", text)
     assert "chown vramstoker:argus /var/lib/vramstoker" in text
 
 
