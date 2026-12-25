@@ -303,6 +303,7 @@ function renderBar(node, state) {
 function fitLabels(bar) {
   for (const seg of bar.children) {
     const label = seg.firstElementChild;
+    if (!label) continue;
     label.hidden = false;
     if (label.offsetWidth + 12 > seg.clientWidth) label.hidden = true;
   }

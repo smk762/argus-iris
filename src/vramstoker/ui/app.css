@@ -323,11 +323,13 @@ a.sum:hover { border-color: var(--dh-highlight); }
    or approving a node takes the operator token instead. The benchmark form is in the page from the start, so it
    waits for the broker to say what it allows (data-booted). */
 body[data-writes="off"] td.actions .btn:not([data-needs="operator"]),
+body[data-writes="off"] .stoker-item [data-act],
 body:not([data-booted]) #bench-form,
 body[data-writes="off"] #bench-form,
 body[data-report-only] #bench-form,
 body:not([data-operator="on"]) td.actions .btn[data-needs="operator"],
-body[data-report-only] .btn[data-act] { display: none; }
+body[data-report-only] .btn[data-act],
+body[data-report-only] [data-act] { display: none; }
 .notice {
   margin-block: var(--gap); padding: .6rem .9rem; border-radius: 6px;
   background: var(--dh-warn-tint); color: var(--dh-warn-ink); font-size: var(--dh-text-xs);
