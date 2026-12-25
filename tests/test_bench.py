@@ -353,6 +353,30 @@ def test_the_command_lists_targets_and_says_why_a_run_failed(monkeypatch) -> Non
     assert failed.exit_code == 1 and "Ollama text models only" in failed.output
 
 
+@pytest.mark.parametrize("state", ["queued", "granted"])
+async def test_stopped_while_asking_for_the_lease_it_gives_the_lease_up(state: str) -> None:
+    asked, answer = asyncio.Event(), asyncio.Event()
+    released: list[str] = []
+
+    async def broker(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/leases":
+            asked.set()
+            await answer.wait()  # the broker has made the lease, and its reply is still on the way
+            return httpx.Response(200, json={"lease_id": "l-1", "state": state})
+        released.append(request.url.path)
+        return httpx.Response(200, json={})
+
+    req = bench.LeaseRequest(tenant="bench", vram_mb=1, request_id="r-1")
+    async with httpx.AsyncClient(transport=httpx.MockTransport(broker), base_url="http://broker") as link:
+        task = asyncio.create_task(bench._lease(link, req, lambda _: None))
+        await asked.wait()
+        task.cancel()
+        answer.set()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+    assert released == ["/leases/l-1/release"]
+
+
 async def test_bench_host_start_rejects_second_concurrent_run() -> None:
     host = bench.BenchHost()
     gate = asyncio.Event()

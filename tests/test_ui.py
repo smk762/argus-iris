@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 import shutil
 import subprocess
 from importlib import resources
@@ -440,3 +441,68 @@ def test_the_registry_is_read_with_whichever_token_the_tab_holds(held: dict, sen
         ]
     )
     assert json.loads(subprocess.run(["node", "-e", script], capture_output=True, text=True, check=True).stdout) == sent
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="needs node to run app.js's warm summary")
+def test_a_warm_reply_without_a_wait_still_says_what_happened() -> None:
+    src = (resources.files("vramstoker") / "ui" / "app.js").read_text()
+    summary = src[src.index("const warmSummary") : src.index("async function runAction")]
+    script = summary + "console.log(JSON.stringify([warmSummary({ up: true, warmed: true }), "
+    script += "warmSummary({ up: true, warmed: true, waited_s: 2 })]));"
+    out = json.loads(subprocess.run(["node", "-e", script], capture_output=True, text=True, check=True).stdout)
+    assert out == ["warmed", "warmed, up after 2.0s"]
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="needs node to run app.js's event stream code")
+def test_leaving_the_page_cancels_the_waiting_reconnect() -> None:
+    src = (resources.files("vramstoker") / "ui" / "app.js").read_text()
+    pagehide = next(line for line in src.splitlines() if line.startswith('window.addEventListener("pagehide"'))
+    script = "\n".join(
+        [
+            "const api = (p) => p, streams = [], pending = new Map(), on = {};",
+            "class EventSource {",
+            "  static CLOSED = 2;",
+            "  constructor() { this.readyState = 2; this.on = {}; streams.push(this); }",
+            "  addEventListener(n, fn) { this.on[n] = fn; }",
+            "  close() {}",
+            "}",
+            "const setTimeout = (fn) => (pending.set(pending.size + 1, fn), pending.size);",
+            "const clearTimeout = (id) => pending.delete(id);",
+            "const window = { addEventListener: (n, fn) => { on[n] = fn; } };",
+            "let stream = null, retry = null;",
+            _js_function(src, "function connectEvents"),
+            pagehide,
+            "connectEvents(() => {}, {});",
+            "streams[0].on.error();",
+            "on.pagehide();",
+            "for (const fn of pending.values()) fn();",
+            "console.log(streams.length);",
+        ]
+    )
+    assert subprocess.run(["node", "-e", script], capture_output=True, text=True, check=True).stdout.strip() == "1"
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="needs node to run app.js's colour code")
+def test_segment_labels_take_the_theme_colour_that_contrasts_more() -> None:
+    src = (resources.files("vramstoker") / "ui" / "app.js").read_text()
+    script = "\n".join(
+        [
+            "const document = { body: 'body' };",
+            "const seg = (fill) => ({ fill, dataset: {} });",
+            "let theme;",
+            "const getComputedStyle = (el) => el === 'body' ? theme : { backgroundColor: el.fill };",
+            _js_function(src, "function inkFor"),
+            "const out = [['rgb(251, 251, 249)', 'rgb(28, 31, 34)'], ['rgb(18, 20, 22)', 'rgb(230, 232, 234)']]",
+            "  .map(([backgroundColor, color]) => {",
+            "    theme = { backgroundColor, color };",
+            "    const segs = [seg('rgb(33, 79, 141)'), seg('rgb(208, 242, 255)')];",  # a dark fill, a light one
+            "    inkFor({ querySelectorAll: () => segs });",
+            "    return segs.map((s) => s.dataset.ink);",
+            "  });",
+            "console.log(JSON.stringify(out));",
+        ]
+    )
+    out = json.loads(subprocess.run(["node", "-e", script], capture_output=True, text=True, check=True).stdout)
+    assert out == [["bg", "text"], ["text", "bg"]]
+    css = (resources.files("vramstoker") / "ui" / "app.css").read_text()
+    assert not re.search(r"\.seg[^{]*\{[^}]*#[0-9a-fA-F]{3}", css)

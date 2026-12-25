@@ -158,16 +158,24 @@ function fitLabels(bar) {
   inkFor(bar);
 }
 
-// White or near-black text inside a fill, by the fill's luminance (re-run when the theme flips).
+// The theme's background or text colour inside a fill, whichever contrasts more (re-run when the theme flips).
 function inkFor(root) {
-  for (const seg of root.querySelectorAll(".seg:not(.held):not(.free)")) {
-    const m = getComputedStyle(seg).backgroundColor.match(/[\d.]+/g);
-    if (!m) continue;
+  const luminance = (css) => {
+    const m = css.match(/[\d.]+/g);
+    if (!m) return null;
     const [r, g, b] = m.slice(0, 3).map((v) => {
       v /= 255;
       return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
     });
-    seg.dataset.ink = 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.4 ? "dark" : "light";
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  const contrast = (x, y) => (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
+  const page = getComputedStyle(document.body); // --dh-bg and --dh-text, resolved
+  const bg = luminance(page.backgroundColor), text = luminance(page.color);
+  for (const seg of root.querySelectorAll(".seg:not(.held):not(.free)")) {
+    const fill = luminance(getComputedStyle(seg).backgroundColor);
+    if (fill === null) continue;
+    seg.dataset.ink = contrast(fill, bg) > contrast(fill, text) ? "bg" : "text";
   }
 }
 
@@ -709,7 +717,7 @@ setInterval(loadRegistry, 20000);
 // ---------- actions ----------
 const lastResult = new Map(); // action key -> result element (kept across re-renders)
 const warmSummary = (b) => (b.up ? "" : "still down: ")
-  + (b.detail ?? [b.started_container && "container started", b.warmed && "warmed", `up after ${b.waited_s.toFixed(1)}s`].filter(Boolean).join(", "));
+  + (b.detail ?? [b.started_container && "container started", b.warmed && "warmed", Number.isFinite(b.waited_s) && `up after ${b.waited_s.toFixed(1)}s`].filter(Boolean).join(", "));
 async function runAction(path, key, btn, cell, { method = "POST", json, busyLabel, summary, kind = "caller" }) {
   if (!hasToken(kind) && !(await askToken(kind))) return null; // the token dialog was cancelled
   const label = btn.textContent;
@@ -929,6 +937,7 @@ window.addEventListener("resize", () => { for (const b of document.querySelector
 // The browser retries a dropped stream by itself, but gives up for good (CLOSED) on an answer that is not an event
 // stream, such as a proxy's 502 while the broker restarts: then open a new one, backing off up to 30 s.
 let stream = null;
+let retry = null; // the reconnect waiting to happen, so leaving the page can cancel it
 function connectEvents(setLive, handlers, delay = 1000) {
   const es = stream = new EventSource(api("events"));
   for (const [name, fn] of Object.entries(handlers)) es.addEventListener(name, fn);
@@ -937,14 +946,14 @@ function connectEvents(setLive, handlers, delay = 1000) {
     if (es.readyState !== EventSource.CLOSED) return setLive("warn", "reconnecting");
     es.close();
     setLive("bad", `disconnected: retrying in ${Math.round(delay / 1000)}s`);
-    setTimeout(() => connectEvents(setLive, handlers, Math.min(delay * 2, 30000)), delay);
+    retry = setTimeout(() => connectEvents(setLive, handlers, Math.min(delay * 2, 30000)), delay);
   });
 }
 
 // A page the browser keeps for Back (the back/forward cache) comes back as it was left: a token cleared since still
 // shows its views (Manage's entries), and its stream would keep holding one of the six connections a browser opens to
 // a host. Close the stream on the way out, and load the page fresh when it comes back. Both found by Bombadil (#110).
-window.addEventListener("pagehide", () => stream?.close());
+window.addEventListener("pagehide", () => { clearTimeout(retry); stream?.close(); });
 window.addEventListener("pageshow", (e) => { if (e.persisted) location.reload(); });
 
 async function boot() {

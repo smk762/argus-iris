@@ -54,6 +54,7 @@ LOAD_MARGIN_MB = 1024
 QUEUE_TIMEOUT_S = 300.0
 LEASE_TTL_S = 60.0
 LEASE_WAIT_S = 20.0  # how long one request or poll is held while queued
+ABANDON_WAIT_S = 10.0  # for the reply to a POST /leases the benchmark was stopped during
 SAMPLE_S = 1.0
 SETTLE_S = 15.0  # three broker polls at the default poll_s
 KEPT_REPORTS = 10
@@ -277,8 +278,11 @@ async def _lease(broker: httpx.AsyncClient, req: LeaseRequest, say: Stage) -> tu
         except (ValueError, ValidationError) as exc:
             raise BenchError(f"the broker's lease reply was not a lease: {exc}") from exc
 
+    post: asyncio.Task[httpx.Response] | None = None
     try:
-        status = parsed(await broker.post("/leases", json=req.model_dump(mode="json"), timeout=req.wait_s + 30))
+        # A task of its own, shielded: a stop while it is in flight can still read the id of the lease it made.
+        post = asyncio.create_task(broker.post("/leases", json=req.model_dump(mode="json"), timeout=req.wait_s + 30))
+        status = parsed(await asyncio.shield(post))
         while status.state == "queued":
             waited = time.monotonic() - asked
             if waited > QUEUE_TIMEOUT_S:
@@ -296,12 +300,21 @@ async def _lease(broker: httpx.AsyncClient, req: LeaseRequest, say: Stage) -> tu
     except httpx.HTTPError as exc:
         raise BenchError(f"the broker did not answer: {type(exc).__name__}: {exc}") from exc
     except asyncio.CancelledError:
-        if lease_id is not None:  # stopped while queued: leave the queue now, not when the broker notices
-            await asyncio.shield(_release(broker, lease_id, "cancelled", detail="the benchmark was stopped"))
+        if post is not None:  # stopped while asking or queued: give the lease up now, not when the broker notices
+            await asyncio.shield(_abandon(broker, post, lease_id))
         raise
     if status.state != "granted":
         raise BenchError(f"the lease was {status.state}: {status.reason or 'no reason given'}")
     return status, time.monotonic() - asked
+
+
+async def _abandon(broker: httpx.AsyncClient, post: asyncio.Task[httpx.Response], lease_id: str | None) -> None:
+    """Release the lease of a benchmark stopped before its grant was used. Never raises: the caller is being
+    cancelled and must stay cancelled. What this cannot release the broker expires by itself."""
+    with contextlib.suppress(Exception):
+        if lease_id is None:  # the first reply has not been read yet
+            lease_id = LeaseStatus.model_validate((await asyncio.wait_for(post, ABANDON_WAIT_S)).json()).lease_id
+        await _release(broker, lease_id, "cancelled", detail="the benchmark was stopped")
 
 
 async def _release(

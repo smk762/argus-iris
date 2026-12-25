@@ -46,7 +46,7 @@ shapes, but nothing checked them.
 | `GET /residents` | list of `Resident` | Every node's residents; `?node=` filters. |
 | `GET /services` | list of `ServiceEntry` | What is configured. Whether a service is up is on its node. |
 | `GET /leases` | list of `LeaseRecord` | Queued or granted now. `?all=true` adds recently ended ones; `?node=`, `?tenant=` filter. |
-| `GET /queue` | list of `LeaseRecord` | Queued leases, oldest first (`position` is the serving order). |
+| `GET /queue` | list of `LeaseRecord` | Queued leases, listed oldest first. That is not always the serving order, which priority and aging decide: it is `position`, so sort by that. |
 | `GET /events` | Server-Sent Events | See below. |
 | `GET /auth/caller` | nothing (204) | Checks a caller token. See below. |
 
