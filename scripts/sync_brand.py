@@ -230,11 +230,19 @@ def sync(cortex: Path, repo: Path) -> dict:
         raise SystemExit(f"cortex HEAD is not a commit: {commit}")
     ref = _git(cortex, "rev-parse", "--abbrev-ref", "HEAD")
     dest = repo / DEST
-    if dest.is_symlink():
-        raise SystemExit(f"{DEST} is a symlink")
+    cur = repo
+    for part in Path(DEST).parts:
+        cur = cur / part
+        if cur.is_symlink():
+            raise SystemExit(f"{cur.relative_to(repo).as_posix()} is a symlink")
 
     # Validate everything before touching dest so any refusal leaves the tree and lock unchanged.
     for dest_rel in COPY:
+        cur = dest
+        for part in Path(dest_rel).parent.parts:
+            cur = cur / part
+            if cur.is_symlink():
+                raise SystemExit(f"{cur.relative_to(repo).as_posix()} is a symlink")
         dst = dest / dest_rel
         if dst.is_dir() and not dst.is_symlink():
             raise SystemExit(f"{DEST}/{dest_rel} is a directory, not a file: remove it, then sync again")
