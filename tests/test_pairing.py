@@ -221,3 +221,36 @@ def test_a_token_written_into_the_brokers_own_file_counts_as_generated_after_a_r
         os.environ["VRAMSTOKER_AGENT_TOKEN"] = ""
         r = client().post("/operator/pairing", headers=OP)
         assert r.json() == {"source": "generated", "token": "written-by-hand"}
+
+
+@needs_node
+def test_pair_command_rejects_shell_unsafe_token():
+    for bad in ("tok;id", "tok$(id)", "tok`id`", "tok\nid", "tok with space", "tok'quote"):
+        save, _ = js(
+            f"pairCommand({json.dumps({'name': 'gpu1', 'broker': 'http://192.0.2.10:8120', 'token': bad, 'version': '0.4.0'})})"
+        ).split("\n")
+        assert "PASTE-THE-AGENT-TOKEN" in save and bad not in save
+
+
+@needs_node
+def test_refresh_keeps_version_and_pairing_url_when_health_fetch_fails():
+    src = (UI / "pair.js").read_text()
+    refresh_fn = src[src.index("async function refresh()") : src.index('$("#pair-token")')]
+    script = f"""
+      const state = {{ version: "0.7.0", pairingUrl: "none" }};
+      let brokerCalls = 0, renderCalls = 0;
+      const broker = () => {{ brokerCalls++; }};
+      const render = () => {{ renderCalls++; }};
+      const api = (p) => p;
+      const suggest = () => {{}};
+      const freeName = () => "gpu0";
+      const nameField = {{}};
+      globalThis.fetch = async () => ({{ ok: false, json: async () => ({{}}) }});
+      {refresh_fn}
+      refresh().then(() => console.log(JSON.stringify({{ state, brokerCalls, renderCalls }})));
+    """
+    out = subprocess.run(["node", "-e", script], capture_output=True, text=True, check=True)
+    result = json.loads(out.stdout)
+    assert result["state"] == {"version": "0.7.0", "pairingUrl": "none"}
+    assert result["brokerCalls"] == 0
+    assert result["renderCalls"] == 0
