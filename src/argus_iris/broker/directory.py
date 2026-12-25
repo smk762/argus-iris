@@ -167,6 +167,7 @@ class Directory:
         self._client = client
         self._clock = clock
         self.entries: list[DirectoryEntry] = []
+        self._base_entries: list[DirectoryEntry] = []
         self._health: dict[tuple[str, str | None, str | None], EntryHealth] = {}  # (peer, node, container|url)
         self._refused: set[tuple[str, str]] = set()  # (node, container) already logged for a refused label
         self._this_machine: set[tuple[str, str | None, str | None]] = set()  # loopback-only publishes (ADR-0028)
@@ -248,7 +249,8 @@ class Directory:
             self._key(e) for e in entries if before.get(self._key(e), (e.url, e.health_path)) == (e.url, e.health_path)
         }
         self._health = {k: h for k, h in self._health.items() if k in keys}
-        self.entries = [self._with_health(e) for e in entries]
+        self._base_entries = entries
+        self.entries = [self._with_health(e) for e in self._base_entries]
 
     def _is_self(self, c: ContainerEntry) -> bool:
         sid = self._self_id
@@ -277,8 +279,8 @@ class Directory:
         for e in self.entries:
             if not e.running:
                 self._health.pop(self._key(e), None)
-        # Entries are frozen: attach to the current list, not to the targets.
-        self.entries = [self._with_health(e) for e in self.entries]
+        # Entries are frozen: attach to the base entries so health-derived service names do not stick across probes.
+        self.entries = [self._with_health(e) for e in self._base_entries]
 
     async def _probe_one(self, e: DirectoryEntry) -> EntryHealth:
         try:
