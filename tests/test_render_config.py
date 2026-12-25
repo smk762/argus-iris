@@ -124,3 +124,21 @@ def test_a_failed_render_leaves_nothing_for_deploy_broker_to_swap_in(
     assert done.returncode != 0
     assert sorted(p.name for p in root.iterdir()) == ["vramstoker.yaml"]
     assert (root / "vramstoker.yaml").read_text() == "broker: {}\n"
+
+
+def test_next_files_are_created_without_world_read_permissions(tmp_path: Path, fake_docker: Path) -> None:
+    """vramstoker.yaml.next and policy.yaml.next are created under umask 0027, never briefly world-readable."""
+    # Stub chmod as a no-op so the test observes the initial creation mode directly.
+    stub_chmod = fake_docker / "chmod"
+    stub_chmod.write_text("#!/bin/sh\nexit 0\n")
+    stub_chmod.chmod(0o755)
+    root = tmp_path / "staging"
+    root.mkdir(mode=0o750)
+    old_umask = os.umask(0o000)
+    try:
+        _render(tmp_path, fake_docker, root, os.getegid())
+    finally:
+        os.umask(old_umask)
+    for name in ("vramstoker.yaml.next", "policy.yaml.next"):
+        mode = stat.S_IMODE((root / name).stat().st_mode)
+        assert mode & 0o007 == 0, f"{name} was created world-accessible: {oct(mode)}"
