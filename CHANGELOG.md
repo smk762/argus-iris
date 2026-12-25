@@ -4,6 +4,19 @@ Notable changes to `argus-iris`. Versions come from git tags via `hatch-vcs`.
 
 ## [Unreleased]
 
+## [0.8.0] - not yet released
+
+### Added
+
+- **Test my system** (#318, ADR-0032): the dashboard's Benchmark tab and `argus-iris bench` time a fixed text workload
+  on an Ollama model you have already pulled, and report tokens per second, time to first token, load time, VRAM and
+  power. The benchmark takes a lease like any other caller, so it waits its turn and makes way for higher classes; it
+  downloads nothing, and the report stays on the broker (`GET /bench`, the last 10, until a restart). Starting one
+  needs the caller token and is refused on a report-only broker.
+- The agent reports each card's power draw: `gpu.power_w` on `/nodes` (read surface 1.2), `null` where the card or
+  driver has no sensor. The dashboard shows it per GPU. Agents older than 0.8.0 send none, so a benchmark on their
+  node has no power figure.
+
 ### Changed
 
 - CI calls argus-ci v1.5.0 and runs the tests in four processes (`test-workers: 4`), so a PR waits less for them.

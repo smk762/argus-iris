@@ -241,6 +241,18 @@
           "title": "Name",
           "type": "string"
         },
+        "power_w": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Power W"
+        },
         "total_mb": {
           "title": "Total Mb",
           "type": "integer"
@@ -972,7 +984,7 @@
           "type": "array"
         },
         "read_surface_version": {
-          "default": "1.1",
+          "default": "1.2",
           "title": "Read Surface Version",
           "type": "string"
         },
@@ -1408,7 +1420,7 @@
           "type": "string"
         },
         "read_surface_version": {
-          "default": "1.1",
+          "default": "1.2",
           "title": "Read Surface Version",
           "type": "string"
         },

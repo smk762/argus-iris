@@ -30,6 +30,7 @@ def test_dashboard_is_served() -> None:
             "manage.js",
             "manage.css",
             "pair.js",
+            "bench.js",
             "vendor/dh/dh-tokens.css",
             "vendor/dh/dh-theme.js",
             "brand/icon.svg",

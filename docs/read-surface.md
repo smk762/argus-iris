@@ -14,7 +14,7 @@ Reading needs no token. Memory is MiB (`*_mb`), durations are seconds (`*_s`), a
 `GET /health` carries the version of this surface in its `wire` block:
 
 ```json
-{"service": "argus-iris", "version": "0.4.0", "wire": {"read_surface_version": "1.1", "lease_version": "1.1"}}
+{"service": "argus-iris", "version": "0.4.0", "wire": {"read_surface_version": "1.2", "lease_version": "1.1"}}
 ```
 
 `read_surface_version` is `MAJOR.MINOR`. It is not the package version: it moves only when this surface does.
@@ -60,8 +60,9 @@ and the lease write routes follow argus-cortex's `tenant_version`, `directory_ve
   and `operator_token` (whether each is set, never the value), `leases.active`, and `agents` (node name to whether
   its agent answered the last poll).
 - **`NodeState`:** `name`, `reachable`, `last_seen`, `error`; `gpu` (`name`, `total_mb`, `free_mb`, `used_mb`,
-  `util_pct`); `host` (`total_mb`, `available_mb`); `ledger` (`admissible_mb`: what a new lease could get without
-  evicting anything); `residents`; `services` (each with `id`, `up`, `error`, `need_mb`, `crowded_out`). `gpu`, `host`
+  `util_pct`, and since 1.2 `power_w`: the card's draw in watts, `null` where the card or driver reports none);
+  `host` (`total_mb`, `available_mb`); `ledger` (`admissible_mb`: what a new lease could get without evicting
+  anything); `residents`; `services` (each with `id`, `up`, `error`, `need_mb`, `crowded_out`). `gpu`, `host`
   and `ledger` are `null` until the agent has answered once.
 - **`Resident`:** `id` (what `POST /residents/{id}/evict` takes), `node`, `service`, `source`, `model`, `vram_mb`,
   `idle_s`, `busy`, and `policy` (`pinned`, `idle_s`, `due_in_s`, `next`) when a policy rule matches it.

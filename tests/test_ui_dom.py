@@ -47,10 +47,11 @@ class _Tree(HTMLParser):
         self.open[-1][2].append(data)
 
 
-def dashboard(tmp_path: Path, script: str, **routes: object) -> object:
-    """Boot the dashboard against *routes* and return what *script* (the body of an async function) returns."""
+def dashboard(tmp_path: Path, script: str, *, modules: tuple[str, ...] = (), **routes: object) -> object:
+    """Boot the dashboard against *routes* and return what *script* (the body of an async function) returns.
+    *modules* are the page's other modules to load after app.js (``bench.js``)."""
     ui = resources.files("argus_iris") / "ui"
-    for name in ("app.js", "token.js"):
+    for name in ("app.js", "token.js", *modules):
         (tmp_path / name).write_text((ui / name).read_text(encoding="utf-8"), encoding="utf-8")
     (tmp_path / "package.json").write_text('{"type": "module"}', encoding="utf-8")
     tree = _Tree()
@@ -58,6 +59,7 @@ def dashboard(tmp_path: Path, script: str, **routes: object) -> object:
     spec = {
         "page": next(n for n in tree.open[0][2] if isinstance(n, list)),
         "app": (tmp_path / "app.js").as_uri(),
+        "modules": [(tmp_path / name).as_uri() for name in modules],
         "routes": {
             "health": HEALTH,
             "config": CONFIG,
@@ -535,3 +537,61 @@ def test_inner_html_parses_elements_and_template_content_and_serializes_back(tmp
     assert out["rowsAfterTpl"] == 2
     assert out["nestedInfo"] == [0, "in-content", '<template id="nested"><span>in-content</span></template>']
     assert out["cleared"] == [0, ""]
+
+
+def test_the_benchmark_tab_starts_a_run_with_the_caller_token_and_shows_the_brokers_report(tmp_path: Path) -> None:
+    report = {
+        "workload": "text-v1",
+        "started_at": "2026-12-25T00:00:00Z",
+        "duration_s": 41.2,
+        "node": "gpu0",
+        "gpu": "RTX 4060",
+        "gpu_total_mb": 8192,
+        "service": "ollama",
+        "runtime_version": "0.9.1",
+        "model": "qwen3:8b",
+        "parameter_size": "8.2B",
+        "quantization": "Q4_K_M",
+        "num_ctx": 4096,
+        "num_predict": 256,
+        "was_loaded": False,
+        "load_s": 3.4,
+        "runs": [{}, {}, {}],
+        "tokens_per_s": 64.02,
+        "ttft_s": 0.213,
+        "model_vram_mb": 5632,
+        "gpu_used_peak_mb": 6800,
+        "partial_offload": False,
+        "power_w": None,
+        "power_samples": 0,
+        "tokens_per_wh": None,
+        "notes": ["No power reading."],
+    }
+    view = {
+        "targets": [{"service": "ollama", "node": "gpu0", "model": "qwen3:8b", "loaded": True}],
+        "current": {"state": "done", "service": "ollama", "model": "qwen3:8b", "report": report},
+        "reports": [report],
+    }
+    script = """
+      const text = (id) => document.getElementById(id).textContent;
+      const before = { option: text("bench-target"), report: document.getElementById("bench-report").hidden };
+      document.getElementById("bench-form").dispatch("submit");
+      await settle();
+      const tiles = document.getElementById("bench-tiles").children.map((t) => t.children.map((c) => c.textContent));
+      return { before, tiles, title: text("bench-report-title"), notes: text("bench-notes"), status: text("bench-status"),
+        history: document.getElementById("bench-history").hidden, posts: requests.filter(([m]) => m === "POST") };
+    """
+    got = dashboard(tmp_path, script, modules=("bench.js",), bench=view)
+    assert got["before"] == {"option": "qwen3:8b · ollama on gpu0 (loaded)", "report": False}
+    assert got["posts"] == [["POST", "bench"]]
+    assert got["title"] == "qwen3:8b · 8.2B · Q4_K_M"
+    assert got["tiles"] == [
+        ["Speed", "64.0", "tokens per second, median"],
+        ["First token", "0.21 s", "median"],
+        ["Load", "3.4 s", "from disk into VRAM"],
+        ["Model VRAM", "5.5 GB", "card peak 6.6 GB"],
+        ["Power", "–", "not reported"],  # never 0 W for a card with no sensor
+        ["Efficiency", "–", "tokens per watt-hour"],
+    ]
+    assert got["notes"] == "No power reading." and got["status"] == "qwen3:8b: done in 41 s"
+    assert got["history"] is True  # one report: nothing earlier to list
