@@ -257,7 +257,8 @@ curl -s -H "$OP" http://localhost:8120/operator            # what operators adde
 
 A service takes the config file's fields except `id` (the path) and `token_env`: give `token` as a value instead. It
 is kept (mode 600) and never shown back. Leave it out to keep the current one, or send `""` to clear it. A node is
-removed only once no operator service uses it.
+removed only once no operator service uses it. A `PUT` changes an entry that is already there; add
+`-H 'If-None-Match: *'` to be refused (412) instead.
 
 ### Approving a tenant's services
 

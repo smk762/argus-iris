@@ -109,6 +109,8 @@ document.getElementById("token-clear").addEventListener("click", () => {
   if (pending) clearToken(pending.kind);
   dlg.close("");
 });
+// Not a submit button: Enter in the field presses the form's first one, which must be Save.
+document.getElementById("token-cancel").addEventListener("click", () => dlg.close(""));
 document.getElementById("token-form").addEventListener("submit", (e) => {
   if (e.submitter?.value !== "save" || !pending) return;
   const v = input.value.trim();

@@ -555,7 +555,8 @@ class Registry:
                 s._this_machine_only = s.id in local_only  # noqa: SLF001
         configured_fp = [
             *_fingerprint(self.configured),
-            *(f"token:{s.id}:{bool(s.headers())}" for s in self.configured),
+            # The token itself, not only whether there is one: the adapter sends the one its service was built with.
+            *(f"token:{s.id}:{hashlib.sha256(repr(s.headers()).encode()).hexdigest()}" for s in self.configured),
         ]
         if configured_fp != self._configured_fp:  # an operator service came, went or changed: rebuild its adapter
             self._configured_fp = configured_fp

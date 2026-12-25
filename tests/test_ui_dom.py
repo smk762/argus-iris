@@ -8,6 +8,7 @@ tests/bombadil/ and a browser.
 from __future__ import annotations
 
 import json
+import re
 import shutil
 import subprocess
 from html.parser import HTMLParser
@@ -523,3 +524,13 @@ def test_the_benchmark_tab_starts_a_run_with_the_caller_token_and_shows_the_brok
     ]
     assert got["notes"] == "No power reading." and got["status"] == "qwen3:8b: done in 41 s"
     assert got["history"] is True  # one report: nothing earlier to list
+
+
+@pytest.mark.parametrize("form_id", ["token-form", "service-form", "node-form"])
+def test_enter_in_a_dialog_saves_instead_of_cancelling(form_id: str) -> None:
+    """Enter in a field presses the form's first submit button, whatever it is."""
+    page = (resources.files("vramstoker") / "ui" / "index.html").read_text(encoding="utf-8")
+    form = page[page.index(f'id="{form_id}"') :]
+    form = form[: form.index("</form>")]
+    submits = [b for b in re.findall(r"<button[^>]*>", form) if 'type="button"' not in b]
+    assert len(submits) == 1 and 'value="save"' in submits[0]

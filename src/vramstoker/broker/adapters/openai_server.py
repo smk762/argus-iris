@@ -248,6 +248,7 @@ class SglangAdapter(_OpenAIServerAdapter):
 
     async def sleep(self, client: httpx.AsyncClient) -> None:
         await self._keeps_weights(client)
+        self.released = None  # until it answers: a lost reply may still have released it, so the next lease resumes it
         await self._post(client, "/release_memory_occupation", json={})
         self.released = True
 

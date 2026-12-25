@@ -110,10 +110,32 @@ def test_a_change_keeps_the_token_unless_it_is_replaced_or_cleared(env):
         "changed"
     )
     assert token() == {"Authorization": "Bearer one"}
-    client.put("/operator/services/comfy-lab", json={**COMFY, "token": "two"}, headers=OP)
+    # Only the token changes, which must still reach the adapter.
+    client.put("/operator/services/comfy-lab", json={**COMFY, "warm_mb": 6000, "token": "two"}, headers=OP)
     assert token() == {"Authorization": "Bearer two"}
+    assert broker.adapter("comfy-lab").service.headers() == token()  # what polls really send
     client.put("/operator/services/comfy-lab", json={**COMFY, "token": ""}, headers=OP)
     assert token() == {}
+
+
+def test_adding_a_name_that_is_taken_is_refused_and_changes_nothing(env):
+    broker = make_broker()
+    client = client_for(broker)
+    add = {**OP, "If-None-Match": "*"}
+    node, service = "/operator/nodes/lab", "/operator/services/comfy-lab"
+    assert client.put(node, json={"agent_url": "http://192.168.1.20:9110"}, headers=add).status_code == 200
+    assert client.put(service, json={**COMFY, "token": "one"}, headers=add).status_code == 200
+
+    assert client.put(node, json={"agent_url": "http://other:9110"}, headers=add).status_code == 412
+    refused = client.put(service, json={**COMFY, "base_url": "http://other:1"}, headers=add)
+    assert refused.status_code == 412 and "comfy-lab" in refused.json()["detail"]
+    svc = next(s for s in broker.config.services if s.id == "comfy-lab")
+    assert (svc.base_url, broker.config.nodes["lab"].agent_url) == (
+        "http://192.168.1.20:8188",
+        "http://192.168.1.20:9110",
+    )
+    # Without the header a PUT still changes what is there: scripts and the Edit forms rely on it.
+    assert client.put(service, json={**COMFY, "warm_mb": 1}, headers=OP).json()["status"] == "changed"
 
 
 def test_the_config_file_wins_and_bad_entries_are_refused(env):

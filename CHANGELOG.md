@@ -65,6 +65,13 @@ Entries up to 0.7.0 use the names of their time (`argus-iris`, `IRIS_*`, `iris.y
 - `scripts/deploy/render-config.sh` removes the files it staged when it fails or the check refuses them. They stayed,
   and `deploy-broker.sh` run after it by hand put the refused config live. It also stops on a missing config instead
   of rendering an empty one.
+- A changed operator-service token takes effect at once. Polling kept sending the old one until something else about
+  the service changed.
+- An SGLang whose reply to `/release_memory_occupation` was lost is resumed before the next lease there. It was taken
+  for awake, so the lease was granted on a server with its memory released.
+- Enter in the token, service and GPU host dialogs saves. It pressed Cancel and dropped what was typed.
+- "Add a service" and "Add a GPU host" refuse a name already added instead of replacing it. The two `PUT` routes answer
+  412 for one when sent `If-None-Match: *`; without it they add or change, as before.
 
 ## [0.7.0] - 2026-12-24
 

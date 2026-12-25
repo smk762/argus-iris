@@ -108,9 +108,9 @@ function detailText(body, res) {
   if (Array.isArray(d)) return d.map((e) => `${(e.loc ?? []).filter((x) => x !== "body").join(".") || "request"}: ${e.msg}`).join("; ");
   return typeof d === "string" ? d : `${res.status} ${res.statusText}`;
 }
-async function send(path, method, body) {
-  const init = { method };
-  if (body !== undefined) Object.assign(init, { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+async function send(path, method, body, headers = {}) {
+  const init = { method, headers };
+  if (body !== undefined) Object.assign(init, { headers: { ...headers, "Content-Type": "application/json" }, body: JSON.stringify(body) });
   const res = await authedFetch(api(path), init, OPERATOR);
   if (!res) return { cancelled: true };
   const json = await res.json().catch(() => ({}));
@@ -237,7 +237,6 @@ $("#svc-test").addEventListener("click", () => {
   runProbe(svcProbeUrl(), $("#svc-probe"), $("#svc-test"));
 });
 svcForm.addEventListener("submit", async (e) => {
-  if (e.submitter?.value === "cancel") return; // formmethod=dialog closes it
   e.preventDefault();
   const f = svcForm.elements;
   const id = f.id.value.trim();
@@ -253,17 +252,20 @@ svcForm.addEventListener("submit", async (e) => {
   if (svcPathed()) body.health_path = f.health_path.value || "/health";
   if (f.token.value) body.token = f.token.value;
   else if (f.token_clear.checked) body.token = "";
-  await save(`operator/services/${encodeURIComponent(id)}`, body, svcDlg, $("#svc-error"), `Saved ${id}.`);
+  await save(`operator/services/${encodeURIComponent(id)}`, body, svcDlg, $("#svc-error"), `Saved ${id}.`, !svcForm.dataset.editing);
 });
 
 // ---------- the node form ----------
 const nodeDlg = $("#node-dialog");
+// Not submit buttons: Enter in a field presses the form's first one, which must be Save.
+for (const dlg of [svcDlg, nodeDlg]) dlg.querySelector("[data-close]").addEventListener("click", () => dlg.close("cancel"));
 const nodeForm = $("#node-form");
 acceptPastedUrl(nodeForm, null);
 const nodeAgentUrl = () =>
   joinUrl(nodeForm.elements.scheme.value, nodeForm.elements.host.value, nodeForm.elements.port.value, nodeForm.dataset.base ?? "");
 function openNode(row = null) {
   nodeForm.reset();
+  nodeForm.dataset.editing = row ? row.name : "";
   nodeForm.dataset.headroom = "";
   nodeForm.dataset.base = "";
   const f = nodeForm.elements;
@@ -291,22 +293,22 @@ $("#node-test").addEventListener("click", () => {
   runProbe(`${nodeAgentUrl()}/health`, $("#node-probe"), $("#node-test"));
 });
 nodeForm.addEventListener("submit", async (e) => {
-  if (e.submitter?.value === "cancel") return;
   e.preventDefault();
   const f = nodeForm.elements;
   const name = f.name.value.trim();
   const body = { agent_url: nodeAgentUrl(), gpu: Number(f.gpu.value || 0), same_machine: f.same_machine.checked };
   if (f.reserve_mb.value !== "") body.reserve_mb = Number(f.reserve_mb.value);
   if (nodeForm.dataset.headroom !== "") body.headroom_mb = Number(nodeForm.dataset.headroom); // kept, not edited here
-  await save(`operator/nodes/${encodeURIComponent(name)}`, body, nodeDlg, $("#node-error"), `Saved ${name}.`);
+  await save(`operator/nodes/${encodeURIComponent(name)}`, body, nodeDlg, $("#node-error"), `Saved ${name}.`, !nodeForm.dataset.editing);
 });
 
-async function save(path, body, dlg, errBox, done) {
+// `add`: a name already taken is refused (412), not replaced.
+async function save(path, body, dlg, errBox, done, add) {
   const btn = dlg.querySelector("button[value=save]");
   btn.disabled = true;
   btn.setAttribute("aria-busy", "true");
   try {
-    const r = await send(path, "PUT", body);
+    const r = await send(path, "PUT", body, add ? { "If-None-Match": "*" } : {});
     if (r.cancelled) return;
     if (!r.ok) {
       errBox.textContent = r.error;

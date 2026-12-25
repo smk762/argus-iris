@@ -368,7 +368,7 @@ residents:
       <input id="token-input" type="password" autocomplete="off" spellcheck="false" autofocus>
       <div class="actions">
         <button type="button" class="btn ghost" id="token-clear">Clear</button>
-        <button type="submit" class="btn ghost" value="cancel" formnovalidate>Cancel</button>
+        <button type="button" class="btn ghost" id="token-cancel">Cancel</button>
         <button type="submit" class="btn" value="save">Save</button>
       </div>
     </form>
@@ -466,7 +466,7 @@ residents:
       <p class="form-error" id="svc-error" role="alert" tabindex="-1" hidden></p>
       <div class="actions">
         <button type="button" class="btn ghost" id="svc-test">Test from the broker</button>
-        <button type="submit" class="btn ghost" value="cancel" formmethod="dialog" formnovalidate>Cancel</button>
+        <button type="button" class="btn ghost" data-close>Cancel</button>
         <button type="submit" class="btn" value="save">Save</button>
       </div>
     </form>
@@ -529,7 +529,7 @@ residents:
       <p class="form-error" id="node-error" role="alert" tabindex="-1" hidden></p>
       <div class="actions">
         <button type="button" class="btn ghost" id="node-test">Test from the broker</button>
-        <button type="submit" class="btn ghost" value="cancel" formmethod="dialog" formnovalidate>Cancel</button>
+        <button type="button" class="btn ghost" data-close>Cancel</button>
         <button type="submit" class="btn" value="save">Save</button>
       </div>
     </form>

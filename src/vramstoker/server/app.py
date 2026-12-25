@@ -17,7 +17,7 @@ import asyncio
 import contextlib
 import hmac
 import json
-from collections.abc import AsyncIterator, Awaitable, Callable, Iterable
+from collections.abc import AsyncIterator, Awaitable, Callable, Container, Iterable
 from pathlib import Path
 from typing import Literal
 
@@ -702,10 +702,21 @@ def create_app(
         check_operator(authorization)
         return operator_view()
 
+    def add_only(if_none_match: str | None, what: str, name: str, existing: Container[str]) -> None:
+        if if_none_match == "*" and name in existing:
+            raise HTTPException(412, f"a {what} named {name!r} already exists: edit that one, or pick another name")
+
     @app.put("/operator/nodes/{name}")
-    async def put_operator_node(name: str, node: NodeConfig, authorization: str | None = Header(default=None)) -> dict:
-        """Add or change a node: a GPU host's agent at ``agent_url``. 409 for a name the config file holds."""
+    async def put_operator_node(
+        name: str,
+        node: NodeConfig,
+        authorization: str | None = Header(default=None),
+        if_none_match: str | None = Header(default=None),
+    ) -> dict:
+        """Add or change a node: a GPU host's agent at ``agent_url``. 409 for a name the config file holds; 412 for a
+        name already added when the request says ``If-None-Match: *`` (add only)."""
         check_operator(authorization)
+        add_only(if_none_match, "GPU host", name, broker.registry.operator_nodes)
         try:
             status = broker.registry.put_operator_node(name, node)
         except OperatorConflict as exc:
@@ -763,12 +774,17 @@ def create_app(
 
     @app.put("/operator/services/{service_id}")
     async def put_operator_service(
-        service_id: str, body: dict, authorization: str | None = Header(default=None)
+        service_id: str,
+        body: dict,
+        authorization: str | None = Header(default=None),
+        if_none_match: str | None = Header(default=None),
     ) -> dict:
         """Add or change a service: the config file's service fields (node, adapter, base_url, container, paths…)
         without ``id`` and ``token_env``, plus ``token``: a value to send as its bearer token. Omitted, a changed
-        service keeps its token; ``""`` clears it. The token is never shown back."""
+        service keeps its token; ``""`` clears it. The token is never shown back. 412 for an id already added
+        when the request says ``If-None-Match: *`` (add only)."""
         check_operator(authorization)
+        add_only(if_none_match, "service", service_id, broker.registry.operator_services)
         if not NODE_NAME.fullmatch(service_id):
             raise HTTPException(422, f"service id {service_id!r} must match {NODE_NAME.pattern}")
         fields = dict(body)
