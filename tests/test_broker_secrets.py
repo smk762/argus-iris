@@ -55,7 +55,7 @@ def test_no_secret_is_passed_through_the_broker_environment() -> None:
     leaked = [name for name in env if any(word in name.upper() for word in SECRET_WORDS)]
     assert not leaked, f"broker.compose.yaml puts {leaked} in the container environment (docker inspect shows it)"
     # VRAMSTOKER_ALLOWED_HOSTS is a list of DNS names, not a secret: that exact expression, under that name, and no other.
-    interpolated = {k: v for k, v in env.items() if "${" in str(v)}
+    interpolated = {k: v for k, v in env.items() if re.search(r"\$(?:\{|[A-Za-z_])", str(v))}
     if interpolated.get("VRAMSTOKER_ALLOWED_HOSTS") == "${VRAMSTOKER_ALLOWED_HOSTS:-}":
         del interpolated["VRAMSTOKER_ALLOWED_HOSTS"]
     assert not interpolated, "the broker environment interpolates host variables"
@@ -137,6 +137,7 @@ def deploy(tmp_path: Path):
         '  "inspect --type container argus-iris") [ -n "${STUB_OLD:-}" ] ;;\n'
         "  inspect*) exit 1 ;;\n"
         '  "volume inspect"*) [ -n "${STUB_NEW_VOLUME:-}" ] ;;\n'
+        '  run*"cp -a"*) [ -z "${STUB_COPY_FAIL:-}" ] ;;\n'
         "esac\n"
     )
     stub.chmod(0o755)
@@ -285,3 +286,13 @@ def test_a_host_never_deployed_as_argus_iris_removes_and_copies_nothing(deploy) 
     run, _ = deploy
     calls = run()
     assert "ARGS rm" not in calls and "cp -a" not in calls and "volume create" not in calls
+
+
+def test_a_failed_state_copy_removes_the_partial_volume_and_keeps_the_old_container(deploy, tmp_path: Path) -> None:
+    """If copying state from the old volume fails, remove the partial new volume so a retry copies cleanly."""
+    run, _ = deploy
+    with pytest.raises(subprocess.CalledProcessError):
+        run(STUB_OLD="argus-iris_iris-state", STUB_COPY_FAIL="1")
+    lines = [line for line in (tmp_path / "docker.log").read_text().splitlines() if line.startswith("ARGS ")]
+    assert "ARGS volume rm -f vramstoker_vramstoker-state" in lines
+    assert "ARGS rm -f argus-iris" not in lines

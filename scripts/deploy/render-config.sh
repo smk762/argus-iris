@@ -32,8 +32,11 @@ adopt_old_config "$root"
 trap 'rc=$?; if [ "$rc" -ne 0 ]; then rm -f "$root/vramstoker.yaml.next" "$root/policy.yaml.next"; fi' EXIT
 config_body=$(body VRAMSTOKER_CONFIG_BODY VRAMSTOKER_CONFIG_B64)
 policy_body=$(body VRAMSTOKER_POLICY_BODY VRAMSTOKER_POLICY_B64 "residents: []")
-printf '%s\n' "$config_body" >"$root/vramstoker.yaml.next"
-printf '%s\n' "$policy_body" >"$root/policy.yaml.next"
+(
+  umask 0027
+  printf '%s\n' "$config_body" >"$root/vramstoker.yaml.next"
+  printf '%s\n' "$policy_body" >"$root/policy.yaml.next"
+)
 for f in vramstoker.yaml.next policy.yaml.next vramstoker.yaml policy.yaml; do
   if [ -f "$root/$f" ]; then chgrp "$gid" "$root/$f"; chmod 0640 "$root/$f"; fi
 done

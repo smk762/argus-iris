@@ -68,12 +68,22 @@ VRAMSTOKER_IMAGE = "ghcr.io/smk762/vramstoker:"
 SOCKETS = ("/var/run/docker.sock", "/run/docker.sock")  # /var/run is a link to /run
 
 
+def _is_vramstoker_build(build: object) -> bool:
+    if isinstance(build, str):
+        return (ROOT / build / "Dockerfile").resolve() == (ROOT / "Dockerfile").resolve()
+    if isinstance(build, dict):
+        ctx = Path(str(build.get("context") or "."))
+        df = str(build.get("dockerfile") or "Dockerfile")
+        return (ROOT / ctx / df).resolve() == (ROOT / "Dockerfile").resolve()
+    return False
+
+
 def _root(spec: dict) -> bool:
     """The service runs as root. With no ``user`` it runs as its image's USER: the Dockerfile's last for vramstoker's own
     image, and root for any other, since that is Docker's default."""
     user = str(spec.get("user") or "").strip()
     if not user:
-        ours = spec.get("build") or str(spec.get("image") or "").startswith(VRAMSTOKER_IMAGE)
+        ours = _is_vramstoker_build(spec.get("build")) or str(spec.get("image") or "").startswith(VRAMSTOKER_IMAGE)
         user = _instructions("USER")[-1].split()[0] if ours else "root"
     return user.split(":")[0] in ("root", "0")
 
