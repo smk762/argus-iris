@@ -113,6 +113,8 @@ def test_the_commands_options_are_declared_with_the_same_defaults() -> None:
             shown = setting.default if setting.default is not None else setting.example
             if param.default is not None:
                 assert str(param.default) == shown, f"{command.name} --{param.name}"
+            else:
+                assert setting.default is None, f"{command.name} --{param.name}"
     assert found >= 8
 
 
@@ -133,7 +135,10 @@ def test_every_declared_setting_is_used() -> None:
     unused = [
         attr
         for attr, value in vars(declared).items()
-        if isinstance(value, declared.EnvSetting) and f"declared.{attr}" not in source and value.name not in source
+        if isinstance(value, declared.EnvSetting)
+        and not re.search(rf"\bdeclared\.{re.escape(attr)}\b", source)
+        and not re.search(rf"""from\s+[\w.]*declared\s+import\b[^;\n]*\b{re.escape(attr)}\b""", source)
+        and not re.search(rf"""['"]{re.escape(value.name)}['"]""", source)
     ]
     assert not unused
 

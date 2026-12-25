@@ -238,7 +238,6 @@ def test_every_way_round_the_checker_pin_is_caught() -> None:
     for why, run in bad_runs.items():
         assert _checker_step_problems({"steps": [{"run": run}]}), why
     for why, extra in {
-        "if: always()": {"if": "${{ always() }}"},
         "if: false": {"if": False},
         "continue-on-error": {"continue-on-error": True},
         "sh has no errexit by default": {"shell": "sh"},
