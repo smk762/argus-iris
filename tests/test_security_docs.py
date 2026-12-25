@@ -121,6 +121,19 @@ def test_operating_says_an_upgrade_approves_only_the_saved_lease_targets() -> No
     assert "with the lease targets they were saved with; a target claimed after that needs an operator" in text
 
 
+def test_operating_names_the_token_file_release_once() -> None:
+    """The minimum release that reads the agent token file is stated in one place."""
+    text = (ROOT / "docs" / "operating.md").read_text()
+    token = text[text.index("### The agent's token") : text.index("### Leases")]
+    assert "The agent reads this file from 0.7.0." in token
+    assert "set `VRAMSTOKER_TAG` to 0.7.0 or later" in token
+    fleet = text[text.index("### Deploying a fleet by hand") : text.index("### Octopus Deploy")]
+    assert "0.7.0 or later" not in fleet
+    assert "The agent's token" in fleet
+    adding = text[text.index("### Adding a service or a GPU host") : text.index("### Pairing a GPU machine")]
+    assert "[agent token](#the-agents-token)" in adding
+
+
 def test_the_read_surface_says_how_to_recover_a_lost_lease_event() -> None:
     text = _words("docs/read-surface.md")
     assert "A lost `lease` event is not sent again" in text and "Read `GET /leases` every few minutes" in text
