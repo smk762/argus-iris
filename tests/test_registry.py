@@ -10,6 +10,7 @@ from pathlib import Path
 
 import httpx
 import pytest
+import structlog
 from argus_cortex.gpu_wire import TenantManifest
 from fastapi.testclient import TestClient
 
@@ -807,6 +808,26 @@ def test_nodes_saved_before_approvals_existed_stay_approved(tmp_path: Path) -> N
         again = Registry(BrokerConfig.model_validate(CONFIG), state_dir=old, clock=clock)
         again.load()
         assert again.node_approved("gtx1070") is want
+
+
+def test_unreadable_registrations_is_moved_aside_before_first_save(tmp_path) -> None:
+    """An unreadable registrations.json is preserved under a timestamped backup before the first save replaces it."""
+    t = datetime(2026, 12, 25, 1, 2, 3, tzinfo=UTC)
+    path = tmp_path / "registrations.json"
+    raw = "{corrupt json that held operator state"
+    path.write_text(raw)
+
+    reg = Registry(BrokerConfig.model_validate(CONFIG), state_dir=tmp_path, clock=lambda: t)
+    with structlog.testing.capture_logs() as logs:
+        reg.load()
+        assert path.read_text() == raw  # untouched until a save happens
+        reg.announce("gtx1070", "http://192.0.2.12:9110")
+
+    backup = tmp_path / "registrations.json.unreadable-20261225T010203Z"
+    assert backup.read_text() == raw
+    assert "gtx1070" in json.loads(path.read_text())["nodes"]
+    backed_up = [entry for entry in logs if entry["event"] == "registrations_backed_up"]
+    assert len(backed_up) == 1 and backed_up[0]["backup"] == str(backup)
 
 
 def test_only_the_operator_token_approves_a_node(api, monkeypatch) -> None:

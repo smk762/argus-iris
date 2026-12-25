@@ -245,6 +245,41 @@ async def test_probe_and_lookup_order() -> None:
     assert next(e for e in d.entries if e.node == "rtx4060" and e.peer == "nudenet").health.status == "ok"
 
 
+async def test_health_derived_service_does_not_stick_across_probes() -> None:
+    """An entry without an argus.service label (or a config peer) takes service from its latest health, not a stale one."""
+    stage = 0
+
+    def svc(request: httpx.Request) -> httpx.Response:
+        if stage == 0:
+            return httpx.Response(200, json={"service": "svc-v1", "status": "ok"})
+        if stage == 1:
+            return httpx.Response(200, json={"service": "svc-v2", "status": "ok"})
+        return httpx.Response(502, json={"status": "down"})
+
+    d = directory(peers={"cfg-peer": "http://10.0.0.5:8130"})
+    d._client = httpx.AsyncClient(transport=httpx.MockTransport(svc))
+
+    def service_of(peer: str, node: str | None) -> str | None:
+        return next(e for e in d.entries if e.peer == peer and e.node == node).service
+
+    await d.probe(all_=True)
+    assert service_of("nudenet", "rtx4060") == "svc-v1"
+    assert service_of("cfg-peer", None) == "svc-v1"
+    assert service_of("nudenet", "rtx3090") == "argus-retina"  # label wins over health
+
+    stage = 1
+    await d.probe(all_=True)
+    assert service_of("nudenet", "rtx4060") == "svc-v2"
+    assert service_of("cfg-peer", None) == "svc-v2"
+    assert service_of("nudenet", "rtx3090") == "argus-retina"
+
+    stage = 2
+    await d.probe(all_=True)
+    assert service_of("nudenet", "rtx4060") is None
+    assert service_of("cfg-peer", None) is None
+    assert service_of("nudenet", "rtx3090") == "argus-retina"
+
+
 def test_service_discovery_targets() -> None:
     # Keying by peer@node would overwrite a second group for the same peer on one node, and set(groups) would still match.
     found = directory().service_discovery(local=True)
