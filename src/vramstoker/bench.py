@@ -319,6 +319,7 @@ async def _heartbeats(broker: httpx.AsyncClient, lease_id: str, ttl_s: float, yi
             # Asked to yield, or the lease is gone (404, or ended by the broker): either way stop at the next run.
             if resp.status_code != 200 or resp.json().get("yield_requested") or resp.json().get("state") != "granted":
                 yielded.set()
+                return
         await asyncio.sleep(ttl_s / 3)
 
 
@@ -401,10 +402,10 @@ async def run_bench(
     lease, waited_s = await _lease(broker, asked, say)
     # A target can be served by more than one service on a node (another Ollama, a ``serves`` entry). The benchmark
     # is of *this* one, and its token must go nowhere else.
-    if lease.base_url and lease.base_url.rstrip("/") != base_url:
+    if not lease.base_url or lease.base_url.rstrip("/") != base_url:
         await _release(broker, lease.lease_id, "cancelled", detail="granted on another service")
         raise BenchError(
-            f"the lease for {req.service}:{req.model} was placed on another service ({lease.base_url}), not "
+            f"the lease for {req.service}:{req.model} was placed on another service ({lease.base_url or 'none'}), not "
             f"{req.service}: nothing was run"
         )
     yielded = asyncio.Event()
@@ -513,6 +514,8 @@ class BenchHost:
         return self._task is not None and not self._task.done()
 
     def start(self, req: BenchRequest, run: Callable[[Stage], Coroutine[None, None, BenchReport]]) -> BenchStatus:
+        if self.running:
+            raise BenchError("a benchmark is already running")
         status = BenchStatus(state="running", service=req.service, model=req.model, started_at=datetime.now(UTC))
         self.current = status
 
