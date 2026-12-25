@@ -1052,3 +1052,54 @@ def test_grandfathered_resident_cannot_be_auto_approved_on_a_second_node() -> No
     old.done.append(f"{resident.name}@rtx3090")
     assert old.covers(reg, resident, "rtx3090", "a" * 64) is False
     assert old.covers(reg, resident, "rtx4060", "a" * 64) is False
+
+
+def test_operator_node_admin_token_waits_for_agent_announcement_after_url_change(api) -> None:
+    """An operator node whose agent_url is new or changed must not receive tenant admin tokens until its agent
+    announces from that URL."""
+    client, broker = api
+    old_url, new_url = "http://192.0.2.20:9110", "http://192.0.2.99:9110"
+    assert client.put("/operator/nodes/lab", json={"agent_url": old_url}, headers=OPERATOR).status_code == 200
+
+    # Host-process resident (no container): placed directly onto the operator node by port without container inventory.
+    host_manifest = {
+        "tenant": "hostapp",
+        "node": "lab",
+        "residents": [
+            {
+                "name": "worker",
+                "adapter": "argus-http",
+                "port": 8150,
+                "admin_auth": True,
+                "vram_mb": 1000,
+            }
+        ],
+    }
+    r = client.post(
+        "/tenants",
+        json=host_manifest,
+        headers={"Authorization": f"Bearer {CALLER}", "X-Argus-Admin-Token": "hostapp-secret"},
+    )
+    assert r.status_code == 200
+
+    def placed_svc():
+        return next((s for s in broker.registry.services if s.tenant == "hostapp" and s.node == "lab"), None)
+
+    # Before any agent announces from old_url, the host-process resident must not be placed or receive the token.
+    assert placed_svc() is None
+
+    # Once the agent announces from old_url, the operator node is verified, placed, and receives the admin token.
+    r = client.post("/nodes", json={"name": "lab", "agent_url": old_url}, headers={"Authorization": f"Bearer {AGENT}"})
+    assert r.status_code == 200
+    svc = placed_svc()
+    assert svc is not None and svc.headers() == {"Authorization": "Bearer hostapp-secret"}
+
+    # Changing the operator node's URL clears verification; the resident must be unplaced so the token never leaves.
+    assert client.put("/operator/nodes/lab", json={"agent_url": new_url}, headers=OPERATOR).status_code == 200
+    assert placed_svc() is None
+
+    # Announcing from the new URL re-verifies the node and restores placement and the admin token.
+    r = client.post("/nodes", json={"name": "lab", "agent_url": new_url}, headers={"Authorization": f"Bearer {AGENT}"})
+    assert r.status_code == 200
+    svc = placed_svc()
+    assert svc is not None and svc.headers() == {"Authorization": "Bearer hostapp-secret"}

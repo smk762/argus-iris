@@ -659,13 +659,16 @@ def create_app(
             if not host:
                 raise HTTPException(422, "no agent_url, and the caller's address is unknown")
             url = f"http://[{host}]:{body.port}" if ":" in host else f"http://{host}:{body.port}"
+        was_verified = body.name in broker.registry.verified_operator_nodes
         try:
             status = broker.registry.announce(body.name, url, body.gpu)
         except NodeConflict as exc:
             raise HTTPException(409, str(exc)) from exc
         except RegistrationError as exc:
             raise HTTPException(422, str(exc)) from exc
-        if status in ("added", "changed"):
+        if status in ("added", "changed") or (
+            not was_verified and body.name in broker.registry.verified_operator_nodes
+        ):
             broker.reconcile()
         return {"node": body.name, "status": status, "agent_url": config.nodes[body.name].agent_url}
 
