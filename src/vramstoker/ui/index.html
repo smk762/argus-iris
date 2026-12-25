@@ -65,6 +65,22 @@
 
     <section role="tabpanel" id="panel-gpus" aria-labelledby="tab-gpus">
       <div class="summary" id="summary" aria-live="polite"></div>
+      <div class="gpu-toolbar" id="gpu-toolbar" hidden>
+        <div class="gpu-toolbar-group">
+          <label for="gpu-sort">Sort
+            <select id="gpu-sort">
+              <option value="custom">Custom (drag order)</option>
+              <option value="vram-free">Most VRAM free</option>
+              <option value="pressure">Highest pressure</option>
+              <option value="name">Name (A–Z)</option>
+            </select>
+          </label>
+        </div>
+        <div class="gpu-toolbar-group">
+          <button type="button" class="btn ghost small" id="gpu-expand-all">Expand all</button>
+          <button type="button" class="btn ghost small" id="gpu-collapse-all">Collapse all</button>
+        </div>
+      </div>
       <div id="nodes">
         <p class="empty" id="placeholder">Loading…</p>
       </div>
@@ -532,47 +548,79 @@ residents:
 
   <div class="tip" id="tip" role="tooltip" hidden></div>
 
+  <dialog id="solo-dialog" class="solo-dialog" aria-labelledby="solo-title"></dialog>
+
   <template id="node-tpl">
-    <section class="node">
+    <section class="node" draggable="true">
+      <div class="io-bracket" aria-hidden="true"><span></span><span></span></div>
       <header class="node-head">
-        <h2 class="node-name"></h2>
-        <span class="gpu meta"></span>
-        <span class="pill reach"></span>
-        <span class="chip origin" hidden>announced</span>
-        <span class="meta seen"></span>
+        <span class="drag-handle" title="Drag to reorder GPU card" aria-hidden="true"></span>
+        <div class="die-badge" aria-hidden="true"></div>
+        <button type="button" class="node-title-btn" aria-expanded="true">
+          <h2 class="node-name"></h2>
+          <span class="node-sub">
+            <span class="node-ip"></span>
+            <span class="gpu meta"></span>
+            <span class="pill reach"></span>
+            <span class="chip origin" hidden>announced</span>
+            <span class="meta seen"></span>
+          </span>
+        </button>
+        <button type="button" class="icon-btn node-solo" aria-label="Open solo view" title="Open solo view modal"></button>
+        <button type="button" class="icon-btn node-toggle" aria-label="Collapse card" title="Collapse card">▾</button>
       </header>
       <div class="node-error" hidden></div>
-      <div class="tiles"></div>
       <div class="vram" hidden>
-        <div class="seg-bar" role="img"></div>
-        <ul class="legend"></ul>
+        <div class="seg-wrap">
+          <div class="seg-bar" role="img"></div>
+          <div class="vram-inline-label" aria-hidden="true"><span></span></div>
+        </div>
+        <ul class="legend" hidden></ul>
       </div>
-      <div class="tables">
-        <div class="table-wrap" tabindex="0" role="region">
-          <table class="residents">
-            <caption>Residents</caption>
-            <thead><tr><th scope="col">Service</th><th scope="col">Model</th><th scope="col">Source</th>
-              <th scope="col" class="num">VRAM</th><th scope="col" class="num">Idle</th><th scope="col">State</th>
-              <th scope="col"><span class="sr-only">Actions</span></th></tr></thead>
-            <tbody></tbody>
-          </table>
-        </div>
-        <div class="table-wrap" tabindex="0" role="region">
-          <table class="services">
-            <caption>Services</caption>
-            <thead><tr><th scope="col">Service</th><th scope="col">Adapter</th><th scope="col">Status</th>
-              <th scope="col" class="num">Queue</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead>
-            <tbody></tbody>
-          </table>
-        </div>
-        <div class="table-wrap wide" tabindex="0" role="region">
-          <table class="leases">
-            <caption>Leases</caption>
-            <thead><tr><th scope="col">Tenant · kind</th><th scope="col">Target</th><th scope="col">Class</th>
-              <th scope="col" class="num">VRAM</th><th scope="col" class="num">Duration</th><th scope="col">Progress</th><th scope="col">State</th></tr></thead>
-            <tbody></tbody>
-          </table>
-        </div>
+      <div class="pcb-well">
+        <div class="tiles"></div>
+        <div class="stoker-deck"></div>
+        <details class="detail-tables">
+          <summary>Detailed tables</summary>
+          <div class="tables">
+            <div class="table-wrap" tabindex="0" role="region">
+              <table class="residents">
+                <caption>Residents</caption>
+                <thead><tr><th scope="col">Service</th><th scope="col">Model</th><th scope="col">Source</th>
+                  <th scope="col" class="num">VRAM</th><th scope="col" class="num">Idle</th><th scope="col">State</th>
+                  <th scope="col"><span class="sr-only">Actions</span></th></tr></thead>
+                <tbody></tbody>
+              </table>
+            </div>
+            <div class="table-wrap" tabindex="0" role="region">
+              <table class="services">
+                <caption>Services</caption>
+                <thead><tr><th scope="col">Service</th><th scope="col">Adapter</th><th scope="col">Status</th>
+                  <th scope="col" class="num">Queue</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead>
+                <tbody></tbody>
+              </table>
+            </div>
+            <div class="table-wrap wide" tabindex="0" role="region">
+              <table class="leases">
+                <caption>Leases</caption>
+                <thead><tr><th scope="col">Tenant · kind</th><th scope="col">Target</th><th scope="col">Class</th>
+                  <th scope="col" class="num">VRAM</th><th scope="col" class="num">Duration</th><th scope="col">Progress</th><th scope="col">State</th></tr></thead>
+                <tbody></tbody>
+              </table>
+            </div>
+          </div>
+        </details>
+        <footer class="node-foot">
+          <span class="node-id"></span>
+          <button type="button" class="icon-btn node-solo-foot" aria-label="Open solo view" title="Open solo view modal"></button>
+        </footer>
+      </div>
+      <div class="pcie-edge" aria-hidden="true">
+        <div class="pin-group"><span class="pin"></span><span class="pin"></span><span class="pin"></span><span class="pin"></span><span class="pin"></span></div>
+        <div class="notch"></div>
+        <div class="pin-group"><span class="pin"></span><span class="pin"></span><span class="pin"></span><span class="pin"></span><span class="pin"></span><span class="pin"></span><span class="pin"></span><span class="pin"></span><span class="pin"></span><span class="pin"></span><span class="pin"></span></div>
+        <div class="notch"></div>
+        <div class="pin-group"><span class="pin"></span><span class="pin"></span><span class="pin"></span><span class="pin"></span></div>
       </div>
     </section>
   </template>
