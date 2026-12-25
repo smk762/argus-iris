@@ -89,10 +89,11 @@ when advertising fails, the broker logs `zeroconf_not_advertised` with the reaso
    `Permission denied: '/cfg/iris.yaml.next'`.
 2. **Stop the old broker, then chown its state volume, then start the new one.** Changing the volume while 0.2.x still
    runs does not hold: it rewrites `registrations.json` as root, mode 600, at its next registration. The new broker
-   then logs `registrations_unreadable`, starts with no registrations, and replaces the file at its first save. The
-   tenants come back as they re-register, within `registration_ttl_s`, but nodes and services added in **Manage**
-   and node approvals do not ([Troubleshooting](#troubleshooting)). Run the two commands below on the broker host, then
-   start the new broker straight after.
+   then logs `registrations_unreadable`, starts with no registrations, and moves the unreadable file aside to
+   `registrations.json.unreadable-<timestamp>` (logging `registrations_backed_up` with the path) before its first save.
+   The tenants come back as they re-register, within `registration_ttl_s`, while nodes and services added in **Manage**
+   and node approvals can be recovered from the backup ([Troubleshooting](#troubleshooting)). Run the two commands below
+   on the broker host, then start the new broker straight after.
 
    ```bash
    docker stop argus-iris    # the broker's container (`container_name` in deploy/broker.compose.yaml)
@@ -491,9 +492,10 @@ the image ran as uid 8120 is root-owned. Fix it once with
 
 **`registrations_unreadable` in the broker's log.** The broker could not read `registrations.json` at start, usually
 because an older, root-run broker wrote it after the volume was chowned ([Upgrading from 0.2.x](#upgrading-from-02x)).
-It starts with no registrations and replaces the file at its first save, so stop it before anything registers if
-the file matters: chown the volume, then start it again. Tenants re-register by themselves; nodes and services added
-in **Manage** and node approvals have to be added again.
+It starts with no registrations and, before its first save, moves the unreadable file aside to
+`registrations.json.unreadable-<timestamp>` (logged as `registrations_backed_up`) so operator-added nodes, services in
+**Manage** and node approvals are not lost. Stop the broker, chown the volume, restore the backup if needed, and start
+it again.
 
 **An agent's announcement is refused (409, `node_announce_refused` in the broker's log).** A node keeps the agent URL
 it was first announced from, even after it has lapsed ([ADR-0012](adr/0012-an-announced-node-keeps-its-url-until-it-is-forgotten.md)). If the host's address really changed,
