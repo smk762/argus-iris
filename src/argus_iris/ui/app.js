@@ -310,6 +310,7 @@ function renderNode(state) {
     if (held) tiles.push(tile("Residents", gb(held), "read through adapters"));
   }
   if (state.gpu?.util_pct != null) tiles.push(tile("GPU util", `${state.gpu.util_pct}%`));
+  if (state.gpu?.power_w != null) tiles.push(tile("Power", `${Math.round(state.gpu.power_w)} W`));
   if (state.host) tiles.push(tile("Host RAM free", gb(state.host.available_mb), `of ${gb(state.host.total_mb)}`));
   $(".tiles", node).replaceChildren(...tiles);
 

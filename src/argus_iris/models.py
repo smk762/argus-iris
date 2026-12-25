@@ -33,6 +33,7 @@ class GpuInfo(BaseModel):
     util_pct: int | None = None
     compute_capability: str | None = None  # "8.6"
     bf16: bool | None = None
+    power_w: float | None = None  # the card's draw now, in watts; None where the card or driver reports none
 
 
 class GpuProcess(BaseModel):

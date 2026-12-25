@@ -426,6 +426,34 @@ for a new service, and the command that pairs a new GPU host. To warm, evict or 
 enter `ARGUS_GPU_BROKER_TOKEN` under "Broker token". Forgetting or approving a node asks for `IRIS_OPERATOR_TOKEN`. Each is kept in
 that tab's session storage only.
 
+### Benchmark
+
+**Benchmark** (`/ui/#bench`) times a fixed text workload on one Ollama model that is already pulled, and reports
+tokens per second, time to first token, load time, the model's VRAM and the card's power draw. From a shell:
+
+```bash
+docker compose exec broker argus-iris bench              # what can be benchmarked
+docker compose exec broker argus-iris bench ollama qwen3:8b   # add --json for the whole report
+```
+
+What it does to a running fleet:
+
+- It takes a `batch`, preemptible lease as tenant `iris-bench` (ADR-0032), so with `admission: enforce` it queues
+  behind other work for up to 5 minutes and stops between runs when a higher class needs the GPU. With
+  `admission: observe` every lease is granted, so it runs beside whatever else is on the card and both slow down.
+- A model that is not loaded is loaded with a 4096-token context, which on an enforcing broker can evict an idle
+  model, as any lease can. A model that is loaded runs with the context it has; the report says which.
+- It sends at least 3 runs of 256 tokens, and keeps going until 30 s of generation (12 runs at most), so a fast card
+  still gets a few power samples. It pulls nothing and sets no `keep_alive`.
+
+Power is the whole card's draw, sampled once per broker poll (`poll_s`), so other work on the card is in it. It needs
+agents on 0.8.0 or later and a card that reports power; otherwise the report has no power figure and says so.
+Starting a benchmark needs `ARGUS_GPU_BROKER_TOKEN` and is refused on a report-only broker; one runs at a time.
+`GET /bench` shows the run in progress and the last 10 reports, which are kept in memory and go on a restart. Nothing
+is sent outside the broker.
+
+The command needs to reach the service at the address `GET /services` gives, so run it where the broker runs.
+
 
 ## Troubleshooting
 

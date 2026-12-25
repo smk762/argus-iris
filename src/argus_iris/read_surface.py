@@ -26,7 +26,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from argus_iris.broker import leases
 from argus_iris.models import NodeState, Resident
 
-READ_SURFACE_VERSION = "1.1"
+READ_SURFACE_VERSION = "1.2"
 READ_SCHEMA_TITLE = "Argus iris read surface"
 READ_SCHEMA_FILE = "read-surface-schema.json"
 

@@ -164,6 +164,8 @@ a.sum:hover { border-color: var(--dh-highlight); }
 /* A broker without a caller token refuses every write: no buttons that can only fail (the notice says why). Forgetting
    or approving a node takes the operator token instead. */
 body[data-writes="off"] td.actions .btn:not([data-needs="operator"]),
+body[data-writes="off"] #bench-form,
+body[data-report-only] #bench-form,
 body:not([data-operator="on"]) td.actions .btn[data-needs="operator"],
 body[data-report-only] .btn[data-act] { display: none; }
 .notice {

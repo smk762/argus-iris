@@ -382,6 +382,7 @@ broker they are refused with 403 (ADR-0013).
 | `GET` | `/nodes`, `/residents`, `/queue`, `/stats` | State for the dashboard and for operators. |
 | `POST` | `/services/{id}/warm` | Manual: start the service's container through its agent if the service is down, wait for its health check, then call its `warm_path`. A stopped service has no resident, so this targets the service. |
 | `POST` | `/residents/{id}/evict` | Manual eviction from the dashboard (step 4). |
+| `GET`, `POST` | `/bench` | Benchmark one pulled Ollama model (ADR-0032): the broker runs a lease client against its own routes, so the run queues and yields like any caller. `GET` lists what can be benchmarked, the run in progress and the last reports. |
 | `GET` | `/events` | SSE stream of every state change, for the dashboard. |
 | `GET` | `/metrics` | Prometheus (gauges plus queue, wait and eviction counters). |
 | `GET` | `/health` | Liveness and the reachability of each agent. |
@@ -445,6 +446,7 @@ Served by the broker, fed by `/events` (history waits on `/stats`):
 - queue per class with wait times and position, and the lease each job is waiting on
 - residents with idle time, keepalive window, and evict buttons; services with a warm button
 - history: waits, evictions, OOM refusals, learned vs declared footprints per tenant
+- benchmark: run the fixed text workload on a pulled Ollama model and read the report (speed, VRAM, power)
 
 Prometheus `/metrics` remains for Grafana.
 
