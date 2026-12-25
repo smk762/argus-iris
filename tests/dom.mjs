@@ -376,6 +376,7 @@ const document = new Document(spec.page);
 const session = new Map(Object.entries(spec.session));
 const requests = [];
 const streams = [];
+const every = {};
 
 class EventSource extends Node {
   static CLOSED = 2;
@@ -402,7 +403,7 @@ Object.assign(globalThis, {
   // Timers never fire: a test drives the page with events and clicks, and nothing keeps node running afterwards.
   setTimeout: () => 0,
   clearTimeout: () => {},
-  setInterval: () => 0,
+  setInterval: (fn, ms) => { (every[ms] = fn); return 0; }, // a test calls every[ms]() itself
   requestAnimationFrame: (fn) => queueMicrotask(fn),
   getComputedStyle: () => ({ backgroundColor: "" }),
   fetch: async (url, init = {}) => {
@@ -426,5 +427,5 @@ const rows = (selector) => document.querySelector(selector).rows.map((tr) => tr.
 await import(spec.app);
 for (const module of spec.modules ?? []) await import(module);
 await settle();
-const run = new (Object.getPrototypeOf(async () => {}).constructor)("document", "emit", "settle", "rows", "requests", spec.script);
-process.stdout.write(JSON.stringify(await run(document, emit, settle, rows, requests)));
+const run = new (Object.getPrototypeOf(async () => {}).constructor)("document", "emit", "settle", "rows", "requests", "every", spec.script);
+process.stdout.write(JSON.stringify(await run(document, emit, settle, rows, requests, every)));

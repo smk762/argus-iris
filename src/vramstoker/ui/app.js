@@ -3,6 +3,7 @@
 // re-read when a node changes (debounced) and every 20 s. The broker decides; this page only shows, and asks for a
 // warm, an evict or a forget.
 
+import { brokerAddress } from "./address.js";
 import { askToken, authedFetch, brokerAcceptsWrites, getToken, hasToken, onTokenChange, setBrokerToken, setProxied } from "./token.js";
 
 const api = (path) => new URL(`../${path}`, location.href);
@@ -380,7 +381,9 @@ function evictCell(r) {
   const sleeps = ["vllm", "sglang"].includes(r.source) && r.detail?.sleepable === true;
   const fixed = (["external", "vllm", "sglang"].includes(r.source) && !sleeps) || (r.source === "llama-cpp" && r.detail?.server_mode !== "router");
   const stop = fixed && serviceById(r.service)?.evict_by === "stop";
-  if (r.source === "process" || (fixed && !stop) || freed) return cell;
+  if (r.source === "process" || (fixed && !stop)) return cell;
+  resultsOf(r.id, cell); // also once it is freed and has no button: the message says what the evict did
+  if (freed) return cell;
   const btn = el("button", { type: "button", class: "btn ghost small", "data-act": "evict", text: stop ? "Stop" : "Evict", disabled: r.busy,
     title: r.busy ? "busy: vramstoker never interrupts work"
       : stop ? "stop its container: its clients fall back elsewhere; Warm starts it again"
@@ -388,9 +391,7 @@ function evictCell(r) {
       : "free its VRAM (to CPU where the service can, else unload)" });
   btn.addEventListener("click", () => runAction(`residents/${r.id.split("/").map(encodeURIComponent).join("/")}/evict`, r.id,
     btn, cell, { busyLabel: stop ? "Stopping…" : "Evicting…", summary: evictSummary }));
-  cell.append(btn, onceHint(btn.title));
-  const prev = lastResult.get(r.id);
-  if (prev) cell.append(prev.cloneNode(true));
+  cell.prepend(actionButton(btn, r.id), onceHint(btn.title));
   return cell;
 }
 const evictSummary = (b) => `${{ evict: "moved to CPU", stop: "stopped" }[b.action] ?? "unloaded"}: ${gb(b.before_mb - b.after_mb)} freed`
@@ -403,9 +404,8 @@ function warmCell(id) {
   const btn = el("button", { type: "button", class: "btn ghost small", "data-act": "warm", text: "Warm", title: warmHint(c) });
   btn.addEventListener("click", () => runAction(`services/${encodeURIComponent(id)}/warm`, `warm:${id}`, btn, cell,
     { busyLabel: "Warming…", summary: warmSummary }));
-  cell.append(btn, onceHint(btn.title));
-  const prev = lastResult.get(`warm:${id}`);
-  if (prev) cell.append(prev.cloneNode(true));
+  cell.append(actionButton(btn, `warm:${id}`), onceHint(btn.title));
+  resultsOf(`warm:${id}`, cell);
   return cell;
 }
 const warmHint = (c) => [c.container && `starts ${c.container} if it is down${c.managed === false ? " (if its agent allows it)" : ""}`,
@@ -475,12 +475,12 @@ function buildItemCard(nodeName, item) {
   if (!isCollapsed) {
     const end = el("div", { class: "end" });
     if (item.actionEl) end.append(item.actionEl);
-    card.append(el("div", { class: "stoker-item-body" },
+    card.append(resultsOf(item.actionKey, el("div", { class: "stoker-item-body" },
       el("div", { class: "stoker-item-detail", text: item.detail || "–", title: item.detail || "" }),
       el("div", { class: "stoker-item-foot" },
         el("span", { class: "stoker-item-mb", text: item.mbLabel }),
         el("div", { class: "mid" }, kindBadge(item.kind)),
-        end)));
+        end))));
   }
 
   // Drag-and-drop reorder within the same GPU card
@@ -545,10 +545,10 @@ function collectNodeItems(state) {
       }, svgMarkup(13, 13, `<path d="M8 2.5L3 8h10L8 2.5z"/><path d="M3 11.5h10"/>`));
       btn.addEventListener("click", () => runAction(`residents/${r.id.split("/").map(encodeURIComponent).join("/")}/evict`, r.id,
         btn, btn.parentElement, { busyLabel: "…", summary: evictSummary }));
-      actionEl = btn;
+      actionEl = actionButton(btn, r.id);
     }
     items.push({
-      key: `r:${r.id}`, kind: "Resident", name: r.model ? `${r.model}` : r.service,
+      key: `r:${r.id}`, actionKey: r.id, kind: "Resident", name: r.model ? `${r.model}` : r.service,
       mbLabel: r.vram_mb > 0 ? gb(r.vram_mb) : "idle", color: colourVar(slot),
       status: st, detail, actionEl,
     });
@@ -566,10 +566,10 @@ function collectNodeItems(state) {
       }, powerIcon());
       btn.addEventListener("click", () => runAction(`services/${encodeURIComponent(s.id)}/warm`, `warm:${s.id}`,
         btn, btn.parentElement, { busyLabel: "…", summary: warmSummary }));
-      actionEl = btn;
+      actionEl = actionButton(btn, `warm:${s.id}`);
     }
     items.push({
-      key: `s:${s.id}`, kind: "Service", name: s.id,
+      key: `s:${s.id}`, actionKey: `warm:${s.id}`, kind: "Service", name: s.id,
       mbLabel: s.up ? "up" : "down", color: colourVar(slot),
       status: !s.up ? "bad" : s.crowded_out ? "warn" : "ok", detail, actionEl,
     });
@@ -1201,6 +1201,29 @@ function scheduleRegistry(ms = 1500) {
   registryTimer = setTimeout(loadRegistry, ms);
 }
 
+// A poll that changes nothing sends no event (docs/read-surface.md), and load, power, free RAM and when the agent was
+// last seen do not count as a change. Read those here, or a quiet node's card would show old ones and an ever older
+// "seen". The event stream says which nodes there are: a node it has not named yet, or named since this read began, is
+// left to it.
+async function refreshNodes() {
+  if (document.hidden) return;
+  const asOf = nodeEvents;
+  let read;
+  try {
+    const res = await fetch(api("nodes"));
+    if (!res.ok) return;
+    read = await res.json();
+  } catch {
+    return; // the event stream says when the broker is gone
+  }
+  for (const state of read) {
+    if (!nodes.has(state.name) || (nodeHeard.get(state.name) ?? 0) > asOf) continue;
+    nodes.set(state.name, state);
+    renderNode(state);
+  }
+}
+setInterval(refreshNodes, 10000);
+
 // Ages tick locally between events.
 setInterval(() => {
   for (const s of document.querySelectorAll(".seen[data-since]")) {
@@ -1219,10 +1242,9 @@ const warmSummary = (b) => (b.up ? "" : "still down: ")
   + (b.detail ?? [b.started_container && "container started", b.warmed && "warmed", Number.isFinite(b.waited_s) && `up after ${b.waited_s.toFixed(1)}s`].filter(Boolean).join(", "));
 async function runAction(path, key, btn, cell, { method = "POST", json, busyLabel, summary, kind = "caller" }) {
   if (!hasToken(kind) && !(await askToken(kind))) return null; // the token dialog was cancelled
-  const label = btn.textContent;
-  btn.disabled = true;
-  btn.setAttribute("aria-busy", "true");
-  btn.textContent = busyLabel;
+  if (inFlight.has(key) && btn.dataset?.actionKey) return null; // sent from another copy while the token was typed
+  inFlight.set(key, busyLabel);
+  for (const b of [btn, ...marked("actionKey", key)]) setBusy(b, busyLabel);
   let msg, ok = false;
   try {
     const res = await authedFetch(api(path), json === undefined ? { method }
@@ -1235,14 +1257,51 @@ async function runAction(path, key, btn, cell, { method = "POST", json, busyLabe
   } catch (e) {
     msg = el("span", { class: "result err", role: "status", text: String(e) });
   } finally {
-    btn.disabled = false;
-    btn.removeAttribute("aria-busy");
-    btn.textContent = label;
+    inFlight.delete(key);
+    for (const b of [btn, ...marked("actionKey", key)]) setIdle(b);
   }
   lastResult.set(key, msg);
-  cell.querySelector(".result")?.remove();
-  cell.append(msg.cloneNode(true));
+  // An event may have drawn the page again since the click, so *cell* may be gone: use the places there are now.
+  const places = marked("resultKey", key);
+  for (const place of places.length ? places : [cell]) {
+    place.querySelector(".result")?.remove();
+    place.append(msg.cloneNode(true));
+  }
   return ok;
+}
+
+// A warm or evict can take minutes, and any event draws its buttons again meanwhile. There are several copies of each:
+// the table's, the card's and the single-GPU view's. So what is running is kept here by action key, a new button starts
+// out busy when its action is, and the result goes to every place marked for it.
+const inFlight = new Map(); // action key -> the label its buttons show
+const idleLook = new WeakMap(); // busy button -> what it held (a label or an icon) and whether it was disabled
+const marked = (mark, key) => [...document.querySelectorAll(mark === "actionKey" ? "[data-action-key]" : "[data-result-key]")]
+  .filter((n) => n.dataset[mark] === key);
+function actionButton(btn, key) {
+  btn.dataset.actionKey = key;
+  if (inFlight.has(key)) setBusy(btn, inFlight.get(key));
+  return btn;
+}
+function resultsOf(key, place) {
+  if (!key) return place; // a lease's card: nothing to do to it
+  place.dataset.resultKey = key;
+  const prev = lastResult.get(key);
+  if (prev) place.append(prev.cloneNode(true));
+  return place;
+}
+function setBusy(btn, label) {
+  if (!idleLook.has(btn)) idleLook.set(btn, { kids: [...btn.childNodes], disabled: btn.disabled });
+  btn.disabled = true;
+  btn.setAttribute("aria-busy", "true");
+  btn.replaceChildren(label);
+}
+function setIdle(btn) {
+  const was = idleLook.get(btn);
+  if (!was) return;
+  idleLook.delete(btn);
+  btn.disabled = was.disabled;
+  btn.removeAttribute("aria-busy");
+  btn.replaceChildren(...was.kids);
 }
 
 const confirmDlg = $("#confirm-dialog");
@@ -1389,16 +1448,23 @@ document.addEventListener("click", async (e) => {
     tip.textContent = "";
   }, 2000));
 });
-function renderSnippets() {
+/** *health* is /health's body: its `pairing_url` beats this page's own guess, as in pair.js, and "none" means that no
+ * other machine can reach the broker yet. */
+function renderSnippets({ ingress = false, pairing_url: told = null } = {}) {
   const { origin, pathname } = api("");
-  const broker = origin + pathname.replace(/\/+$/, ""); // a path prefix is part of the broker's address
+  const closed = told === "none";
+  const known = closed ? "" : told || brokerAddress(location.href, ingress);
+  const unknown = !known && (closed || ingress); // Home Assistant's own address is never the broker's
+  // On localhost the page's address is right for a service on this machine. A path prefix is part of the address.
+  const broker = known || (unknown ? "http://BROKER-ADDRESS:8120" : origin + pathname.replace(/\/+$/, ""));
   // argus-cortex 0.20+ sends no token over plain http to a host that is not loopback unless it is allowed by name:
   // without this line the service never reaches the broker and runs every lease on its fallback.
   const { protocol, host, hostname } = new URL(broker);
   const loopback = hostname === "localhost" || /^127\./.test(hostname) || hostname === "[::1]";
   $("#snippet-env").textContent = [
+    ...(closed || (ingress && !told) ? ["# first open port 8120 in the Home Assistant add-on's Configuration, under Network"] : []),
     `ARGUS_GPU_BROKER_URL=${broker}`,
-    ...(protocol === "http:" && !loopback ? ["# argus-cortex 0.20+: allow the token over plain http to this host", `ARGUS_PLAIN_HTTP_KEY_HOSTS=${host}`] : []),
+    ...(protocol === "http:" && !loopback ? ["# argus-cortex 0.20+: allow the token over plain http to this host", `ARGUS_PLAIN_HTTP_KEY_HOSTS=${unknown ? "BROKER-ADDRESS:8120" : host}`] : []),
     "ARGUS_GPU_BROKER_TOKEN=<the broker's ARGUS_GPU_BROKER_TOKEN>",
     "# only if its manifest has admin_auth residents (usually already set):",
     "ARGUS_ADMIN_TOKEN=<the service's own admin token>",
@@ -1498,7 +1564,7 @@ async function boot() {
     setProxied(h.ingress);
     setBrokerToken(h.caller_token);
     setBrokerToken(h.operator_token, "operator");
-    renderSnippets();
+    renderSnippets(h);
     $("#report-only").hidden = !h.report_only;
     $("#report-note").hidden = !h.report_only;
     $("#report-note").textContent = `report-only: ${$("#report-only").title}`;

@@ -232,6 +232,24 @@ async def test_events_published_only_on_change() -> None:
         assert queue.qsize() == 2
 
 
+async def test_a_change_in_power_draw_alone_is_not_an_event() -> None:
+    """It moves on every poll, as util_pct does, so it would send every node to every subscriber each time."""
+    watts = iter([18.0, 18.4, 17.9])
+
+    def agent(request: httpx.Request) -> httpx.Response:
+        body = snapshot("rtx3090", 24576, 13000, [])
+        body["gpus"][0]["power_w"] = next(watts)
+        return httpx.Response(200, json=body)
+
+    config = BrokerConfig.model_validate({"nodes": {"rtx3090": {"agent_url": "http://rtx3090:9110"}}})
+    broker = Broker(config, client=httpx.AsyncClient(transport=httpx.MockTransport(agent)))
+    async with broker.subscribe() as queue:
+        for _ in range(3):
+            await broker.poll_once()
+        assert queue.qsize() == 1
+        assert broker.nodes["rtx3090"].gpu.power_w == 17.9  # and /nodes still has the latest
+
+
 def test_http_api() -> None:
     broker = Broker(BrokerConfig.model_validate(CONFIG), client=network())
     with TestClient(create_app(broker=broker, poll=False)) as client:

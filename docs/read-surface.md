@@ -91,7 +91,7 @@ matches.
 
 | Event | Body | Sent when |
 |---|---|---|
-| `node` | `NodeState` | The node changed: a resident came or went, its memory moved, a service went up or down, its agent became reachable or not. A poll that changed nothing sends nothing. |
+| `node` | `NodeState` | The node changed: a resident came or went, its memory moved, a service went up or down, its agent became reachable or not. A poll that changed nothing sends nothing, and `last_seen`, `idle_s`, `util_pct`, `power_w` and `host.available_mb` moving on their own do not count: read `/nodes` for those. |
 | `lease` | `LeaseRecord` | The lease was queued, granted, moved in the queue (its `position` or what it waits for changed), heartbeat with new figures, or ended. |
 | `ready` | `StreamReady` | Once, after the replay on connect. |
 

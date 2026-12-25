@@ -4,21 +4,13 @@
 // for, with the operator token; it is kept in this page's memory and nowhere else. The caller and operator tokens are
 // never part of the command.
 
+import { LOOPBACK, brokerAddress } from "./address.js";
 import { authedFetch, onTokenChange } from "./token.js";
 
 const api = (path) => new URL(`../${path}`, location.href);
 const $ = (sel) => document.querySelector(sel);
 
-const LOOPBACK = /^(localhost|127\.[\d.]+|\[::1\])$/;
 const SAFE_TOKEN = /^[A-Za-z0-9._~+/=-]+$/;
-
-/** This broker's address as another machine would use it, or "" when the page's own address cannot say. */
-function brokerAddress(href, ingress) {
-  const here = new URL("../", href);
-  if (LOOPBACK.test(here.hostname)) return "";
-  if (ingress) return `http://${here.hostname}:8120`; // the add-on's port, not Home Assistant's
-  return here.origin + here.pathname.replace(/\/+$/, "");
-}
 
 /** The first gpu0, gpu1… no node has. */
 function freeName(taken) {

@@ -46,6 +46,9 @@ def test_dashboard_is_served() -> None:
         assert client.get("/health").json()["mode"] == "observe-only"
 
 
+HASS = "https://ha.local:8123/api/hassio_ingress/abc/ui/"
+
+
 def _js_function(src: str, start: str) -> str:
     """The statement in app.js that begins with *start*, up to its closing line."""
     i = src.index(start)
@@ -187,21 +190,30 @@ def test_forgetting_the_last_node_clears_the_summary() -> None:
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="needs node to run app.js's snippets")
 @pytest.mark.parametrize(
-    ("page", "broker"),
+    ("page", "health", "broker", "port_closed"),
     [
-        ("http://192.0.2.10:8120/ui/?x=1#connect", "http://192.0.2.10:8120"),
-        ("https://lan.example/vramstoker/ui/", "https://lan.example/vramstoker"),
+        ("http://192.0.2.10:8120/ui/?x=1#connect", {}, "http://192.0.2.10:8120", False),
+        ("https://lan.example/vramstoker/ui/", {}, "https://lan.example/vramstoker", False),
+        ("http://localhost:8120/ui/", {}, "http://localhost:8120", False),  # right for a service on this machine
+        # Never Home Assistant's own URL, which answers only a signed-in browser (ADR-0019 says it of the agent command).
+        (HASS, {"ingress": True}, "http://ha.local:8120", True),
+        (HASS, {"ingress": True, "pairing_url": "http://192.0.2.9:8120"}, "http://192.0.2.9:8120", False),
+        (HASS, {"ingress": True, "pairing_url": "none"}, "http://BROKER-ADDRESS:8120", True),
+        ("http://localhost:8123/api/hassio_ingress/abc/ui/", {"ingress": True}, "http://BROKER-ADDRESS:8120", True),
     ],
 )
-def test_connect_snippets_keep_the_brokers_path_prefix(page: str, broker: str) -> None:
+def test_connect_snippets_give_an_address_a_service_can_use(
+    page: str, health: dict, broker: str, port_closed: bool
+) -> None:
     src = (resources.files("vramstoker") / "ui" / "app.js").read_text()
     script = "\n".join(
         [
             f"const location = {{ href: {json.dumps(page)} }};",
             _js_function(src, "const api ="),
             "const els = {}, $ = (s) => (els[s] ??= {}), order = ['gpu7'];",
+            (resources.files("vramstoker") / "ui" / "address.js").read_text().replace("export ", ""),
             _js_function(src, "function renderSnippets"),
-            "renderSnippets();",
+            f"renderSnippets({json.dumps(health)});",
             "console.log(JSON.stringify(Object.values(els).map((e) => e.textContent)));",
         ]
     )
@@ -209,6 +221,7 @@ def test_connect_snippets_keep_the_brokers_path_prefix(page: str, broker: str) -
     env, services = json.loads(res.stdout)
     assert "node: gpu7," in services  # the vramstoker.yaml example names this broker's first node
     assert f"ARGUS_GPU_BROKER_URL={broker}" in env.splitlines()
+    assert ("open port 8120" in env) is port_closed
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="needs node to run app.js's forget")
@@ -224,7 +237,8 @@ def test_forgetting_a_node_sends_the_operator_token_and_a_tenant_the_callers() -
             "  return { ok: true, json: async () => ({}) }; };",
             "const confirmForget = async () => true;",
             "const el = () => ({ cloneNode: () => ({}) });",
-            "const btn = { setAttribute() {}, removeAttribute() {} }, cell = { querySelector: () => null, append() {} };",
+            "const btn = { childNodes: [], setAttribute() {}, removeAttribute() {}, replaceChildren() {} };",
+            "const cell = { querySelector: () => null, append() {} }, document = { querySelectorAll: () => [] };",
             src[src.index("async function runAction") : src.index("const confirmDlg")],
             src[src.index("async function forget") : src.index("// ---------- token")],
             "(async () => {",
@@ -262,7 +276,8 @@ def test_approving_a_node_sends_its_address_with_the_operator_token(status: int)
             "  seen.push([init.method, p, kind, init.headers?.['Content-Type'], JSON.parse(init.body)]);",
             f"  return {{ ok: {str(status == 200).lower()}, status: {status}, json: async () => ({{}}) }}; }};",
             "const el = () => ({ cloneNode: () => ({}) });",
-            "const btn = { setAttribute() {}, removeAttribute() {} }, cell = { querySelector: () => null, append() {} };",
+            "const btn = { childNodes: [], setAttribute() {}, removeAttribute() {}, replaceChildren() {} };",
+            "const cell = { querySelector: () => null, append() {} }, document = { querySelectorAll: () => [] };",
             src[src.index("async function runAction") : src.index("const confirmDlg")],
             src[src.index("async function approveNode") : src.index("// ---------- token")],
             "(async () => { await approveNode({ name: 'gpu1', agent_url: 'http://192.0.2.12:9110' }, btn, cell);",

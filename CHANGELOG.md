@@ -75,6 +75,15 @@ Entries up to 0.7.0 use the names of their time (`argus-iris`, `IRIS_*`, `iris.y
 - A container whose `stop_grace_period` is longer than the default is no longer reported as a failed stop or restart
   while Docker is still stopping it. The agent waits for the container's own stop timeout, up to 2 minutes, and past
   that says the stop may still complete. Update the agent and the broker for this.
+- A change in a card's power draw alone no longer sends a `node` event. Nearly every poll of every node sent one.
+- The dashboard re-reads `/nodes` every 10 seconds, so load, power, free RAM and "seen … ago" stay current on a quiet
+  node. They kept the figures of the last event.
+- A warm or evict stays busy on the dashboard until it ends, on the table, the card and the single-GPU view alike, and
+  its result shows on all of them. Any update in between made the button clickable again and lost the result, and the
+  card's button lost its icon.
+- Under Home Assistant, the Connect tab's service environment names the broker's own address instead of Home
+  Assistant's ingress URL, which no service can use.
+- The Benchmark tab keeps trying after a failed read. One failure stopped it, with its button stuck on "Running…".
 - "Add a service" and "Add a GPU host" refuse a name already added instead of replacing it. The two `PUT` routes answer
   412 for one when sent `If-None-Match: *`; without it they add or change, as before.
 
