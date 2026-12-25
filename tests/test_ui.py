@@ -8,9 +8,9 @@ from importlib import resources
 import pytest
 from fastapi.testclient import TestClient
 
-from argus_iris.broker.config import BrokerConfig
-from argus_iris.broker.state import Broker
-from argus_iris.server.app import create_app
+from vramstoker.broker.config import BrokerConfig
+from vramstoker.broker.state import Broker
+from vramstoker.server.app import create_app
 
 CONFIG = {"nodes": {"rtx3090": {"agent_url": "http://rtx3090:9110"}}}
 
@@ -53,7 +53,7 @@ def _js_function(src: str, start: str) -> str:
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="needs node to run app.js's colour code")
 def test_no_named_service_shares_the_other_colour() -> None:
-    src = (resources.files("argus_iris") / "ui" / "app.js").read_text()
+    src = (resources.files("vramstoker") / "ui" / "app.js").read_text()
     script = "\n".join(
         [
             _js_function(src, "const SLOTS"),
@@ -75,7 +75,7 @@ def test_no_named_service_shares_the_other_colour() -> None:
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="needs node to run app.js's event stream code")
 def test_a_closed_event_stream_is_reopened_with_backoff() -> None:
-    src = (resources.files("argus_iris") / "ui" / "app.js").read_text()
+    src = (resources.files("vramstoker") / "ui" / "app.js").read_text()
     script = "\n".join(
         [
             "const api = (p) => p;",
@@ -121,7 +121,7 @@ def test_a_closed_event_stream_is_reopened_with_backoff() -> None:
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="needs node to run app.js's registry reads")
 def test_a_stale_registry_read_neither_drops_a_new_node_nor_overwrites_newer_data() -> None:
-    src = (resources.files("argus_iris") / "ui" / "app.js").read_text()
+    src = (resources.files("vramstoker") / "ui" / "app.js").read_text()
     body = src[src.index("let registryTimer") : src.index("function scheduleRegistry")]
     handler = src[src.index("    node: (e) => {") : src.index("  });\n}\nboot();")]
     script = "\n".join(
@@ -161,7 +161,7 @@ def test_a_stale_registry_read_neither_drops_a_new_node_nor_overwrites_newer_dat
 @pytest.mark.skipif(shutil.which("node") is None, reason="needs node to run app.js's registry reads")
 def test_forgetting_the_last_node_clears_the_summary() -> None:
     # The summary was refreshed only through renderNode, so with no node left the forgotten one's card stayed.
-    src = (resources.files("argus_iris") / "ui" / "app.js").read_text()
+    src = (resources.files("vramstoker") / "ui" / "app.js").read_text()
     body = src[src.index("let registryTimer") : src.index("function scheduleRegistry")]
     script = "\n".join(
         [
@@ -188,11 +188,11 @@ def test_forgetting_the_last_node_clears_the_summary() -> None:
     ("page", "broker"),
     [
         ("http://192.0.2.10:8120/ui/?x=1#connect", "http://192.0.2.10:8120"),
-        ("https://lan.example/iris/ui/", "https://lan.example/iris"),
+        ("https://lan.example/vramstoker/ui/", "https://lan.example/vramstoker"),
     ],
 )
 def test_connect_snippets_keep_the_brokers_path_prefix(page: str, broker: str) -> None:
-    src = (resources.files("argus_iris") / "ui" / "app.js").read_text()
+    src = (resources.files("vramstoker") / "ui" / "app.js").read_text()
     script = "\n".join(
         [
             f"const location = {{ href: {json.dumps(page)} }};",
@@ -205,14 +205,14 @@ def test_connect_snippets_keep_the_brokers_path_prefix(page: str, broker: str) -
     )
     res = subprocess.run(["node", "-e", script], capture_output=True, text=True, check=True)
     env, services = json.loads(res.stdout)
-    assert "node: gpu7," in services  # the iris.yaml example names this broker's first node
+    assert "node: gpu7," in services  # the vramstoker.yaml example names this broker's first node
     assert f"ARGUS_GPU_BROKER_URL={broker}" in env.splitlines()
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="needs node to run app.js's forget")
 def test_forgetting_a_node_sends_the_operator_token_and_a_tenant_the_callers() -> None:
     """ADR-0020: the token dialog and the request both use the operator kind for a node, the caller's otherwise."""
-    src = (resources.files("argus_iris") / "ui" / "app.js").read_text()
+    src = (resources.files("vramstoker") / "ui" / "app.js").read_text()
     script = "\n".join(
         [
             "const api = (p) => p, seen = [], lastResult = new Map(), loadRegistry = () => {};",
@@ -249,7 +249,7 @@ def test_forgetting_a_node_sends_the_operator_token_and_a_tenant_the_callers() -
 @pytest.mark.parametrize("status", [200, 409])
 def test_approving_a_node_sends_its_address_with_the_operator_token(status: int) -> None:
     """ADR-0021: the body names the address on the row, and the registry is read again whatever the answer."""
-    src = (resources.files("argus_iris") / "ui" / "app.js").read_text()
+    src = (resources.files("vramstoker") / "ui" / "app.js").read_text()
     script = "\n".join(
         [
             "const api = (p) => p, seen = [], lastResult = new Map();",
@@ -300,7 +300,7 @@ def test_approving_a_node_sends_its_address_with_the_operator_token(status: int)
 )
 def test_a_pasted_urls_path_is_kept(adapter: str, pasted: str, base_url: str, health_path: str) -> None:
     """A fixed-probe adapter has no path field, so a pasted path is the service's prefix behind a reverse proxy."""
-    src = (resources.files("argus_iris") / "ui" / "manage.js").read_text()
+    src = (resources.files("vramstoker") / "ui" / "manage.js").read_text()
 
     def part(start: str, end: str) -> str:
         i = src.index(start)
@@ -332,7 +332,7 @@ def test_a_pasted_urls_path_is_kept(adapter: str, pasted: str, base_url: str, he
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="needs node to run pair.js's refresh")
 def test_pair_refresh_still_renders_when_nodes_is_an_error() -> None:
-    src = (resources.files("argus_iris") / "ui" / "pair.js").read_text()
+    src = (resources.files("vramstoker") / "ui" / "pair.js").read_text()
     script = "\n".join(
         [
             "const api = (path) => path;",
@@ -356,7 +356,7 @@ def test_pair_refresh_still_renders_when_nodes_is_an_error() -> None:
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="needs node to run manage.js's pasted URL")
 def test_pasting_an_ollama_url_keeps_the_base_path() -> None:
-    src = (resources.files("argus_iris") / "ui" / "manage.js").read_text()
+    src = (resources.files("vramstoker") / "ui" / "manage.js").read_text()
     script = "\n".join(
         [
             "globalThis.Event = class { constructor(type) { this.type = type; } };",
@@ -390,7 +390,7 @@ def test_pasting_an_ollama_url_keeps_the_base_path() -> None:
     [("vllm", "/v1", ""), ("ollama", "/proxy/v1", "/proxy"), ("sglang", "/v1/models", ""), ("comfyui", "/v1", "/v1")],
 )
 def test_a_pasted_openai_base_url_loses_its_v1(adapter: str, base: str, want: str) -> None:
-    src = (resources.files("argus_iris") / "ui" / "manage.js").read_text()
+    src = (resources.files("vramstoker") / "ui" / "manage.js").read_text()
     probes = "{ ollama: '/api/tags', comfyui: '/system_stats', vllm: '/v1/models', sglang: '/v1/models' }"
     fields = f"{{ adapter: {{ value: '{adapter}' }}, scheme: {{}}, host: {{}}, port: {{}} }}"
     script = "\n".join(
@@ -408,7 +408,7 @@ def test_a_pasted_openai_base_url_loses_its_v1(adapter: str, base: str, want: st
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="needs node to run pair.js's command")
 def test_the_pair_command_publishes_the_agent_on_one_address_only() -> None:
-    src = (resources.files("argus_iris") / "ui" / "pair.js").read_text()
+    src = (resources.files("vramstoker") / "ui" / "pair.js").read_text()
     script = "\n".join(
         [
             _js_function(src, "function pairCommand"),
@@ -420,14 +420,14 @@ def test_the_pair_command_publishes_the_agent_on_one_address_only() -> None:
         subprocess.run(["node", "-e", script], capture_output=True, text=True, check=True).stdout
     )
     assert "-p 192.168.1.20:9110:9110 " in filled
-    assert "-e IRIS_AGENT_URL=http://192.168.1.20:9110 " in filled
+    assert "-e VRAMSTOKER_AGENT_URL=http://192.168.1.20:9110 " in filled
     assert "-p GPU-MACHINE-ADDRESS:9110:9110 " in blank and "-p 9110:9110" not in blank
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="needs node to run app.js's registry read")
 @pytest.mark.parametrize(("held", "sent"), [({"caller": "c"}, ["Bearer c"]), ({}, [None])])
 def test_the_registry_is_read_with_whichever_token_the_tab_holds(held: dict, sent: list) -> None:
-    src = (resources.files("argus_iris") / "ui" / "app.js").read_text()
+    src = (resources.files("vramstoker") / "ui" / "app.js").read_text()
     script = "\n".join(
         [
             f"const held = {json.dumps(held)}; const getToken = (k) => held[k] ?? null; const api = (p) => p;",

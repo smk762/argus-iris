@@ -2,7 +2,7 @@
   "name": "dh-shared",
   "version": "1.2.8",
   "checksum": "09aed5656386b1f3a9669877dac07638048934b6ee28d44c3eed57103b596a75",
-  "dest": "src/argus_iris/ui/vendor/dh",
+  "dest": "src/vramstoker/ui/vendor/dh",
   "files": {
     "dh-theme.js": "5342aed59388fa56e1bf0ebfdb0b7f1cea42482cf5cee24e8409daa0a2d796f7",
     "dh-tokens.css": "3d38bec30a49999e762e77490852a4656ab2898da1f350cb7e251e0f152bad44",

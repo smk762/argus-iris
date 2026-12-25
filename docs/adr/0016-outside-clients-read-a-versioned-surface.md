@@ -15,20 +15,20 @@ Until now the only reader of the broker's own routes (`/nodes`, `/residents`, `/
 `/events`) was the dashboard, which ships in the same wheel and changes with the broker. Only the models shared with
 argus-cortex (lease, tenant, resident, directory) carried a version in `/health`'s `wire` block.
 
-The Home Assistant integration (smk762/argus-iris#153) lives in its own repo with its own releases and reads those
+The Home Assistant integration (smk762/vramstoker#153) lives in its own repo with its own releases and reads those
 routes over HTTP. Without a promise, any rename in `models.py` breaks installed integrations with no signal, and the
 integration cannot tell a broker it understands from one it does not.
 
 ## Decision drivers
 
-- The integration has its own release cadence and must not be broken by a broker update (smk762/argus-iris#153,
+- The integration has its own release cadence and must not be broken by a broker update (smk762/vramstoker#153,
   decision 1: a separate repo).
-- Nothing may change for people who do not use Home Assistant (smk762/argus-iris#153, "Constraint").
+- Nothing may change for people who do not use Home Assistant (smk762/vramstoker#153, "Constraint").
 - The suite already versions wire contracts in `/health` and checks committed schemas in CI
   (cortex `tests/test_schema_compat.py`).
 - The integration's author asked for a `MAJOR.MINOR` string under `wire.read_surface_version`, a marker for the end
   of the `/events` replay, and a way to check a caller token without side effects (the integration's review of
-  smk762/argus-iris#155, 2026-12-14).
+  smk762/vramstoker#155, 2026-12-14).
 
 ## Considered options
 
@@ -43,7 +43,7 @@ integration cannot tell a broker it understands from one it does not.
 
 ## Decision
 
-`src/argus_iris/read_surface.py` defines the surface: `ReadSurface` has one field per promised `GET` route (`health`,
+`src/vramstoker/read_surface.py` defines the surface: `ReadSurface` has one field per promised `GET` route (`health`,
 `nodes`, `residents`, `services`, `leases`, `queue`) typed with what it returns, and `events` for the `/events`
 kinds (`node`, `lease`, `ready`). `READ_SURFACE_VERSION` (`MAJOR.MINOR`) is served as `wire.read_surface_version`.
 `read-surface-schema.json` at the repo root is its committed schema (`make schema`).
@@ -81,6 +81,6 @@ argus-cortex ships the schema comparison as importable code (then delete the cop
 
 ## Sources
 
-- smk762/argus-iris#153, smk762/argus-iris#155.
+- smk762/vramstoker#153, smk762/vramstoker#155.
 - argus-cortex `tests/test_schema_compat.py`, `src/argus_cortex/wire.py`.
-- `src/argus_iris/read_surface.py`, `tests/test_read_surface.py`, `docs/read-surface.md`.
+- `src/vramstoker/read_surface.py`, `tests/test_read_surface.py`, `docs/read-surface.md`.

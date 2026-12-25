@@ -11,7 +11,7 @@ tags: [api, leases, compatibility]
 
 ## Context and problem
 
-Callers reach iris through argus-cortex's `BrokerCoordinator`, and that client reads status codes: a 404 or a 5xx sends
+Callers reach vramstoker through argus-cortex's `BrokerCoordinator`, and that client reads status codes: a 404 or a 5xx sends
 it to its fallback coordinator, and any other 4xx raises in the caller as the caller's own mistake (#8). The lease routes
 had to say "not now" without the client treating it as either an outage or a bug.
 
@@ -50,8 +50,8 @@ If cortex's client changes how it reads 4xx answers.
 
 ## Sources
 
-- smk762/argus-iris#8 (the client's status-code rules, from a live caller).
-- smk762/argus-iris#10 (the lease routes and their status codes), #13 (refusal), #22 (409 for another tenant's
+- smk762/vramstoker#8 (the client's status-code rules, from a live caller).
+- smk762/vramstoker#10 (the lease routes and their status codes), #13 (refusal), #22 (409 for another tenant's
   lease), #24 (reclaim ends `refused`).
 - `CLAUDE.md` "Conventions & gotchas".
 - smk762/argus-cortex ADR-0004.

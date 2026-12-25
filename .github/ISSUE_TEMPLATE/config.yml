@@ -1,8 +1,8 @@
 blank_issues_enabled: true
 contact_links:
   - name: Security vulnerability
-    url: https://github.com/smk762/argus-iris/security/advisories/new
+    url: https://github.com/smk762/vramstoker/security/advisories/new
     about: Report it privately, not as an issue.
   - name: Guided demo
     url: https://iris.dragonhound.dev
-    about: See what iris does on simulated cards before you install it.
+    about: See what vramstoker does on simulated cards before you install it.

@@ -15,23 +15,23 @@ from importlib import resources
 import pytest
 from fastapi.testclient import TestClient
 
-from argus_iris.broker.caller_token import AGENT_TOKEN_FILE, GENERATE_ENV
-from argus_iris.broker.config import BrokerConfig
-from argus_iris.server.app import create_app
+from vramstoker.broker.caller_token import AGENT_TOKEN_FILE, GENERATE_ENV
+from vramstoker.broker.config import BrokerConfig
+from vramstoker.server.app import create_app
 
 OP = {"Authorization": "Bearer op-tok"}
 CONFIG = {"nodes": {}}
-UI = resources.files("argus_iris") / "ui"
+UI = resources.files("vramstoker") / "ui"
 
 
 @pytest.fixture
 def standalone(tmp_path, monkeypatch):
     """setenv, not delenv, so a token the broker puts in the environment goes again after the test."""
     monkeypatch.setenv(GENERATE_ENV, "1")
-    monkeypatch.setenv("IRIS_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("VRAMSTOKER_STATE_DIR", str(tmp_path))
     monkeypatch.setenv("ARGUS_GPU_BROKER_TOKEN", "caller-tok")
-    monkeypatch.setenv("IRIS_OPERATOR_TOKEN", "op-tok")
-    monkeypatch.setenv("IRIS_AGENT_TOKEN", "")
+    monkeypatch.setenv("VRAMSTOKER_OPERATOR_TOKEN", "op-tok")
+    monkeypatch.setenv("VRAMSTOKER_AGENT_TOKEN", "")
     return tmp_path / AGENT_TOKEN_FILE
 
 
@@ -56,22 +56,22 @@ def test_a_paired_agent_announces_itself_without_a_restart(standalone):
 
 def test_a_restart_reads_the_token_back(standalone):
     token = client().post("/operator/pairing", headers=OP).json()["token"]
-    os.environ["IRIS_AGENT_TOKEN"] = ""  # a restart: the environment is fresh, the file is not
+    os.environ["VRAMSTOKER_AGENT_TOKEN"] = ""  # a restart: the environment is fresh, the file is not
     again = client()
-    assert os.environ["IRIS_AGENT_TOKEN"] == token
+    assert os.environ["VRAMSTOKER_AGENT_TOKEN"] == token
     assert again.post("/operator/pairing", headers=OP).json() == {"source": "generated", "token": token}
 
 
 def test_a_start_never_makes_an_agent_token(standalone):
     client()
-    assert not standalone.exists() and os.environ["IRIS_AGENT_TOKEN"] == ""
+    assert not standalone.exists() and os.environ["VRAMSTOKER_AGENT_TOKEN"] == ""
 
 
 def test_pairing_needs_the_operator_token(standalone, monkeypatch):
     c = client()
     assert c.post("/operator/pairing").status_code == 401
     assert c.post("/operator/pairing", headers={"Authorization": "Bearer caller-tok"}).status_code == 401
-    monkeypatch.setenv("IRIS_OPERATOR_TOKEN", "")
+    monkeypatch.setenv("VRAMSTOKER_OPERATOR_TOKEN", "")
     assert c.post("/operator/pairing", headers=OP).status_code == 403
     assert not standalone.exists()
 
@@ -79,14 +79,14 @@ def test_pairing_needs_the_operator_token(standalone, monkeypatch):
 @pytest.mark.parametrize("generate", ["1", ""])
 def test_a_token_set_by_hand_is_never_shown(standalone, monkeypatch, generate):
     monkeypatch.setenv(GENERATE_ENV, generate)
-    monkeypatch.setenv("IRIS_AGENT_TOKEN", "by-hand")
+    monkeypatch.setenv("VRAMSTOKER_AGENT_TOKEN", "by-hand")
     r = client().post("/operator/pairing", headers=OP)
     assert r.json() == {"source": "environment", "token": None} and not standalone.exists()
 
 
 def test_a_token_set_by_hand_wins_over_an_earlier_generated_one(standalone, monkeypatch):
     client().post("/operator/pairing", headers=OP)
-    monkeypatch.setenv("IRIS_AGENT_TOKEN", "by-hand")
+    monkeypatch.setenv("VRAMSTOKER_AGENT_TOKEN", "by-hand")
     r = client().post("/operator/pairing", headers=OP)
     assert r.json() == {"source": "environment", "token": None}
 
@@ -100,7 +100,7 @@ def test_a_broker_that_cannot_take_an_agent_says_why(standalone, monkeypatch):
     assert r.status_code == 409 and "others may read it" in r.json()["detail"]
     monkeypatch.setenv(GENERATE_ENV, "")
     r = client().post("/operator/pairing", headers=OP)
-    assert r.status_code == 409 and "IRIS_AGENT_TOKEN is not set" in r.json()["detail"]
+    assert r.status_code == 409 and "VRAMSTOKER_AGENT_TOKEN is not set" in r.json()["detail"]
 
 
 # ---------- ui/pair.js ----------
@@ -124,7 +124,9 @@ def test_the_address_is_one_the_gpu_machine_can_use():
         return js(f"brokerAddress({json.dumps(href)}, {json.dumps(ingress)})")
 
     assert address("http://192.0.2.10:8120/ui/?x=1#connect") == "http://192.0.2.10:8120"
-    assert address("https://lan.example/iris/ui/") == "https://lan.example/iris"  # a proxy's prefix is part of it
+    assert (
+        address("https://lan.example/vramstoker/ui/") == "https://lan.example/vramstoker"
+    )  # a proxy's prefix is part of it
     for here in ("http://localhost:8120/ui/", "http://127.0.0.1:8120/ui/", "http://[::1]:8120/ui/"):
         assert address(here) == ""
     # Ingress: never Home Assistant's own URL, which answers only a signed-in browser.
@@ -138,16 +140,16 @@ def test_the_command_starts_an_agent_that_announces_itself():
     save, run = js(f"pairCommand({json.dumps(given)})").split("\n")
     words = shlex.split(run)
     env = dict(words[i + 1].split("=", 1) for i, w in enumerate(words) if w == "-e")
-    assert env["IRIS_AGENT_NODE"] == "gpu1"
+    assert env["VRAMSTOKER_AGENT_NODE"] == "gpu1"
     # The first line saves the token where the second one's agent reads it; the agent's own line never has it (ADR-0029).
-    assert shlex.split(save)[-5:] == [words[-3], "argus-iris", "agent-token", "--", "tok"]
-    assert "tok" not in words and "IRIS_AGENT_TOKEN" not in env
-    folder = env["IRIS_AGENT_TOKEN_FILE"].rsplit("/", 1)[0]
-    assert f"iris-agent-token:{folder}" in shlex.split(save) and f"iris-agent-token:{folder}:ro" in words
-    assert env["IRIS_BROKER_URL"] == "http://192.0.2.10:8120"
-    assert words[-3:] == ["ghcr.io/smk762/argus-iris:0.4.0", "argus-iris", "agent"]
+    assert shlex.split(save)[-5:] == [words[-3], "vramstoker", "agent-token", "--", "tok"]
+    assert "tok" not in words and "VRAMSTOKER_AGENT_TOKEN" not in env
+    folder = env["VRAMSTOKER_AGENT_TOKEN_FILE"].rsplit("/", 1)[0]
+    assert f"vramstoker-agent-token:{folder}" in shlex.split(save) and f"vramstoker-agent-token:{folder}:ro" in words
+    assert env["VRAMSTOKER_BROKER_URL"] == "http://192.0.2.10:8120"
+    assert words[-3:] == ["ghcr.io/smk762/vramstoker:0.4.0", "vramstoker", "agent"]
     blank = js("pairCommand({ name: '', broker: '', token: null, version: '0.4.1.dev3+gabc' })")
-    assert "PASTE-THE-AGENT-TOKEN" in blank and "argus-iris:latest" in blank
+    assert "PASTE-THE-AGENT-TOKEN" in blank and "vramstoker:latest" in blank
 
 
 @needs_node
@@ -162,7 +164,7 @@ def test_the_fields_let_no_shell_syntax_or_loopback_through():
 
     for ok in (
         "http://192.0.2.10:8120",
-        "https://lan.example/iris",
+        "https://lan.example/vramstoker",
         "http://[fd00::1]:8120",
         "http://gpu-box.lan:8120/",
     ):
@@ -215,6 +217,6 @@ def test_a_token_written_into_the_brokers_own_file_counts_as_generated_after_a_r
     standalone.write_text("written-by-hand\n")
     standalone.chmod(0o600)
     for _ in range(2):  # and the same after another restart
-        os.environ["IRIS_AGENT_TOKEN"] = ""
+        os.environ["VRAMSTOKER_AGENT_TOKEN"] = ""
         r = client().post("/operator/pairing", headers=OP)
         assert r.json() == {"source": "generated", "token": "written-by-hand"}

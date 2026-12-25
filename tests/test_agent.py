@@ -12,12 +12,12 @@ from argus_cortex.service import ServiceHealth
 from fastapi.testclient import TestClient
 from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
-import argus_iris
-from argus_iris import agent_read
-from argus_iris.agent.app import Agent, AgentSettings, create_app
-from argus_iris.agent.docker import DockerClient, DockerError
-from argus_iris.agent.nvml import RawProcess, Sample
-from argus_iris.models import ContainerAction, GpuInfo
+import vramstoker
+from vramstoker import agent_read
+from vramstoker.agent.app import Agent, AgentSettings, create_app
+from vramstoker.agent.docker import DockerClient, DockerError
+from vramstoker.agent.nvml import RawProcess, Sample
+from vramstoker.models import ContainerAction, GpuInfo
 
 COMFY_ID = "a" * 64
 COMFY_SCOPE = f"/system.slice/docker-{COMFY_ID}.scope"
@@ -50,7 +50,7 @@ class FakeDocker:
                 "Id": "e" * 64,
                 "Names": ["/echo"],
                 "State": "exited",
-                "Labels": {"argus.iris.manage": "true"},
+                "Labels": {"vramstoker.manage": "true"},
                 "Ports": [{"PrivatePort": 8141, "Type": "tcp"}],
                 "HostConfig": {"NetworkMode": "host"},
             },
@@ -77,7 +77,7 @@ class FakeDocker:
                 json={
                     "Id": "e" * 64,
                     "Name": "/echo",
-                    "Config": {"Labels": {"argus.iris.manage": "true"}},
+                    "Config": {"Labels": {"vramstoker.manage": "true"}},
                     "State": {"Running": True, "Pid": 300},
                 },
             )
@@ -215,7 +215,7 @@ def test_snapshot_health_and_metrics(host) -> None:
         health = client.get("/health").json()
         assert health["status"] == "ok"
         # Every field /health had before argus-cortex's ServiceHealth, with the same meaning.
-        assert health["node"] == "rtx3090" and health["version"] == argus_iris.__version__
+        assert health["node"] == "rtx3090" and health["version"] == vramstoker.__version__
         assert (
             health["nvml_error"] is None
             and health["docker_error"] is None
@@ -223,10 +223,10 @@ def test_snapshot_health_and_metrics(host) -> None:
         )
         assert health["actions_enabled"] is bool(agent.settings.token)
         contract = ServiceHealth.model_validate(health)
-        assert contract.service == "argus-iris" and contract.checks["nvml"].ok
+        assert contract.service == "vramstoker" and contract.checks["nvml"].ok
         metrics = client.get("/metrics").text
-        assert 'iris_agent_process_vram_mb{container="imagegen_comfyui"' in metrics
-        assert 'iris_agent_container_anon_mb{container="imagegen_comfyui",node="rtx3090"} 6144.0' in metrics
+        assert 'vramstoker_agent_process_vram_mb{container="imagegen_comfyui"' in metrics
+        assert 'vramstoker_agent_container_anon_mb{container="imagegen_comfyui",node="rtx3090"} 6144.0' in metrics
         agent._sample = lambda: Sample(error="NVMLError: GPU is lost")
         client.portal.call(agent.poll_once)
         lost = client.get("/health").json()
@@ -260,7 +260,7 @@ def test_actions_disabled_without_token(host) -> None:
     with TestClient(create_app(agent=make_agent(host, FakeDocker(), token=None), poll=False)) as client:
         r = client.post("/containers/imagegen_comfyui/start", headers={"Authorization": "Bearer anything"})
         assert r.status_code == 403
-        assert "IRIS_AGENT_TOKEN" in r.json()["detail"]
+        assert "VRAMSTOKER_AGENT_TOKEN" in r.json()["detail"]
 
 
 @pytest.mark.parametrize("ref", ["x/../../images/prune?", "x/../../containers/create?", "a#b", "../etc", "", "-x"])
@@ -317,7 +317,7 @@ def test_manage_label_is_opt_in_per_agent(host) -> None:
         assert client.post("/containers/echo/restart", headers=auth).status_code == 403
     assert "GET /containers/echo/json" not in docker.calls  # no label lookup unless opted in
     agent = make_agent(host, docker)  # the first app closed its Docker client on the way out
-    agent.settings = dataclasses.replace(agent.settings, manage_label="argus.iris.manage")
+    agent.settings = dataclasses.replace(agent.settings, manage_label="vramstoker.manage")
     with TestClient(create_app(agent=agent, poll=False)) as client:
         assert client.post("/containers/echo/restart", headers=auth).status_code == 200
         # The label does not open containers that lack it.
@@ -326,10 +326,10 @@ def test_manage_label_is_opt_in_per_agent(host) -> None:
 
 
 @pytest.mark.parametrize(
-    ("raw", "want"), [("", None), ("0", None), ("1", "argus.iris.manage"), ("my.label", "my.label")]
+    ("raw", "want"), [("", None), ("0", None), ("1", "vramstoker.manage"), ("my.label", "my.label")]
 )
 def test_manage_label_setting(raw, want) -> None:
-    from argus_iris.agent.app import _label_setting
+    from vramstoker.agent.app import _label_setting
 
     assert _label_setting(raw) == want
 
@@ -407,7 +407,7 @@ def test_snapshot_inventory_and_ports_stay_behind_the_broker_token(host) -> None
         assert posed.status_code == 200 and posed.json().get("inventory") is None
         metrics = client.get("/metrics")
         assert metrics.status_code == 200
-        assert "iris_agent_gpu_vram_free_mb" in metrics.text
+        assert "vramstoker_agent_gpu_vram_free_mb" in metrics.text
         assert "8188" not in metrics.text and "argus.peer" not in metrics.text
 
     agent = make_agent(host, FakeDocker())

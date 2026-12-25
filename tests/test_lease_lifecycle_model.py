@@ -30,9 +30,9 @@ from hypothesis import settings
 from hypothesis import strategies as st
 from hypothesis.stateful import RuleBasedStateMachine, invariant, precondition, rule, run_state_machine_as_test
 
-from argus_iris.broker.config import BrokerConfig
-from argus_iris.broker.leases import LeaseBook, LeaseConflict
-from argus_iris.models import GpuInfo, NodeLedger, NodeState, Resident, ResidentSource
+from vramstoker.broker.config import BrokerConfig
+from vramstoker.broker.leases import LeaseBook, LeaseConflict
+from vramstoker.models import GpuInfo, NodeLedger, NodeState, Resident, ResidentSource
 
 START = datetime(2026, 11, 16, 12, tzinfo=UTC)
 # The model's own copies of the rules, not the code's constants.
@@ -294,7 +294,7 @@ class LeaseLifecycle(RuleBasedStateMachine):
         elif ask["not_before"] is not None:
             assert rec.state == "queued"
         elif PLACES.get(wants) == ():
-            assert rec.state == "granted" and rec.node is None  # nothing iris manages: nothing to wait for
+            assert rec.state == "granted" and rec.node is None  # nothing vramstoker manages: nothing to wait for
         elif self.never_fits(self.known[rec.lease_id]) and not self.blind:
             assert rec.state == "refused"  # rather than queued for ever
         self.after(Step("request", rec.lease_id))

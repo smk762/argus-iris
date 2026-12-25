@@ -5,11 +5,11 @@ from __future__ import annotations
 import pytest
 from fastapi.testclient import TestClient
 
-from argus_iris import guards
-from argus_iris.agent.app import Agent, AgentSettings
-from argus_iris.agent.app import create_app as agent_app
-from argus_iris.broker.config import BrokerConfig
-from argus_iris.server.app import create_app
+from vramstoker import guards
+from vramstoker.agent.app import Agent, AgentSettings
+from vramstoker.agent.app import create_app as agent_app
+from vramstoker.broker.config import BrokerConfig
+from vramstoker.server.app import create_app
 
 
 def broker() -> TestClient:
@@ -26,23 +26,23 @@ def test_a_public_dns_name_is_not_answered_unless_listed(app, monkeypatch):
     with app() as c:
         for path in ("/health", "/metrics"):
             r = c.get(path, headers={"host": "attacker.example:8120"})
-            assert r.status_code == 421 and "IRIS_ALLOWED_HOSTS" in r.json()["detail"]
+            assert r.status_code == 421 and "VRAMSTOKER_ALLOWED_HOSTS" in r.json()["detail"]
         for host in ("127.0.0.1:8120", "[::1]:8120", "localhost", "rtx3090:9110", "gpu.lan", "box.local."):
             assert c.get("/health", headers={"host": host}).status_code == 200, host
-        monkeypatch.setenv("IRIS_ALLOWED_HOSTS", "iris.example.net, *.tail.example.net")
-        for host in ("iris.example.net:8120", "a.tail.example.net"):
+        monkeypatch.setenv("VRAMSTOKER_ALLOWED_HOSTS", "vramstoker.example.net, *.tail.example.net")
+        for host in ("vramstoker.example.net:8120", "a.tail.example.net"):
             assert c.get("/health", headers={"host": host}).status_code == 200, host
-        for host in ("tail.example.net", "evil-iris.example.net", "x.iris.example.net"):
+        for host in ("tail.example.net", "evil-vramstoker.example.net", "x.vramstoker.example.net"):
             assert c.get("/health", headers={"host": host}).status_code == 421, host
-        monkeypatch.setenv("IRIS_ALLOWED_HOSTS", "*")
+        monkeypatch.setenv("VRAMSTOKER_ALLOWED_HOSTS", "*")
         assert c.get("/health", headers={"host": "attacker.example"}).status_code == 200
 
 
 def test_behind_ingress_the_host_is_checked_only_when_names_are_listed(monkeypatch):
-    monkeypatch.setenv("IRIS_INGRESS", "1")
+    monkeypatch.setenv("VRAMSTOKER_INGRESS", "1")
     with broker() as c:
         assert c.get("/health", headers={"host": "ha.example.com"}).status_code == 200
-    monkeypatch.setenv("IRIS_ALLOWED_HOSTS", "ha.example.com")
+    monkeypatch.setenv("VRAMSTOKER_ALLOWED_HOSTS", "ha.example.com")
     with broker() as c:
         assert c.get("/health", headers={"host": "ha.example.com"}).status_code == 200
         assert c.get("/health", headers={"host": "other.example.com"}).status_code == 421

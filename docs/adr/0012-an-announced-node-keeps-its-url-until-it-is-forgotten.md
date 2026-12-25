@@ -47,7 +47,7 @@ index. Only `DELETE /nodes/{name}`, with the caller token, frees the name.
 - Good: an agent token alone can no longer redirect a node's services or its tenants' admin tokens.
 - Bad: a host whose address really changed (a DHCP lease, a re-IP) stays lapsed until an operator runs
   `DELETE /nodes/{name}`. Its services get no admin token meanwhile, so it fails closed. An agent that relies on its
-  caller address (no `IRIS_AGENT_URL`) is the likeliest case. `/registry` shows the node as `lapsed` with its last
+  caller address (no `VRAMSTOKER_AGENT_URL`) is the likeliest case. `/registry` shows the node as `lapsed` with its last
   refused announcement (`refused`: the URL, when, how many), so the cause is visible without the logs (#131).
 - Bad: that `DELETE` needs the caller token (`ARGUS_GPU_BROKER_TOKEN` by default). A broker without one answers 403,
   so the node can only be freed by stopping the broker and removing it from `registrations.json` in the state directory.
@@ -58,5 +58,5 @@ When agents hold per-agent credentials, the broker can tell the same agent at a 
 
 ## Sources
 
-- Pack `pack-argus-iris-d6b1359fff` (diff audit, `src/argus_iris/broker/registry.py`).
+- Pack `pack-argus-iris-d6b1359fff` (diff audit, `src/vramstoker/broker/registry.py`).
 - `DESIGN.md` "Self-registration"; ADR-0008.

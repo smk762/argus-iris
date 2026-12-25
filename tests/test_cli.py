@@ -1,4 +1,4 @@
-"""``argus-iris serve`` takes the tokens its config names from the suite file, and nothing else."""
+"""``vramstoker serve`` takes the tokens its config names from the suite file, and nothing else."""
 
 from __future__ import annotations
 
@@ -9,14 +9,14 @@ import sys
 import pytest
 from typer.testing import CliRunner
 
-from argus_iris.cli import app
+from vramstoker.cli import app
 
 # Made-up names: a real one may be exported in the shell, and a failed assert would print it.
 CALLER, AGENT, SERVICE, OTHER = (
-    "IRIS_TEST_CALLER_TOKEN",
-    "IRIS_TEST_AGENT_TOKEN",
-    "IRIS_TEST_SVC_TOKEN",
-    "IRIS_TEST_OTHER",
+    "VRAMSTOKER_TEST_CALLER_TOKEN",
+    "VRAMSTOKER_TEST_AGENT_TOKEN",
+    "VRAMSTOKER_TEST_SVC_TOKEN",
+    "VRAMSTOKER_TEST_OTHER",
 )
 
 
@@ -24,7 +24,7 @@ def test_serve_reads_only_its_token_names_from_the_suite_file(tmp_path, monkeypa
     suite = tmp_path / "suite.env"
     suite.write_text(f"{CALLER}=from-file\n{AGENT}=from-file\n{SERVICE}=from-file\n{OTHER}=from-file\n")
     suite.chmod(0o600)
-    config = tmp_path / "iris.yaml"
+    config = tmp_path / "vramstoker.yaml"
     config.write_text(
         f"""
 nodes:
@@ -63,17 +63,17 @@ services:
 @pytest.mark.parametrize("command", ["serve", "agent"])
 @pytest.mark.parametrize("override", [None, "192.0.2.10"])
 def test_binds_to_localhost_unless_overridden(tmp_path, monkeypatch, command, override):
-    names = {"serve": "IRIS_HOST", "agent": "IRIS_AGENT_HOST"}
+    names = {"serve": "VRAMSTOKER_HOST", "agent": "VRAMSTOKER_AGENT_HOST"}
     monkeypatch.delenv(names[command], raising=False)
     if override:
         monkeypatch.setenv(names[command], override)
-    config = tmp_path / "iris.yaml"
+    config = tmp_path / "vramstoker.yaml"
     config.write_text("nodes: {gpu: {agent_url: 'http://192.0.2.10:9110'}}\n")
-    monkeypatch.setenv("IRIS_CONFIG", str(config))
+    monkeypatch.setenv("VRAMSTOKER_CONFIG", str(config))
     bound = {}
     monkeypatch.setattr("uvicorn.run", lambda app, **kw: bound.update(kw))
-    monkeypatch.setattr("argus_iris.server.app.create_app", lambda *a, **kw: None)
-    monkeypatch.setattr("argus_iris.agent.app.create_app", lambda *a, **kw: None)
+    monkeypatch.setattr("vramstoker.server.app.create_app", lambda *a, **kw: None)
+    monkeypatch.setattr("vramstoker.agent.app.create_app", lambda *a, **kw: None)
     result = CliRunner().invoke(app, [command])
     assert result.exit_code == 0, result.output
     assert bound["host"] == (override or "127.0.0.1")
@@ -89,7 +89,7 @@ def _check(tmp_path, admission: str, rules: str, name: str) -> tuple:
 def test_check_flags_admission_and_newly_enforced_rules(tmp_path, monkeypatch) -> None:
     import json
 
-    monkeypatch.delenv("IRIS_REPORT_ONLY", raising=False)
+    monkeypatch.delenv("VRAMSTOKER_REPORT_ONLY", raising=False)
     quiet = "  - match: {node: rtx3090}\n    idle_kill: 5m\n"
     loud = quiet + "    enforce: true\n"
     old = _check(tmp_path, "observe", quiet, "old")
@@ -118,7 +118,7 @@ def test_check_flags_admission_and_newly_enforced_rules(tmp_path, monkeypatch) -
 
 
 def test_check_fails_on_a_bad_file(tmp_path) -> None:
-    bad = tmp_path / "iris.yaml"
+    bad = tmp_path / "vramstoker.yaml"
     bad.write_text("admission: sometimes\n")
     out = CliRunner().invoke(app, ["check", "-c", str(bad)])
     assert out.exit_code == 1 and "invalid" in out.stderr
@@ -127,7 +127,7 @@ def test_check_fails_on_a_bad_file(tmp_path) -> None:
 def test_check_asks_for_approval_when_the_deployed_file_no_longer_loads(tmp_path, monkeypatch) -> None:
     import json
 
-    monkeypatch.delenv("IRIS_REPORT_ONLY", raising=False)
+    monkeypatch.delenv("VRAMSTOKER_REPORT_ONLY", raising=False)
     new = _check(tmp_path, "observe", "  - match: {node: rtx3090}\n    idle_kill: 5m\n", "new")
     stale = tmp_path / "stale.yaml"
     stale.write_text("admission: observe\nnodes: {}\na_key_this_release_dropped: 1\n")
@@ -139,7 +139,7 @@ def test_check_asks_for_approval_when_the_deployed_file_no_longer_loads(tmp_path
 def test_check_asks_for_approval_on_any_difference(tmp_path, monkeypatch) -> None:
     import json
 
-    monkeypatch.delenv("IRIS_REPORT_ONLY", raising=False)
+    monkeypatch.delenv("VRAMSTOKER_REPORT_ONLY", raising=False)
     broad = "  - match: {node: rtx3090}\n    idle_kill: 5m\n    enforce: true\n"
     narrow = "  - match: {node: rtx3090, ollama: 'llama*'}\n    keepalive: always\n    enforce: true\n"
     old = _check(tmp_path, "enforce", narrow + broad, "old")
@@ -172,7 +172,7 @@ def test_check_asks_for_approval_on_any_difference(tmp_path, monkeypatch) -> Non
 
 def test_without_the_cli_extra_the_command_says_what_to_install() -> None:
     # A None entry in sys.modules makes the import fail as if typer were not installed.
-    code = "import sys; sys.modules['typer'] = None; import argus_iris.cli"
+    code = "import sys; sys.modules['typer'] = None; import vramstoker.cli"
     done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=False)
     assert done.returncode == 1
-    assert "argus-iris[server,cli]" in done.stderr and "Traceback" not in done.stderr
+    assert "vramstoker[server,cli]" in done.stderr and "Traceback" not in done.stderr

@@ -12,7 +12,7 @@ tags: [admission, warm, memory]
 ## Context and problem
 
 A manual warm bypassed admission. On an 8 GB node with 20 MiB free, warming a TTS service OOMed part way and left it
-holding 1094 MB in `error` (#18). iris also reports a service as `crowded_out` when what admission can never free leaves
+holding 1094 MB in `error` (#18). vramstoker also reports a service as `crowded_out` when what admission can never free leaves
 less than it needs (#40). Both need a size for the service, and a configured `warm_mb` can be out of date: one TTS
 service's figure covered one of its two models, and loading both was unmeasured (#45).
 
@@ -24,7 +24,7 @@ service's figure covered one of its two models, and loading both was unmeasured 
 
 ## Considered options
 
-1. **The larger of `warm_mb` and the observed peak.** iris keeps the most it has seen each service hold.
+1. **The larger of `warm_mb` and the observed peak.** vramstoker keeps the most it has seen each service hold.
 2. **`warm_mb` alone when it is set.** Used first (#18) and replaced for room checks, because a service that outgrew its
    figure never showed as `crowded_out` (#45).
 
@@ -32,8 +32,8 @@ service's figure covered one of its two models, and loading both was unmeasured 
 
 `POST /services/{id}/warm` answers 409 when the node's `admissible_mb` is below what the service needs, less what it
 already holds; `?force=true` overrides, and an unknown size is not refused (#18). The size is `warm_mb`, else
-`Broker.peaks`, the most iris has seen the service hold (#18). For `crowded_out`, a service's need is
-`max(warm_mb, peak)`, and iris logs `resident_over_warm_mb` once per resident when a new peak passes its `warm_mb`, since
+`Broker.peaks`, the most vramstoker has seen the service hold (#18). For `crowded_out`, a service's need is
+`max(warm_mb, peak)`, and vramstoker logs `resident_over_warm_mb` once per resident when a new peak passes its `warm_mb`, since
 the figure and likely its manifest are out of date (#45). Ollama services keep `warm_mb` alone (#45).
 
 ## Consequences
@@ -50,4 +50,4 @@ When learned p95 footprints exist (`DESIGN.md` status table, planned), which wou
 
 ## Sources
 
-- smk762/argus-iris#18 (warm refuses without room), #40 (`crowded_out`), #45 (`max(warm_mb, peak)`).
+- smk762/vramstoker#18 (warm refuses without room), #40 (`crowded_out`), #45 (`max(warm_mb, peak)`).

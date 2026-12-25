@@ -26,21 +26,21 @@ can show its dashboard but can take no lease, accept no registration, and warm o
 
 ## Considered options
 
-1. **Generate on first start, opt-in, into the state volume.** With `IRIS_GENERATE_CALLER_TOKEN=1` and no token set,
-   the broker writes a random token to `<state_dir>/caller-token` (mode 600) and uses it. `argus-iris token` prints it.
-   An optional `iris.env` beside the compose file sets everything else.
-2. **`iris.env` only**, with the user writing the token in. Rejected as the default: a token the user must invent and
+1. **Generate on first start, opt-in, into the state volume.** With `VRAMSTOKER_GENERATE_CALLER_TOKEN=1` and no token set,
+   the broker writes a random token to `<state_dir>/caller-token` (mode 600) and uses it. `vramstoker token` prints it.
+   An optional `vramstoker.env` beside the compose file sets everything else.
+2. **`vramstoker.env` only**, with the user writing the token in. Rejected as the default: a token the user must invent and
    paste is the step most likely to be skipped, leaving the routes closed.
 3. **The ADR-0011 file with `sudo`** in the quickstart. Rejected: one more privileged step for a single-user machine,
    where anyone with Docker access is root anyway.
 
 ## Decision
 
-`src/argus_iris/broker/caller_token.py` (`ensure_caller_token`, called by `create_app`) generates the token only when
-`IRIS_GENERATE_CALLER_TOKEN` is exactly `1`, the token's variable is unset or blank, and a state directory is set. A
+`src/vramstoker/broker/caller_token.py` (`ensure_caller_token`, called by `create_app`) generates the token only when
+`VRAMSTOKER_GENERATE_CALLER_TOKEN` is exactly `1`, the token's variable is unset or blank, and a state directory is set. A
 token from the environment or an env file always wins and is never written. The file is created with `O_EXCL` and mode
 600. A file that is not this user's, that others may read, that is a symlink, or that does not hold one token is
-refused: the broker logs why and starts with the routes closed. The log names the file, never the value. `argus-iris
+refused: the broker logs why and starts with the routes closed. The log names the file, never the value. `vramstoker
 token` prints it. `/health` reports `caller_token: true|false`, never the value, so the dashboard can tell whether its
 write buttons can work. ADR-0011 still governs the production compose, which does not set the opt-in.
 

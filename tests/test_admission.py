@@ -10,11 +10,11 @@ import pytest
 from argus_cortex.gpu_wire import GpuConstraints, LeaseRelease, LeaseRequest
 from fastapi.testclient import TestClient
 
-from argus_iris.broker.config import BrokerConfig
-from argus_iris.broker.leases import LeaseBook
-from argus_iris.broker.state import Broker
-from argus_iris.models import GpuInfo, NodeLedger, NodeState, Resident, ResidentSource, ServiceState
-from argus_iris.server.app import create_app
+from vramstoker.broker.config import BrokerConfig
+from vramstoker.broker.leases import LeaseBook
+from vramstoker.broker.state import Broker
+from vramstoker.models import GpuInfo, NodeLedger, NodeState, Resident, ResidentSource, ServiceState
+from vramstoker.server.app import create_app
 
 BASE = {
     "nodes": {"rtx4060": {"agent_url": "http://rtx4060:9110"}, "gtx1070": {"agent_url": "http://gtx1070:9110"}},
@@ -691,7 +691,7 @@ def test_an_evictor_that_finishes_at_once_does_not_grant_twice():
 async def test_an_eviction_that_crashes_is_reported_failed_with_the_rest_of_its_plan(monkeypatch):
     """Anything but a confirmed eviction is a failure: a fault must not read as freed memory (the job would start
     beside what was never unloaded), and the task nobody awaits must not die with it."""
-    from argus_iris.broker import actions  # noqa: PLC0415
+    from vramstoker.broker import actions  # noqa: PLC0415
 
     async def evict_resident(broker, rid, **kw):
         raise RuntimeError("connection reset")
@@ -712,7 +712,7 @@ async def test_an_eviction_that_crashes_is_reported_failed_with_the_rest_of_its_
 async def test_an_eviction_plan_cut_short_counts_only_what_it_confirmed(monkeypatch):
     """A plan stops when its lease leaves the queue (or its task is cancelled): what it never reached was not
     evicted, and must not count as a confirmed eviction."""
-    from argus_iris.broker import actions  # noqa: PLC0415
+    from vramstoker.broker import actions  # noqa: PLC0415
 
     broker = Broker(config(), client=httpx.AsyncClient())
     lease = type("Queued", (), {"state": "queued"})()

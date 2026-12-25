@@ -1,5 +1,5 @@
 # vLLM and SGLang started the way `evict_by: sleep` needs (docs/compatibility.md, "Sleep and wake"). An example to
-# copy from, and what the adapters were tried against. iris does not need this file.
+# copy from, and what the adapters were tried against. vramstoker does not need this file.
 #
 #   docker compose -f llm-servers.compose.yaml --profile vllm up -d
 #   SGLANG_ADMIN_API_KEY=$(openssl rand -hex 16) docker compose -f llm-servers.compose.yaml --profile sglang up -d
@@ -8,7 +8,7 @@
 #
 # Both listen on 127.0.0.1 only. Keep it so for vLLM: sleep mode needs VLLM_SERVER_DEV_MODE=1, which turns on
 # development routes that no API key covers. A broker on this machine's host network (deploy/standalone/) reaches them
-# there; in iris.yaml:
+# there; in vramstoker.yaml:
 #
 #   - { id: vllm, node: gpu0, adapter: vllm, base_url: "http://127.0.0.1:8000", container: vllm, evict_by: sleep }
 #   - { id: sglang, node: gpu0, adapter: sglang, base_url: "http://127.0.0.1:30000", container: sglang,
@@ -52,7 +52,7 @@ services:
     container_name: sglang
     environment:
       HF_TOKEN: ${HF_TOKEN:-}
-      # The release and resume routes answer only to an admin key. Unset, the server runs and iris cannot sleep it.
+      # The release and resume routes answer only to an admin key. Unset, the server runs and vramstoker cannot sleep it.
       SGLANG_ADMIN_API_KEY: ${SGLANG_ADMIN_API_KEY:-}
     ports:
       - "127.0.0.1:${SGLANG_PORT:-30000}:30000"
@@ -66,7 +66,7 @@ services:
       - --mem-fraction-static=${LLM_GPU_FRACTION:-0.2}
       - --context-length=${LLM_CONTEXT:-8192}
       - --enable-memory-saver            # release and resume need it
-      - --enable-weights-cpu-backup      # without it a resume brings back empty weights; iris refuses to release
+      - --enable-weights-cpu-backup      # without it a resume brings back empty weights; vramstoker refuses to release
 
 volumes:
   hf-cache:

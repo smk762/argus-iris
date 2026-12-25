@@ -23,9 +23,9 @@ def test_agent_reads_are_not_an_open_snapshot_for_prometheus() -> None:
 
 
 def test_lan_bind_names_open_reads_and_token_gated_config_and_containers() -> None:
-    """IRIS_BIND=0.0.0.0 must say which reads are open, and that config and container listings are not."""
+    """VRAMSTOKER_BIND=0.0.0.0 must say which reads are open, and that config and container listings are not."""
     text = (ROOT / "docs" / "install.md").read_text()
-    start = text.index('echo "IRIS_BIND=0.0.0.0"')
+    start = text.index('echo "VRAMSTOKER_BIND=0.0.0.0"')
     section = text[start : text.index("## Without Docker", start)]
     open_reads = section.split("need no token", 1)[1].split(".", 1)[0]
     tokens = {tok.strip() for tok in re.split(r"[,`]", open_reads)}
@@ -93,17 +93,20 @@ def _words(path: str) -> str:
 
 def test_ingress_says_the_direct_port_is_not_protected() -> None:
     text = _words("docs/operating.md")
-    ingress = text[text.index("`IRIS_INGRESS=1` is for") : text.index("`IRIS_PAIRING_URL` is")]
+    ingress = text[text.index("`VRAMSTOKER_INGRESS=1` is for") : text.index("`VRAMSTOKER_PAIRING_URL` is")]
     assert "safe only while the proxy is the one way to reach the broker's port" in ingress
-    assert "`IRIS_ALLOWED_HOSTS`" in ingress and "session storage" in ingress
+    assert "`VRAMSTOKER_ALLOWED_HOSTS`" in ingress and "session storage" in ingress
     pairing = text[text.index("### Pairing a GPU machine") : text.index("### Adding services and nodes")]
-    assert "directly reachable with `IRIS_INGRESS=1` set" in pairing and "has no setting that narrows this" in pairing
+    assert (
+        "directly reachable with `VRAMSTOKER_INGRESS=1` set" in pairing
+        and "has no setting that narrows this" in pairing
+    )
 
 
 def test_pairing_offers_one_lan_address_before_every_interface() -> None:
     text = _words("docs/operating.md")
     pairing = text[text.index("### Pairing a GPU machine") : text.index("### Adding services and nodes")]
-    assert pairing.index("IRIS_BIND=<this machine's LAN address>") < pairing.index("IRIS_BIND=0.0.0.0")
+    assert pairing.index("VRAMSTOKER_BIND=<this machine's LAN address>") < pairing.index("VRAMSTOKER_BIND=0.0.0.0")
     assert "`ARGUS_PLAIN_HTTP_KEY_HOSTS=<that address>:8120`" in pairing
     assert "allow port 8120 only from the GPU machine's address" in pairing
 
@@ -125,7 +128,7 @@ def test_the_read_surface_says_how_to_recover_a_lost_lease_event() -> None:
 
 def test_the_design_says_what_holds_for_registrations_resumes_and_stalls() -> None:
     text = _words("DESIGN.md")
-    assert "Iris sends a registered service nothing, that token included, until an operator approves" in text
+    assert "Vramstoker sends a registered service nothing, that token included, until an operator approves" in text
     assert "What stays open until tenants have a credential each" in text
     assert "A resumed lease is granted without admission" in text and "admits nothing new there until" in text
     assert "`lease_stall_reclaim` is off by default" in text and "it ends the lease's protection" in text

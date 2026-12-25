@@ -3,7 +3,7 @@
 # step starts, so each step's inline script exports what these need first (.octopus/README.md, "Steps").
 set -euo pipefail
 
-# Where the broker and the agent share one compose project (the root compose.yaml starts both as `argus-iris`), each of
+# Where the broker and the agent share one compose project (the root compose.yaml starts both as `vramstoker`), each of
 # these scripts runs one compose file and compose calls the other's container an orphan, on stderr, which Octopus
 # marks as a warning on a healthy step. They are not orphans.
 export COMPOSE_IGNORE_ORPHANS=1
@@ -18,13 +18,13 @@ var() {
 }
 
 # output NAME VALUE: an Octopus output variable. set_octopusvariable only prints a service message to stdout, which
-# Octopus reads from any process, so this writes that message itself (IRIS_IN_OCTOPUS=1, set by the step).
+# Octopus reads from any process, so this writes that message itself (VRAMSTOKER_IN_OCTOPUS=1, set by the step).
 output() {
   local enc_name enc_value
   enc_name=$(printf '%s' "$1" | base64 -w0)
   enc_value=$(printf '%s' "$2" | base64 -w0)
   echo "output $1=$2"
-  if [ -n "${IRIS_IN_OCTOPUS:-}" ]; then echo "##octopus[setVariable name='$enc_name' value='$enc_value']"; fi
+  if [ -n "${VRAMSTOKER_IN_OCTOPUS:-}" ]; then echo "##octopus[setVariable name='$enc_name' value='$enc_value']"; fi
 }
 
 # The repository checkout or extracted source package: the directory holding deploy/.

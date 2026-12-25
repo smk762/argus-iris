@@ -1,37 +1,37 @@
 #!/usr/bin/env bash
 # Swap in the config render-config.sh wrote and (re)start the broker for this environment (#65). Production is the
-# real broker (deploy/broker.compose.yaml, project argus-iris, :8120); staging the report-only one
-# (deploy/broker.staging.compose.yaml, project argus-iris-staging, :8121).
+# real broker (deploy/broker.compose.yaml, project vramstoker, :8120); staging the report-only one
+# (deploy/broker.staging.compose.yaml, project vramstoker-staging, :8121).
 # shellcheck source=lib.sh source-path=SCRIPTDIR
 source "$(dirname "$0")/lib.sh"
 
 repo=$(repo_dir)
-env_name=$(var IRIS_ENV)
-root=$(var IRIS_DEPLOY_ROOT "/srv/argus-iris/$env_name")
-IRIS_TAG=$(var IRIS_TAG); export IRIS_TAG
+env_name=$(var VRAMSTOKER_ENV)
+root=$(var VRAMSTOKER_DEPLOY_ROOT "/srv/vramstoker/$env_name")
+VRAMSTOKER_TAG=$(var VRAMSTOKER_TAG); export VRAMSTOKER_TAG
 HOST_IP=$(var HOST_IP 127.0.0.1); export HOST_IP
-IRIS_ALLOWED_HOSTS=$(var IRIS_ALLOWED_HOSTS ""); export IRIS_ALLOWED_HOSTS
+VRAMSTOKER_ALLOWED_HOSTS=$(var VRAMSTOKER_ALLOWED_HOSTS ""); export VRAMSTOKER_ALLOWED_HOSTS
 
-if [ ! -f "$root/iris.yaml.next" ] && [ ! -f "$root/iris.yaml" ]; then
+if [ ! -f "$root/vramstoker.yaml.next" ] && [ ! -f "$root/vramstoker.yaml" ]; then
   echo "nothing rendered in $root: run render-config.sh first" >&2; exit 1
 fi
-export IRIS_CONFIG_FILE="$root/iris.yaml" IRIS_POLICY_FILE="$root/policy.yaml"
+export VRAMSTOKER_CONFIG_FILE="$root/vramstoker.yaml" VRAMSTOKER_POLICY_FILE="$root/policy.yaml"
 
 case "$env_name" in
   production)
-    project=argus-iris file=broker.compose.yaml service=argus-iris
+    project=vramstoker file=broker.compose.yaml service=vramstoker
     # Only production gets tokens, in a file of its own that the broker reads at start (ADR-0011): never compose's
     # environment, which `docker inspect` shows, and never the suite file, which holds every service's secrets.
-    secrets=$(var IRIS_SECRETS_DIR "$root/secrets"); export IRIS_SECRETS_DIR=$secrets
+    secrets=$(var VRAMSTOKER_SECRETS_DIR "$root/secrets"); export VRAMSTOKER_SECRETS_DIR=$secrets
     ;;
   staging)
-    project=argus-iris-staging file=broker.staging.compose.yaml service=argus-iris-staging
-    IRIS_STAGING_PORT=$(var IRIS_PORT 8121); export IRIS_STAGING_PORT
+    project=vramstoker-staging file=broker.staging.compose.yaml service=vramstoker-staging
+    VRAMSTOKER_STAGING_PORT=$(var VRAMSTOKER_PORT 8121); export VRAMSTOKER_STAGING_PORT
     # Agents with a token want one on /snapshot (ADR-0024). Staging gets the read token derived from it, which reads and
-    # can do nothing else, never the agent token itself (argus_iris/agent_read.py).
-    if [ -n "${IRIS_AGENT_TOKEN:-}" ]; then
-      IRIS_AGENT_READ_TOKEN=$(python3 -c 'import hashlib, hmac, os; print(hmac.new(os.environ["IRIS_AGENT_TOKEN"].encode(), b"argus-iris:agent-read:v1", hashlib.sha256).hexdigest())')
-      export IRIS_AGENT_READ_TOKEN
+    # can do nothing else, never the agent token itself (vramstoker/agent_read.py).
+    if [ -n "${VRAMSTOKER_AGENT_TOKEN:-}" ]; then
+      VRAMSTOKER_AGENT_READ_TOKEN=$(python3 -c 'import hashlib, hmac, os; print(hmac.new(os.environ["VRAMSTOKER_AGENT_TOKEN"].encode(), b"argus-iris:agent-read:v1", hashlib.sha256).hexdigest())')
+      export VRAMSTOKER_AGENT_READ_TOKEN
     fi
     ;;
   *) echo "unknown environment: $env_name" >&2; exit 2 ;;
@@ -39,7 +39,7 @@ esac
 
 # Whoever runs this (an Octopus step, or you by hand) exports the tokens to it; production keeps them for broker.env,
 # and no environment gets them past here, so no docker or compose call sees one.
-TOKEN_NAMES=(ARGUS_GPU_BROKER_TOKEN IRIS_OPERATOR_TOKEN IRIS_AGENT_TOKEN ARGUS_ADMIN_TOKEN RAG_CHAT_API_KEY)
+TOKEN_NAMES=(ARGUS_GPU_BROKER_TOKEN VRAMSTOKER_OPERATOR_TOKEN VRAMSTOKER_AGENT_TOKEN ARGUS_ADMIN_TOKEN RAG_CHAT_API_KEY)
 declare -A token=()
 for t in "${TOKEN_NAMES[@]}"; do
   if [ -n "${secrets:-}" ] && [ -n "${!t:-}" ]; then token[$t]=${!t}; fi
@@ -57,11 +57,11 @@ tokens_changed=0
 if [ -n "${secrets:-}" ] && [ "${#token[@]}" -eq 0 ]; then
   echo "broker.env: no tokens given, left as it is"
 elif [ -n "${secrets:-}" ]; then
-  install -d -m 0750 -g "$(var IRIS_SECRETS_GID 8120)" "$secrets"
+  install -d -m 0750 -g "$(var VRAMSTOKER_SECRETS_GID 8120)" "$secrets"
   old=""
   if [ -f "$secrets/broker.env" ]; then old=$(cat "$secrets/broker.env"); fi  # unreadable: stop here, replace nothing
   next=$(mktemp "$secrets/.broker.env.XXXXXX")
-  chmod 0640 "$next"; chgrp "$(var IRIS_SECRETS_GID 8120)" "$next"
+  chmod 0640 "$next"; chgrp "$(var VRAMSTOKER_SECRETS_GID 8120)" "$next"
   names=() kept=()
   # A line that sets $1, however argus_cortex.settings lets it be written (indented, `export`, spaces around the `=`).
   sets() { printf '^[[:space:]]*(export[[:space:]]+)?(%s)[[:space:]]*=' "$1"; }
@@ -86,7 +86,7 @@ fi
 # stopped: a file with no .next was already swapped in. `changed` stays 0 only when both files were rendered and are
 # byte for byte the deployed ones; a retry cannot tell, so it counts as changed.
 changed=$tokens_changed
-for f in iris.yaml policy.yaml; do
+for f in vramstoker.yaml policy.yaml; do
   if [ -f "$root/$f.next" ]; then
     if [ -f "$root/$f" ] && cmp -s "$root/$f" "$root/$f.next"; then
       rm -f "$root/$f.next"

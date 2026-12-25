@@ -23,7 +23,7 @@ got no inventory: the directory was empty and no tenant's manifest became a serv
 
 ## Decision
 
-With no `IRIS_AGENT_TOKEN`, `/snapshot` carries the inventory when the caller connects from a loopback address, names
+With no `VRAMSTOKER_AGENT_TOKEN`, `/snapshot` carries the inventory when the caller connects from a loopback address, names
 a loopback host (`localhost`, `127.x`, `::1`) and sends no forwarding header (`Forwarded`, `X-Forwarded-For`,
 `X-Real-IP`). With a token, nothing changes (ADR-0024).
 
@@ -38,7 +38,7 @@ loopback; it is no defence against a client that writes its own `Host`.
 - Bad: a proxy or tunnel on the machine that adds no forwarding header (a TCP forwarder, a userspace VPN, a Windows
   `portproxy` into WSL) passes the list on to a caller that names a loopback host.
 - A token-less agent read from another host, or by a broker in a bridge-networked container, still shares none: set
-  `IRIS_AGENT_TOKEN` there.
+  `VRAMSTOKER_AGENT_TOKEN` there.
 
 ## Sources
 

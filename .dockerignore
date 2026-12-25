@@ -17,6 +17,6 @@ htmlcov
 **/.env
 **/.env.*
 !**/.env.example
-deploy/iris.yaml
+deploy/vramstoker.yaml
 deploy/policy.yaml
 **/*.bak*

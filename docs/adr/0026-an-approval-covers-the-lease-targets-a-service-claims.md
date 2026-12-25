@@ -15,7 +15,7 @@ tags: [security, registry, auth]
 paths. Its approval id left out the names the service answers leases for, taken from the manifest's resident name,
 adapter and `target`. Any holder of the shared caller token could register an approved service again with another
 `target` (`comfyui:x`), keep the address and paths, stay approved, and be given `comfyui` leases, and so their callers'
-requests (`smk762/argus-iris#238`).
+requests (`smk762/vramstoker#238`).
 
 ## Considered options
 
@@ -26,8 +26,8 @@ requests (`smk762/argus-iris#238`).
 
 ## Decision
 
-A registered service starts unapproved: it is listed, and iris sends it nothing (no read, warm, evict, keep-alive, or
-container start or stop). No lease is placed on it (a lease for its target is granted as for a service iris does not
+A registered service starts unapproved: it is listed, and vramstoker sends it nothing (no read, warm, evict, keep-alive, or
+container start or stop). No lease is placed on it (a lease for its target is granted as for a service vramstoker does not
 manage, with no address), admission does not plan to evict it, and what it holds counts as unfreeable.
 `POST /operator/tenants/{tenant}/approve`, with the operator token, names the approval ids the operator saw. An id
 covers the node, adapter, address, container, every path, `admin_auth` and the lease targets (the resident's name, its
@@ -53,5 +53,5 @@ cover targets no longer matches: the operator approves again.
 
 ## Sources
 
-- `smk762/argus-iris#238`; [ADR-0025](0025-an-operator-approves-a-tenants-services.md);
+- `smk762/vramstoker#238`; [ADR-0025](0025-an-operator-approves-a-tenants-services.md);
   `broker/leases.py` `candidates`, `broker/registry.py` `_place`, `broker/residency.py` `host_ram_limit`.

@@ -10,11 +10,11 @@ from argus_cortex.service import ServiceHealth
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
-import argus_iris
-from argus_iris.broker.config import BrokerConfig, load_config
-from argus_iris.broker.state import Broker
-from argus_iris.models import GpuInfo, GpuProcess, NodeSnapshot
-from argus_iris.server.app import create_app
+import vramstoker
+from vramstoker.broker.config import BrokerConfig, load_config
+from vramstoker.broker.state import Broker
+from vramstoker.models import GpuInfo, GpuProcess, NodeSnapshot
+from vramstoker.server.app import create_app
 
 T0 = datetime(2026, 11, 15, tzinfo=UTC)
 GIB = 1024**3
@@ -237,14 +237,14 @@ def test_http_api() -> None:
         health = client.get("/health").json()
         assert health["agents"] == {"rtx3090": True, "rtx4060": True} and health["mode"] == "observe-only"
         # Every field /health had before argus-cortex's ServiceHealth, with the same meaning.
-        assert health["status"] == "ok" and health["version"] == argus_iris.__version__
+        assert health["status"] == "ok" and health["version"] == vramstoker.__version__
         assert {"polls", "leases", "pins_missing", "crowded_out", "registered"} <= set(health)
         assert health["report_only"] is False
         assert health["leases"] == {"active": 0, "tenants": 0}
         assert set(health["registered"]) == {"tenants", "services", "nodes"}
         # And it is the suite's contract: who it is, the wire versions it speaks, its dependency checks.
         contract = ServiceHealth.model_validate(health)
-        assert contract.service == "argus-iris" and contract.checks["agents"].ok
+        assert contract.service == "vramstoker" and contract.checks["agents"].ok
         assert set(contract.wire) == {
             "lease_version",
             "tenant_version",
@@ -264,8 +264,8 @@ def test_http_api() -> None:
         assert client.get("/nodes/gtx1070").status_code == 404
         assert [r["node"] for r in client.get("/residents", params={"node": "rtx4060"}).json()] == ["rtx4060"]
         metrics = client.get("/metrics").text
-        assert 'iris_agent_up{node="rtx3090"} 1.0' in metrics
-        assert 'iris_resident_vram_mb{model="",node="rtx3090",resident="rtx3090/comfyui"' in metrics
+        assert 'vramstoker_agent_up{node="rtx3090"} 1.0' in metrics
+        assert 'vramstoker_resident_vram_mb{model="",node="rtx3090",resident="rtx3090/comfyui"' in metrics
         # The write guard is installed: a cross-site write is refused before any route.
         r = client.post("/leases", headers={"Origin": "https://evil.example"})
         assert r.status_code == 403
@@ -279,7 +279,7 @@ def test_config_validation(tmp_path: Path) -> None:
     with pytest.raises(ValidationError, match="duplicate service ids"):
         BrokerConfig.model_validate(dupe)
 
-    path = tmp_path / "iris.yaml"
+    path = tmp_path / "vramstoker.yaml"
     path.write_text("nodes:\n  gtx1070: { agent_url: 'http://gtx1070:9110/' }\n")
     cfg = load_config(path)
     assert cfg.nodes["gtx1070"].agent_url == "http://gtx1070:9110"
@@ -287,18 +287,18 @@ def test_config_validation(tmp_path: Path) -> None:
 
 
 def test_report_only_forces_observe(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    path = tmp_path / "iris.yaml"
+    path = tmp_path / "vramstoker.yaml"
     path.write_text("admission: enforce\nnodes:\n  gtx1070: { agent_url: 'http://gtx1070:9110' }\n")
-    monkeypatch.delenv("IRIS_REPORT_ONLY", raising=False)
+    monkeypatch.delenv("VRAMSTOKER_REPORT_ONLY", raising=False)
     assert load_config(path).admission == "enforce"
-    monkeypatch.setenv("IRIS_REPORT_ONLY", "1")
+    monkeypatch.setenv("VRAMSTOKER_REPORT_ONLY", "1")
     assert load_config(path).admission == "observe"
-    monkeypatch.setenv("IRIS_REPORT_ONLY", "0")
+    monkeypatch.setenv("VRAMSTOKER_REPORT_ONLY", "0")
     assert load_config(path).admission == "enforce"
 
 
 def test_example_config_loads() -> None:
-    load_config(Path(__file__).parent.parent / "deploy" / "iris.example.yaml")
+    load_config(Path(__file__).parent.parent / "deploy" / "vramstoker.example.yaml")
 
 
 def test_standalone_example_matches_its_compose_file() -> None:
@@ -306,21 +306,21 @@ def test_standalone_example_matches_its_compose_file() -> None:
     and nothing is enforced."""
     import yaml  # noqa: PLC0415
 
-    from argus_iris.broker.policy import load_policy  # noqa: PLC0415
+    from vramstoker.broker.policy import load_policy  # noqa: PLC0415
 
     root = Path(__file__).parent.parent / "deploy" / "standalone"
-    cfg = load_config(root / "iris.yaml")
+    cfg = load_config(root / "vramstoker.yaml")
     agent = yaml.safe_load((root / "compose.yaml").read_text())["services"]["agent"]["environment"]
     assert cfg.admission == "observe"
-    assert list(cfg.nodes) == [agent["IRIS_AGENT_NODE"]]
-    assert cfg.nodes[agent["IRIS_AGENT_NODE"]].agent_url == "http://127.0.0.1:9110"
-    assert agent["IRIS_AGENT_PORT"] == "${IRIS_AGENT_PORT:-9110}"
+    assert list(cfg.nodes) == [agent["VRAMSTOKER_AGENT_NODE"]]
+    assert cfg.nodes[agent["VRAMSTOKER_AGENT_NODE"]].agent_url == "http://127.0.0.1:9110"
+    assert agent["VRAMSTOKER_AGENT_PORT"] == "${VRAMSTOKER_AGENT_PORT:-9110}"
     policy = load_policy(root / "policy.yaml")
     assert policy.residents and not any(r.enforce for r in policy.residents)
 
 
 def test_parse_health_reads_the_resident_contract() -> None:
-    from argus_iris.broker.adapters.http import parse_health
+    from vramstoker.broker.adapters.http import parse_health
 
     # ResidentHealth (argus-cortex 0.7): imagegen image-gen-diffusers, agent-composer's sidecars, extras kept
     r = parse_health(
@@ -332,7 +332,7 @@ def test_parse_health_reads_the_resident_contract() -> None:
 
 
 def test_parse_health_reads_shapes_off_the_contract() -> None:
-    from argus_iris.broker.adapters.http import parse_health
+    from vramstoker.broker.adapters.http import parse_health
 
     # imagegen Miso (smk762/imagegen#26): busy is an object while working, null when idle. Busy must not read as idle.
     miso = {"status": "ok", "model_state": "gpu", "idle_s": None, "gpu": {"allocated_mb": 8.1, "reserved_mb": 2004.0}}
@@ -357,8 +357,8 @@ def test_parse_health_reads_shapes_off_the_contract() -> None:
 
 
 async def test_off_contract_is_logged_once_per_change(monkeypatch) -> None:
-    from argus_iris.broker.adapters import http as http_adapter
-    from argus_iris.broker.config import ServiceConfig
+    from vramstoker.broker.adapters import http as http_adapter
+    from vramstoker.broker.config import ServiceConfig
 
     bodies = iter([{"busy": None}, {"busy": None}, {"model_state": "unloaded", "busy": False}])
     client = httpx.AsyncClient(transport=httpx.MockTransport(lambda _: httpx.Response(200, json=next(bodies))))
@@ -420,8 +420,8 @@ def test_route_paths_must_be_absolute(path: str) -> None:
 
 
 def test_a_node_carries_what_its_agent_cannot_read(monkeypatch) -> None:
-    from argus_iris.broker.config import NodeConfig  # noqa: PLC0415
-    from argus_iris.broker.state import compose_node  # noqa: PLC0415
+    from vramstoker.broker.config import NodeConfig  # noqa: PLC0415
+    from vramstoker.broker.state import compose_node  # noqa: PLC0415
 
     snap = NodeSnapshot(
         node="gpu0",

@@ -8,7 +8,7 @@
     "commit": "e822e8024f607d63d82d993d73628f1aaa012e88"
   },
   "checksum": "b812332dde5cf993ab8c02be088cbd56cea3ec0ebe0d5c46bc0530ff66193425",
-  "dest": "src/argus_iris/ui/brand",
+  "dest": "src/vramstoker/ui/brand",
   "copied": {
     "apple-icon.png": "favicon/apple-icon.png",
     "argus-iris-lockup-dark.svg": "argus-iris-lockup-dark.svg",

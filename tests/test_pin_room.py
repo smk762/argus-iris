@@ -6,10 +6,10 @@ from datetime import UTC, datetime, timedelta
 
 from argus_cortex.gpu_wire import LeaseRequest
 
-from argus_iris.broker.config import BrokerConfig
-from argus_iris.broker.leases import LeaseBook
-from argus_iris.broker.state import Broker, room_for_services
-from argus_iris.models import GpuInfo, NodeLedger, NodeState, Resident, ResidentSource, ServiceState
+from vramstoker.broker.config import BrokerConfig
+from vramstoker.broker.leases import LeaseBook
+from vramstoker.broker.state import Broker, room_for_services
+from vramstoker.models import GpuInfo, NodeLedger, NodeState, Resident, ResidentSource, ServiceState
 
 CONFIG = BrokerConfig.model_validate(
     {
@@ -193,7 +193,7 @@ def test_a_tenants_own_process_and_an_evictable_resident_are_not_held() -> None:
 
 
 def test_a_dropped_pin_still_holds_its_room() -> None:
-    from argus_iris.broker.policy import Policy
+    from vramstoker.broker.policy import Policy
 
     policy = Policy.model_validate(
         {"residents": [{"match": {"node": "rtx4060", "ollama": "singguard*"}, "keepalive": "always"}]}

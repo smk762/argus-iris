@@ -14,10 +14,10 @@ import pytest
 from argus_cortex.gpu_wire import TenantManifest
 from fastapi.testclient import TestClient
 
-from argus_iris import agent_read
-from argus_iris.broker.config import BrokerConfig
-from argus_iris.broker.state import Broker
-from argus_iris.server.app import create_app
+from vramstoker import agent_read
+from vramstoker.broker.config import BrokerConfig
+from vramstoker.broker.state import Broker
+from vramstoker.server.app import create_app
 
 CALLER = {"Authorization": "Bearer caller-tok"}
 OP = {"Authorization": "Bearer op-tok"}
@@ -34,10 +34,10 @@ def manifest(warm_path: str = "/admin/shutdown") -> dict:
 @pytest.fixture
 def env(monkeypatch, tmp_path: Path):
     monkeypatch.setenv("ARGUS_GPU_BROKER_TOKEN", "caller-tok")
-    monkeypatch.setenv("IRIS_OPERATOR_TOKEN", "op-tok")
-    monkeypatch.setenv("IRIS_AGENT_TOKEN", "agent-tok")
-    monkeypatch.delenv("IRIS_AGENT_READ_TOKEN", raising=False)
-    monkeypatch.setenv("IRIS_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("VRAMSTOKER_OPERATOR_TOKEN", "op-tok")
+    monkeypatch.setenv("VRAMSTOKER_AGENT_TOKEN", "agent-tok")
+    monkeypatch.delenv("VRAMSTOKER_AGENT_READ_TOKEN", raising=False)
+    monkeypatch.setenv("VRAMSTOKER_STATE_DIR", str(tmp_path))
     return tmp_path
 
 
@@ -129,7 +129,7 @@ def test_admin_reads_need_the_caller_or_operator_token(env, monkeypatch) -> None
         for path in ("/health", "/nodes", "/leases", "/services", "/directory", "/metrics"):
             assert client.get(path).status_code == 200, path
         monkeypatch.delenv("ARGUS_GPU_BROKER_TOKEN")
-        monkeypatch.delenv("IRIS_OPERATOR_TOKEN")
+        monkeypatch.delenv("VRAMSTOKER_OPERATOR_TOKEN")
         for path in ADMIN_READS:
             assert client.get(path, headers=CALLER).status_code == 403, path
 
@@ -143,17 +143,21 @@ def test_the_broker_reads_agents_with_the_read_token_never_the_agent_token(env, 
         return next(r for r in seen if r.url.path == "/snapshot").headers.get("authorization")
 
     assert asyncio.run(sent()) == f"Bearer {agent_read.read_token('agent-tok')}"
-    monkeypatch.delenv("IRIS_AGENT_TOKEN")
+    monkeypatch.delenv("VRAMSTOKER_AGENT_TOKEN")
     assert asyncio.run(sent()) is None
-    monkeypatch.setenv("IRIS_AGENT_READ_TOKEN", "given")  # the staging broker's
+    monkeypatch.setenv("VRAMSTOKER_AGENT_READ_TOKEN", "given")  # the staging broker's
     assert asyncio.run(sent()) == "Bearer given"
 
 
 def test_the_staging_deploy_derives_the_same_read_token() -> None:
     script = (Path(__file__).parents[1] / "scripts/deploy/deploy-broker.sh").read_text()
-    code = script.split("IRIS_AGENT_READ_TOKEN=$(python3 -c '", 1)[1].split("')\n", 1)[0]
+    code = script.split("VRAMSTOKER_AGENT_READ_TOKEN=$(python3 -c '", 1)[1].split("')\n", 1)[0]
     out = subprocess.run(
-        [sys.executable, "-c", code], env={"IRIS_AGENT_TOKEN": "agent-tok"}, capture_output=True, text=True, check=True
+        [sys.executable, "-c", code],
+        env={"VRAMSTOKER_AGENT_TOKEN": "agent-tok"},
+        capture_output=True,
+        text=True,
+        check=True,
     )
     assert out.stdout.strip() == agent_read.read_token("agent-tok")
 
@@ -236,7 +240,7 @@ def test_an_approval_covers_the_lease_targets_a_resident_claims(env) -> None:
 
 def test_a_grandfathered_resident_found_by_container_id_is_not_approved_without_that_container(env) -> None:
     """A resident that names no container was placed in the registrant's own container: until an inventory shows it, the
-    placement iris makes (a host process on the manifest's node) is not the one the saved registration had."""
+    placement vramstoker makes (a host process on the manifest's node) is not the one the saved registration had."""
     first = Broker(BrokerConfig.model_validate(CONFIG))
     first.registry.register(TenantManifest.model_validate(manifest()), container_id="a" * 64)
     state = env / "registrations.json"

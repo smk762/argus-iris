@@ -20,7 +20,7 @@ from croniter import croniter
 from hypothesis import assume, example, given
 from hypothesis import strategies as st
 
-from argus_iris.broker.policy import Cron, parse_duration
+from vramstoker.broker.policy import Cron, parse_duration
 
 RANGES = ((0, 59), (0, 23), (1, 31), (1, 12), (0, 7))  # the test's own copy of the five fields' bounds
 

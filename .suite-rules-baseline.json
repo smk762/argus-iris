@@ -62,20 +62,20 @@
   },
   {
    "rule": "entrypoints-on-top",
-   "path": "src/argus_iris/cli.py",
-   "text": "\"\"\"``argus-iris``: run the broker or a node agent.",
+   "path": "src/vramstoker/cli.py",
+   "text": "\"\"\"``vramstoker``: run the broker or a node agent.",
    "count": 1
   },
   {
    "rule": "model-call-bypass",
-   "path": "src/argus_iris/broker/actions.py",
+   "path": "src/vramstoker/broker/actions.py",
    "text": "resp = await client.post(f\"{svc.base_url}/api/generate\", json=body, headers=svc.headers(), timeout=timeout)",
    "count": 1
   },
   {
    "rule": "service-peer-label",
    "path": "deploy/broker.staging.compose.yaml",
-   "text": "argus-iris-staging:",
+   "text": "vramstoker-staging:",
    "count": 1
   }
  ]

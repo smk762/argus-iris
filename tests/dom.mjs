@@ -403,7 +403,7 @@ Object.assign(globalThis, {
   document,
   EventSource,
   window: new Node(),
-  location: new URL("http://iris.test/ui/"),
+  location: new URL("http://vramstoker.test/ui/"),
   sessionStorage: {
     getItem: (k) => session.get(k) ?? null,
     setItem: (k, v) => session.set(k, String(v)),

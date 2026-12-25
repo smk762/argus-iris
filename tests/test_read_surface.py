@@ -10,9 +10,9 @@ from fastapi.testclient import TestClient
 from pydantic import TypeAdapter
 from test_broker import CONFIG, network
 
-from argus_iris.broker.config import BrokerConfig
-from argus_iris.broker.state import Broker
-from argus_iris.read_surface import (
+from vramstoker.broker.config import BrokerConfig
+from vramstoker.broker.state import Broker
+from vramstoker.read_surface import (
     READ_SCHEMA_FILE,
     READ_SURFACE_VERSION,
     ReadEvents,
@@ -20,7 +20,7 @@ from argus_iris.read_surface import (
     StreamReady,
     read_surface_schema,
 )
-from argus_iris.server.app import create_app, event_stream
+from vramstoker.server.app import create_app, event_stream
 
 ROOT = Path(__file__).resolve().parents[1]
 LEASE = {"tenant": "agent-composer", "target": "ollama:qwen3:8b", "vram_mb": 100}

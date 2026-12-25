@@ -56,7 +56,7 @@ jobs:
         run: |
           uv venv --python ${{ matrix.python-version }}
           uv pip install dist/*.whl
-          uv run --no-sync python -c "import argus_iris; print(f'argus-iris {argus_iris.__version__} OK')"
+          uv run --no-sync python -c "import vramstoker; print(f'vramstoker {vramstoker.__version__} OK')"
 
   publish-testpypi:
     runs-on: ubuntu-latest
@@ -208,7 +208,7 @@ jobs:
       - id: meta
         uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
         with:
-          images: ghcr.io/${{ github.repository_owner }}/argus-iris
+          images: ghcr.io/${{ github.repository_owner }}/vramstoker
           labels: org.opencontainers.image.revision=${{ needs.release-tag.outputs.sha }}
           # A pre-release (v1.5.0-rc1, or PEP 440 v0.2.0rc1) gets its own tag only:
           # never `latest`. metadata-action already skips {{major}}.{{minor}} for one.
@@ -233,7 +233,7 @@ jobs:
           cache-to: type=gha,mode=max
       - name: The pushed image serves both architectures
         env:
-          IMAGE: ghcr.io/${{ github.repository_owner }}/argus-iris@${{ steps.build.outputs.digest }}
+          IMAGE: ghcr.io/${{ github.repository_owner }}/vramstoker@${{ steps.build.outputs.digest }}
         run: |
           platforms=$(docker buildx imagetools inspect "$IMAGE" | awk '/Platform:/ {print $2}')
           echo "$platforms"

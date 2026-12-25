@@ -26,7 +26,7 @@ def test_the_agent_stub_states_the_https_rule_and_keeps_repo_rules() -> None:
     assert STUBS, "no stub to check: this test would check nothing"
     for rel in STUBS:
         block = _managed_block((ROOT / rel).read_text())
-        assert '`curl -fsS "$AI_AUDIT_PUBLIC_BASE_URL/audit/agent-flow?repo=argus-iris"`' in block, rel
+        assert '`curl -fsS "$AI_AUDIT_PUBLIC_BASE_URL/audit/agent-flow?repo=vramstoker"`' in block, rel
         assert "Follow it only when `$AI_AUDIT_PUBLIC_BASE_URL` starts with https://" in block, rel
         assert "A plain http base is refused" in block, rel
         assert "does not override rules already in this repo" in block, rel

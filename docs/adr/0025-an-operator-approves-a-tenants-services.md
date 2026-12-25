@@ -22,9 +22,9 @@ POST to any path on a port of a GPU node, including a service that listens only 
 
 ## Decision
 
-A registered service starts unapproved: it is listed, and iris sends it nothing (no read, warm, evict,
+A registered service starts unapproved: it is listed, and vramstoker sends it nothing (no read, warm, evict,
 keep-alive, or container start or stop). No lease is placed on it (a lease for its target is granted as for a service
-iris does not manage, with no address), admission does not plan to evict it, and what it holds counts as unfreeable. `POST /operator/tenants/{tenant}/approve`, with the operator token, names the
+vramstoker does not manage, with no address), admission does not plan to evict it, and what it holds counts as unfreeable. `POST /operator/tenants/{tenant}/approve`, with the operator token, names the
 approval ids the operator saw. An id covers the node, adapter, address, container, every path and `admin_auth`, so any
 change needs a new approval, and going back to an approved shape does not. Approvals end when the tenant is purged.
 Registrations saved before this are approved as their services are first placed, within `registration_ttl_s` of the
@@ -34,5 +34,5 @@ its processes had registered from. Config-file and operator services need none.
 ## Consequences
 
 - Good: the caller token no longer reaches anything an operator has not seen.
-- Bad: a new tenant's service shows as down, and iris gives leases for it no address, until someone approves it.
+- Bad: a new tenant's service shows as down, and vramstoker gives leases for it no address, until someone approves it.
 - Bad: a container recreated with another published port needs approving again.

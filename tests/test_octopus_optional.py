@@ -1,6 +1,6 @@
 """`scripts/deploy` and `.octopus/runbooks` read plain environment variables, so they run without Octopus.
 
-PR #150: iris must never need Octopus Deploy. `get_octopusvariable` and `#{Octopus...}` stay in the step prelude
+PR #150: vramstoker must never need Octopus Deploy. `get_octopusvariable` and `#{Octopus...}` stay in the step prelude
 under `.octopus/project/`. CI runs this file with the rest of pytest.
 """
 
@@ -16,7 +16,7 @@ _SCAN = (ROOT / "scripts" / "deploy", ROOT / ".octopus" / "runbooks")
 
 # Octopus Deploy-only constructs, in one list. A shell comment is removed before matching, so a `#{` inside a
 # comment that explains the rule does not count; `#{...}` in code does. The word "octopus" in prose is not a CLI
-# call, and neither is the `##octopus[setVariable]` service message (lib.sh, only when IRIS_IN_OCTOPUS is set).
+# call, and neither is the `##octopus[setVariable]` service message (lib.sh, only when VRAMSTOKER_IN_OCTOPUS is set).
 _PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("#{...}", re.compile(r"#\{[^}\n]*\}")),
     ("$OctopusParameters", re.compile(r"\$OctopusParameters\b")),
@@ -138,16 +138,16 @@ _SAMPLE: tuple[tuple[str, tuple[str, ...]], ...] = (
     ),
     ('echo "octopus is optional"', ()),
     (
-        """if [ -n "${IRIS_IN_OCTOPUS:-}" ]; then echo "##octopus[setVariable name='$enc_name' value='$enc_value']"; fi""",
+        """if [ -n "${VRAMSTOKER_IN_OCTOPUS:-}" ]; then echo "##octopus[setVariable name='$enc_name' value='$enc_value']"; fi""",
         (),
     ),
     (
-        'if [ "${#token[@]}" -eq 0 ]; then get_octopusvariable IRIS_TAG; fi # #{Octopus.Environment.Name} in a comment',
+        'if [ "${#token[@]}" -eq 0 ]; then get_octopusvariable VRAMSTOKER_TAG; fi # #{Octopus.Environment.Name} in a comment',
         ("Get-OctopusVariable",),
     ),
     ('val=$(get_octopusvariable "$v"); [ -n "$val" ] && export "$v=$val"', ("Get-OctopusVariable",)),
     (
-        'src=$(get_octopusvariable "Octopus.Action.Package[iris-src].ExtractedPath")',
+        'src=$(get_octopusvariable "Octopus.Action.Package[vramstoker-src].ExtractedPath")',
         ("Get-OctopusVariable", "Octopus.Action..."),
     ),
     (
@@ -159,7 +159,7 @@ _SAMPLE: tuple[tuple[str, tuple[str, ...]], ...] = (
         ("#{...}", "Octopus.Action..."),
     ),
     ("env=#{Octopus.Environment.Name}", ("#{...}", "Octopus.Environment...")),
-    ("echo \"$OctopusParameters['IRIS_TAG']\"", ("$OctopusParameters",)),
+    ("echo \"$OctopusParameters['VRAMSTOKER_TAG']\"", ("$OctopusParameters",)),
     ("Set-OctopusVariable -name NeedsApproval -value True", ("Set-OctopusVariable",)),
     ('set_octopusvariable "NeedsApproval" "True"', ("Set-OctopusVariable",)),
     ("New-OctopusArtifact -Path ./diff.txt", ("New-OctopusArtifact",)),
@@ -167,9 +167,9 @@ _SAMPLE: tuple[tuple[str, tuple[str, ...]], ...] = (
     ('fail_step "unhealthy"', ("fail_step",)),
     ("octo pack", ("octo/octopus CLI",)),
     ("octopus deploy", ("octo/octopus CLI",)),
-    ("/usr/bin/octo push --package iris", ("octo/octopus CLI",)),
+    ("/usr/bin/octo push --package vramstoker", ("octo/octopus CLI",)),
     ("true && octopus.exe --version", ("octo/octopus CLI",)),
-    ("$(octo pack --id iris)", ("octo/octopus CLI",)),
+    ("$(octo pack --id vramstoker)", ("octo/octopus CLI",)),
     ("echo ready # #{Octopus.Action.Name} and get_octopusvariable stay in this comment", ()),
 )
 
@@ -188,7 +188,7 @@ def test_the_check_names_file_line_and_construct_for_the_pr_150_prelude(tmp_path
     assert found == expected, "\n".join(map(str, hits))
     rendered = "\n".join(map(str, hits))
     prelude = next(number for number, (line, _) in enumerate(_SAMPLE, start=1) if 'get_octopusvariable "$v"' in line)
-    package = next(number for number, (line, _) in enumerate(_SAMPLE, start=1) if "iris-src" in line)
+    package = next(number for number, (line, _) in enumerate(_SAMPLE, start=1) if "vramstoker-src" in line)
     approval = next(number for number, (line, _) in enumerate(_SAMPLE, start=1) if line.startswith("#{Octopus.Action["))
     assert f"{script}:{prelude}: Get-OctopusVariable: get_octopusvariable" in rendered
     assert f"{script}:{package}: Octopus.Action...: Octopus.Action" in rendered

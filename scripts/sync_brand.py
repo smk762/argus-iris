@@ -4,7 +4,7 @@
 Same lock as ``.dh-shared.json`` (per-file sha256, plus a set checksum over the sorted
 ``"<hash>  <path>"`` lines). ``vendor/dh/sync-shared.mjs`` is that check for dh-shared, and it
 lives inside the tree it judges, pinned by ``DH_SHARED_CHECKER_SHA256``. This is that check for
-a second directory, ``src/argus_iris/ui/brand``. It also fails when a file is added: the vendored
+a second directory, ``src/vramstoker/ui/brand``. It also fails when a file is added: the vendored
 checker only looks at paths already in its lock.
 
 The dashboard copies five files. ``favicon/`` is flattened because ``index.html`` links
@@ -44,7 +44,7 @@ COPY: dict[str, str] = {
 }
 SOURCE_REPO = "https://github.com/smk762/argus-cortex"
 SOURCE_PATH = "brand/packages/iris"
-DEST = "src/argus_iris/ui/brand"
+DEST = "src/vramstoker/ui/brand"
 LOCK = ".brand.json"
 # sync-shared.mjs hashes these extensions as LF text; everything else is bytes.
 TEXT = re.compile(r"\.(css|js|mjs|ts|mts|html|svg|md|json|webmanifest)$")
@@ -312,7 +312,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Checksum lock for ui/brand, copied from argus-cortex.")
     parser.add_argument("--check", action="store_true", help="fail if ui/brand does not match .brand.json")
     parser.add_argument("--sync", metavar="CORTEX", help="copy brand/packages/iris from this argus-cortex checkout")
-    parser.add_argument("repo", nargs="?", default=".", help="argus-iris checkout (default: .)")
+    parser.add_argument("repo", nargs="?", default=".", help="vramstoker checkout (default: .)")
     args = parser.parse_args(argv)
     if args.check == bool(args.sync):
         parser.error("pass exactly one of --check and --sync")

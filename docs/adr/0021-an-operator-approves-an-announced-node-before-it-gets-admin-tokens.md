@@ -11,7 +11,7 @@ tags: [registry, nodes, security, auth]
 
 ## Context and problem
 
-An agent joins by announcing itself with the agent token (ADR-0008), which every agent shares. Iris then places a
+An agent joins by announcing itself with the agent token (ADR-0008), which every agent shares. Vramstoker then places a
 tenant's residents wherever an agent reports their containers, and sends that tenant's admin token to the ones with
 `admin_auth`. The inventory is the agent's own word. ADR-0012 and ADR-0020 guard names that are already held, and
 neither says what a new name may receive. A diff audit raised this (pack `pack-argus-iris-d1aeaf43a6`).
@@ -49,11 +49,11 @@ this decision count as approved. `tests/test_registry.py` carries it
 - Good: the caller and agent tokens together no longer bring an admin token to a host no operator has seen.
 - Bad: warm and evict fail on a new node's `admin_auth` services until someone approves it. `/registry` and the dashboard
   say so on the node.
-- Bad: a broker with no operator token cannot approve. Such a node has to go in `iris.yaml`.
+- Bad: a broker with no operator token cannot approve. Such a node has to go in `vramstoker.yaml`.
 - Bad: nodes known before the upgrade are trusted as they were. An operator should look through them once, and again
   after a rollback to 0.4.0, which drops the mark from the nodes it saves.
 - Bad: approvals are kept in the state directory. A broker without one forgets them at every restart; its nodes
-  belong in `iris.yaml`.
+  belong in `vramstoker.yaml`.
 - It covers admin tokens only. An unapproved node can still take leases and change a service's id by reporting the same
   container, as before.
 
@@ -64,4 +64,4 @@ When agents hold per-agent credentials, or if unapproved nodes should not take l
 ## Sources
 
 - Pack `pack-argus-iris-d1aeaf43a6`; ADR-0008, ADR-0012, ADR-0015, ADR-0019, ADR-0020.
-- `src/argus_iris/broker/registry.py` (`approve_node`, `node_approved`, `reconcile`).
+- `src/vramstoker/broker/registry.py` (`approve_node`, `node_approved`, `reconcile`).

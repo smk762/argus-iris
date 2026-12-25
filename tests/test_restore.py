@@ -8,8 +8,8 @@ from argus_cortex.gpu_wire import LeaseRelease, LeaseRequest
 from test_evict import SINGGUARD
 from test_policy import make, view
 
-from argus_iris.broker import residency
-from argus_iris.broker.policy import Policy
+from vramstoker.broker import residency
+from vramstoker.broker.policy import Policy
 
 RID = f"rtx4060/ollama/{SINGGUARD}"
 PIN = {"match": {"ollama": "hf.co/inclusionAI/SingGuard-*"}, "keepalive": "always", "enforce": True}
@@ -30,7 +30,7 @@ async def pinned(rule: dict = PIN):
 
 
 def drop(rtx4060) -> None:
-    """Something other than iris unloads SingGuard (a manual unload, a spill test, a restart)."""
+    """Something other than vramstoker unloads SingGuard (a manual unload, a spill test, a restart)."""
     rtx4060.ollama_models.remove(SINGGUARD)
     rtx4060.context.pop(SINGGUARD)
     rtx4060.vram["ollama"] = 300

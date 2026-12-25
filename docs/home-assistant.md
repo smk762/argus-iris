@@ -1,26 +1,26 @@
-# iris in Home Assistant
+# vramstoker in Home Assistant
 
 This page shows how to see your GPUs in Home Assistant, warm or unload a service from an automation, and open the
-iris dashboard from the sidebar, using only what Home Assistant ships with. It needs a few lines of YAML and no
+vramstoker dashboard from the sidebar, using only what Home Assistant ships with. It needs a few lines of YAML and no
 add-on or custom integration. A custom integration that sets this up without YAML is planned
-([#153](https://github.com/smk762/argus-iris/issues/153)).
+([#153](https://github.com/smk762/vramstoker/issues/153)).
 
 ## Where each piece runs
 
 | Piece | Runs on | Notes |
 |---|---|---|
 | **Home Assistant** | Wherever it runs now | It only makes HTTP requests to the broker. |
-| **The broker** (`argus-iris serve`) | Any always-on machine | It needs no GPU. It can be the GPU machine itself, or a Raspberry Pi. |
-| **The agent** (`argus-iris agent`) | Each machine with an NVIDIA GPU | It reads the GPU through the NVIDIA driver. |
+| **The broker** (`vramstoker serve`) | Any always-on machine | It needs no GPU. It can be the GPU machine itself, or a Raspberry Pi. |
+| **The agent** (`vramstoker agent`) | Each machine with an NVIDIA GPU | It reads the GPU through the NVIDIA driver. |
 
 **The agent does not run on Home Assistant OS.** Home Assistant OS ships no NVIDIA driver, so a GPU in that machine
 cannot be read. Put the agent on the machine that has the GPU, as the [README quickstart](../README.md) shows.
 
-A broker started with `IRIS_ZEROCONF=1` on a LAN address advertises itself, and the Home Assistant integration then
+A broker started with `VRAMSTOKER_ZEROCONF=1` on a LAN address advertises itself, and the Home Assistant integration then
 offers it without a typed URL ([operating.md](operating.md)).
 
 Home Assistant must be able to reach the broker's port (8120). The standalone install listens on `127.0.0.1` only,
-so nothing off that machine reaches it: when Home Assistant is on another machine, set `IRIS_BIND=0.0.0.0`
+so nothing off that machine reaches it: when Home Assistant is on another machine, set `VRAMSTOKER_BIND=0.0.0.0`
 in an `.env` file beside `compose.yaml` and run `docker compose up -d` again. Anyone who can
 reach that port can read your GPU state. Changing anything needs the caller token, and that token must travel only
 over TLS or a link you trust (loopback, or a private network you control). Plain HTTP to a LAN bind lets anyone who
@@ -42,45 +42,45 @@ rest:
     scan_interval: 30
     sensor:
       - name: "GPU gpu0 VRAM used"
-        unique_id: iris_gpu0_vram_used
+        unique_id: vramstoker_gpu0_vram_used
         value_template: "{{ (value_json | selectattr('name', 'eq', 'gpu0') | first | default({})).gpu.used_mb }}"
         availability: "{{ (value_json | selectattr('name', 'eq', 'gpu0') | first | default({})).get('gpu') is not none }}"
         unit_of_measurement: MiB
         device_class: data_size
         state_class: measurement
       - name: "GPU gpu0 VRAM free"
-        unique_id: iris_gpu0_vram_free
+        unique_id: vramstoker_gpu0_vram_free
         value_template: "{{ (value_json | selectattr('name', 'eq', 'gpu0') | first | default({})).gpu.free_mb }}"
         availability: "{{ (value_json | selectattr('name', 'eq', 'gpu0') | first | default({})).get('gpu') is not none }}"
         unit_of_measurement: MiB
         device_class: data_size
         state_class: measurement
       - name: "GPU gpu0 loaded"
-        unique_id: iris_gpu0_loaded
+        unique_id: vramstoker_gpu0_loaded
         value_template: >-
           {{ (value_json | selectattr('name', 'eq', 'gpu0') | first | default({})).residents
              | map(attribute='id') | join(', ') or 'nothing' }}
     binary_sensor:
       - name: "GPU gpu0 agent"
-        unique_id: iris_gpu0_agent
+        unique_id: vramstoker_gpu0_agent
         value_template: "{{ (value_json | selectattr('name', 'eq', 'gpu0') | first | default({})).reachable }}"
         device_class: connectivity
   - resource: http://BROKER:8120/queue
     scan_interval: 30
     sensor:
-      - name: "iris queued leases"
-        unique_id: iris_queued_leases
+      - name: "vramstoker queued leases"
+        unique_id: vramstoker_queued_leases
         value_template: "{{ value_json | length }}"
         state_class: measurement
   - resource: http://BROKER:8120/health
     scan_interval: 60
     sensor:
-      - name: "iris active leases"
-        unique_id: iris_active_leases
+      - name: "vramstoker active leases"
+        unique_id: vramstoker_active_leases
         value_template: "{{ value_json.leases.active }}"
         state_class: measurement
-      - name: "iris version"
-        unique_id: iris_version
+      - name: "vramstoker version"
+        unique_id: vramstoker_version
         value_template: "{{ value_json.version }}"
 ```
 
@@ -91,8 +91,8 @@ What you get:
 | `sensor.gpu_gpu0_vram_used`, `sensor.gpu_gpu0_vram_free` | The card's memory in MiB. Unavailable until the agent has answered once. |
 | `sensor.gpu_gpu0_loaded` | What holds VRAM now, as resident ids (`gpu0/ollama/qwen3:8b`), or `nothing`. These ids are what the unload command below takes. |
 | `binary_sensor.gpu_gpu0_agent` | Connected while the broker reaches the GPU machine's agent. |
-| `sensor.iris_queued_leases` | Jobs waiting for VRAM. |
-| `sensor.iris_active_leases` | Jobs waiting or running. |
+| `sensor.vramstoker_queued_leases` | Jobs waiting for VRAM. |
+| `sensor.vramstoker_active_leases` | Jobs waiting or running. |
 
 For a second GPU, repeat the three `gpu0` sensors and the binary sensor under the same `resource` with the other
 node's name. Reading needs no token.
@@ -101,11 +101,11 @@ These sensors poll. A change shows up within `scan_interval` seconds.
 
 ## Warm and unload from an automation
 
-Warming and unloading change what is on the GPU, so they need the broker's caller token. `argus-iris token` prints
+Warming and unloading change what is on the GPU, so they need the broker's caller token. `vramstoker token` prints
 it ([operating.md "Tokens"](operating.md#tokens)). Put it in `secrets.yaml`, with the word `Bearer` in front:
 
 ```yaml
-iris_bearer: "Bearer PASTE-THE-CALLER-TOKEN-HERE"
+vramstoker_bearer: "Bearer PASTE-THE-CALLER-TOKEN-HERE"
 ```
 
 Then in `configuration.yaml`. These send the token to the broker's address. Keep `http://` only when nobody else can
@@ -114,18 +114,18 @@ in front of the broker and use its `https://` URL.
 
 ```yaml
 rest_command:
-  iris_warm:
+  vramstoker_warm:
     url: "http://BROKER:8120/services/{{ service }}/warm"
     method: post
     timeout: 120
     headers:
-      authorization: !secret iris_bearer
-  iris_evict:
+      authorization: !secret vramstoker_bearer
+  vramstoker_evict:
     url: "http://BROKER:8120/residents/{{ resident }}/evict"
     method: post
     timeout: 120
     headers:
-      authorization: !secret iris_bearer
+      authorization: !secret vramstoker_bearer
 ```
 
 `service` is a service id from the dashboard's Services tab (`ollama`, `comfyui`). `resident` is a resident id from
@@ -142,16 +142,16 @@ automation:
         entity_id: binary_sensor.gaming_pc
         to: "on"
     actions:
-      - action: rest_command.iris_evict
+      - action: rest_command.vramstoker_evict
         data:
           resident: gpu0/comfyui
-        response_variable: iris
-      - if: "{{ iris.status != 200 }}"
+        response_variable: vramstoker
+      - if: "{{ vramstoker.status != 200 }}"
         then:
           - action: persistent_notification.create
             data:
-              title: "iris did not unload ComfyUI"
-              message: "{{ iris.status }}: {{ iris.content.detail }}"
+              title: "vramstoker did not unload ComfyUI"
+              message: "{{ vramstoker.status }}: {{ vramstoker.content.detail }}"
 ```
 
 The broker's answers:
@@ -183,7 +183,7 @@ The dashboard's own warm and unload buttons ask for the caller token once per br
 Many installs keep Home Assistant on an IoT VLAN or a separate subnet, with the GPU machines elsewhere. That works,
 but four things that are automatic on one flat LAN need a hand.
 
-**One broker per fleet.** Use the [Home Assistant add-on](https://github.com/smk762/argus-iris-homeassistant) *or* a
+**One broker per fleet.** Use the [Home Assistant add-on](https://github.com/smk762/vramstoker-homeassistant) *or* a
 broker you already run, never both over the same agents. Two brokers do not share leases: each admits work against the
 same VRAM without knowing what the other granted, and each may unload a model the other is counting on. If a broker
 already runs on the LAN, give the integration its URL and skip the add-on.
@@ -194,7 +194,7 @@ already runs on the LAN, give the integration its URL and skip the add-on.
 |---|---|---|---|
 | Home Assistant | the broker | 8120, or 443 on a TLS proxy in front of it | always: the integration reads and acts over HTTP |
 | the broker | each agent | 9110 | always: the broker polls every agent |
-| each agent | the broker | 8120 | only for agents that announce themselves (`IRIS_BROKER_URL`, the **Connect** command) |
+| each agent | the broker | 8120 | only for agents that announce themselves (`VRAMSTOKER_BROKER_URL`, the **Connect** command) |
 | your browser | the broker, or its proxy | 8120 or 443 | only for the dashboard as a **Webpage** card |
 
 With a broker on the GPU side, Home Assistant needs one rule: to the broker's port. With the add-on, the broker sits on
@@ -205,12 +205,12 @@ layout the simpler one.
 
 **Prefer TLS across the boundary.** Reading needs no token, so a plain `http://BROKER:8120` rule is enough for sensors.
 The caller token, which warm and unload need, should cross the VLAN only inside TLS: point Home Assistant at a reverse
-proxy (`https://iris.example.lan`, say) and allow port 443 to the proxy instead of 8120 to the broker. The rule then
-reaches every site that proxy serves, not only iris; give the proxy a host of its own or an allowlist by source if
+proxy (`https://vramstoker.example.lan`, say) and allow port 443 to the proxy instead of 8120 to the broker. The rule then
+reaches every site that proxy serves, not only vramstoker; give the proxy a host of its own or an allowlist by source if
 that matters. Home Assistant must also resolve the name, so check it from Home Assistant's own shell
-(`nslookup iris.example.lan`) when your DNS answers differently per VLAN.
+(`nslookup vramstoker.example.lan`) when your DNS answers differently per VLAN.
 
-**Discovery does not cross VLANs.** Zeroconf (`IRIS_ZEROCONF=1`) is multicast DNS, which a router does not forward
+**Discovery does not cross VLANs.** Zeroconf (`VRAMSTOKER_ZEROCONF=1`) is multicast DNS, which a router does not forward
 between subnets unless it runs an mDNS repeater (sometimes called mDNS reflector or Bonjour gateway). Without one,
 Home Assistant never offers the broker by itself: add the integration and type the URL.
 

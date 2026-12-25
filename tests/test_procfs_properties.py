@@ -13,8 +13,8 @@ import pytest
 from hypothesis import example, given
 from hypothesis import strategies as st
 
-from argus_iris.agent import procfs
-from argus_iris.models import MIB
+from vramstoker.agent import procfs
+from vramstoker.models import MIB
 
 text = st.text(max_size=200)
 hex64 = st.text("0123456789abcdef", min_size=64, max_size=64)

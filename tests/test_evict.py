@@ -10,11 +10,11 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from argus_iris.broker.actions import ActionError, _freed, evict_resident, set_keep_alive
-from argus_iris.broker.config import BrokerConfig
-from argus_iris.broker.state import Broker
-from argus_iris.models import ContainerMemory, GpuInfo, GpuProcess, NodeSnapshot, NodeState, Resident, ResidentSource
-from argus_iris.server.app import create_app
+from vramstoker.broker.actions import ActionError, _freed, evict_resident, set_keep_alive
+from vramstoker.broker.config import BrokerConfig
+from vramstoker.broker.state import Broker
+from vramstoker.models import ContainerMemory, GpuInfo, GpuProcess, NodeSnapshot, NodeState, Resident, ResidentSource
+from vramstoker.server.app import create_app
 
 T0 = datetime(2026, 11, 16, tzinfo=UTC)
 MIB = 1024**2
@@ -72,10 +72,10 @@ class World:
         self.generate_fails = False
         self.comfy_queue = 0
         self.busy: dict[str, int] = {}
-        self.busy_on_post: dict[str, int] = {}  # work that arrives between iris's health read and its POST
+        self.busy_on_post: dict[str, int] = {}  # work that arrives between vramstoker's health read and its POST
         self.residual = {"whisper": 94}  # CUDA context left behind after an unload
         self.loaded_mb = {"xtts": 2400, "whisper": 1500}  # what /admin/wake loads
-        self.loads_on_post: dict[str, int] = {}  # a request reloads the model (MB) just as iris's call lands
+        self.loads_on_post: dict[str, int] = {}  # a request reloads the model (MB) just as vramstoker's call lands
         self.frees_memory = True
         self.anon: dict[str, int] = {}  # container -> cgroup anon MB, as the agent reports it
         self.calls: list[str] = []
@@ -230,7 +230,7 @@ async def test_busy_is_refused_and_nothing_is_done(setup):
     assert err.value.status == 409 and world.calls == []  # known busy from /health: not even asked
 
     world.busy.clear()
-    world.busy_on_post["xtts"] = 1  # work arrives after iris read /health: the service answers 409 itself
+    world.busy_on_post["xtts"] = 1  # work arrives after vramstoker read /health: the service answers 409 itself
     with pytest.raises(ActionError) as err:
         await evict_resident(broker, "rtx4060/xtts")
     assert err.value.status == 409 and "1 running" in str(err.value)

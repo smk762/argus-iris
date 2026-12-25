@@ -11,7 +11,7 @@ tags: [leases, scheduling, preemption]
 
 ## Context and problem
 
-iris asked a granted lease to yield only when it was stalled ([ADR-0006](0006-a-heartbeat-proves-liveness-not-work.md)).
+vramstoker asked a granted lease to yield only when it was stalled ([ADR-0006](0006-a-heartbeat-proves-liveness-not-work.md)).
 A busy `batch` or `background` lease was never asked, however long it ran and whatever queued behind it, so a multi-day
 background bake could hold a node against an interactive request (#195). `DESIGN.md` "Scheduling" planned cooperative
 preemption with a `yield_grace`.
@@ -21,7 +21,7 @@ preemption with a `yield_grace`.
 - A CUDA kernel cannot be stopped safely; the client releases at its next safe point (`DESIGN.md` "Scheduling").
 - Actions ship report-only first ([ADR-0002](0002-every-action-ships-report-only-first.md), #195).
 - "Busy" stays `queued`, never a 4xx ([ADR-0003](0003-busy-is-queued-never-a-4xx.md)).
-- Ending a lease is the most disruptive thing iris does to a caller (ADR-0006).
+- Ending a lease is the most disruptive thing vramstoker does to a caller (ADR-0006).
 - Releasing a lease does not free the model its service keeps loaded (#195).
 
 ## Considered options
@@ -33,7 +33,7 @@ preemption with a `yield_grace`.
 ## Decision
 
 `LeaseBook` acts only with `admission: enforce` and `preempt_by_priority: true` (default `false`). Otherwise it logs
-`lease_would_yield` and counts `iris_lease_preemptions{outcome="would_ask"}`; in `observe`, where nothing queues, that
+`lease_would_yield` and counts `vramstoker_lease_preemptions{outcome="would_ask"}`; in `observe`, where nothing queues, that
 is for a grant that fit nowhere and had nothing to evict.
 
 - Asked only for a queued lease that neither fits nor has an eviction plan: preemptible leases of a lower class than
@@ -57,7 +57,7 @@ is for a grant that fit nowhere and had nothing to evict.
 - Good: background work can run on idle capacity and give it back.
 - Bad: under steady `interactive` demand a `batch` or `background` lease can now wait indefinitely, and so can a
   `background` one under steady `batch` demand.
-- Bad: footprints are declared, not learned, so iris can ask one lease too few (it asks again) or one too many.
+- Bad: footprints are declared, not learned, so vramstoker can ask one lease too few (it asks again) or one too many.
 - Bad: a client that ignores the request keeps using memory after its lease ends; the waiter stays `queued` until NVML
   shows it free.
 - Bad: a model the yielded lease leaves loaded is evicted only after `admission_min_idle_s`.
@@ -69,4 +69,4 @@ footprints exist.
 
 ## Sources
 
-- smk762/argus-iris#195; `DESIGN.md` "Scheduling"; argus-atlas#54 (the client side).
+- smk762/vramstoker#195; `DESIGN.md` "Scheduling"; argus-atlas#54 (the client side).

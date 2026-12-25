@@ -1,6 +1,6 @@
 """A probe hint round-trips through its wire form: what the broker sends as ``try`` parses back."""
 
-from argus_iris.broker.probe import Hint, ProbeResult
+from vramstoker.broker.probe import Hint, ProbeResult
 
 
 def test_hint_round_trips_through_its_alias():

@@ -14,11 +14,11 @@ from test_admission import World, config, node, res
 from test_leases import CONFIG
 from test_leases import node as lease_node
 
-from argus_iris.broker.config import BrokerConfig
-from argus_iris.broker.leases import PREEMPT_REASON
-from argus_iris.broker.state import Broker
-from argus_iris.models import ResidentSource
-from argus_iris.server.app import create_app
+from vramstoker.broker.config import BrokerConfig
+from vramstoker.broker.leases import PREEMPT_REASON
+from vramstoker.broker.state import Broker
+from vramstoker.models import ResidentSource
+from vramstoker.server.app import create_app
 
 
 def world(**over) -> World:
@@ -180,7 +180,7 @@ def test_past_the_grace_a_lease_is_not_ended_while_that_would_not_make_room():
     held = bake(w, vram=3000)
     rec = waiter(w, vram=5000)
     beat(w, held)
-    # Something iris cannot evict grows beside the holder, whose own 3000 MB NVML does tie to it.
+    # Something vramstoker cannot evict grows beside the holder, whose own 3000 MB NVML does tie to it.
     own = res("rtx4060", "bake", 3000, source=ResidentSource.PROCESS).model_copy(update={"tenant": "argus-atlas"})
     other = res("rtx4060", "game", 5000, source=ResidentSource.PROCESS)
     w.nodes["rtx4060"] = node("rtx4060", 0, [own, other])
@@ -421,4 +421,4 @@ def test_waiting_for_a_yield_is_never_a_4xx(monkeypatch):
     reply = client.post(f"/leases/{held['lease_id']}/heartbeat", json={})
     assert (reply.status_code, reply.json()["yield_requested"]) == (200, True)
     assert client.get(f"/leases/{response.json()['lease_id']}").status_code == 200
-    assert 'iris_lease_preemptions_total{node="rtx4060",outcome="asked"} 1.0' in client.get("/metrics").text
+    assert 'vramstoker_lease_preemptions_total{node="rtx4060",outcome="asked"} 1.0' in client.get("/metrics").text

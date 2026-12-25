@@ -14,7 +14,7 @@ tags: [security, auth, home-assistant, dashboard]
 The Home Assistant add-on puts the dashboard in Home Assistant's sidebar through the Supervisor's ingress proxy, under
 a path prefix (`/api/hassio_ingress/<token>/`). It was decided on 2026-12-13 that the add-on runs a small proxy that
 accepts only the Supervisor and adds the broker's bearer tokens, so the broker's token rules do not change
-(smk762/argus-iris#153, decision 4).
+(smk762/vramstoker#153, decision 4).
 
 Read from the Supervisor's and Home Assistant core's ingress sources on 2026-12-14: both proxies pass `Host`, `Origin`
 and `Authorization` through unchanged, add `X-Ingress-Path` and `X-Forwarded-Host`, and stream a `text/event-stream`
@@ -30,26 +30,26 @@ not:
 ## Decision drivers
 
 - Warm, evict and Manage must work under ingress without the user editing `trusted_origins`, and without opening the
-  guard to every origin (smk762/argus-iris#156).
-- Nothing changes for a broker that does not opt in (smk762/argus-iris#153, "Constraint").
-- The flag must grant nothing: a write without a valid token is still a 401 (smk762/argus-iris#156).
+  guard to every origin (smk762/vramstoker#156).
+- Nothing changes for a broker that does not opt in (smk762/vramstoker#153, "Constraint").
+- The flag must grant nothing: a write without a valid token is still a 401 (smk762/vramstoker#156).
 - The host name cannot be listed ahead of time: the add-on does not know what the user calls Home Assistant.
 
 ## Considered options
 
-1. **One opt-in, `IRIS_INGRESS=1`, set only by the add-on.** Same-host writes pass the guard under any host name, and
+1. **One opt-in, `VRAMSTOKER_INGRESS=1`, set only by the add-on.** Same-host writes pass the guard under any host name, and
    `/health` says `ingress: true` so the dashboard does not prompt.
 2. **The add-on's proxy strips `Origin`.** The broker would need no change, but it would then see every ingress write
    as a non-browser one, and a write from another site would pass too. Rejected: it removes the check instead of
    narrowing it.
 3. **The add-on writes Home Assistant's address into `trusted_origins`.** Rejected: the add-on cannot know every name
    and port a user reaches Home Assistant by (LAN name, IP, remote access), and they change.
-4. **Treat an ingress request as authenticated**, with no token. Rejected on 2026-12-13 (smk762/argus-iris#153,
+4. **Treat an ingress request as authenticated**, with no token. Rejected on 2026-12-13 (smk762/vramstoker#153,
    decision 4): it would move the boundary from the token to a header anyone reaching port 8120 can send.
 
 ## Decision
 
-`IRIS_INGRESS` (`config.ingress()`), off by default, does two things in `server/app.py`:
+`VRAMSTOKER_INGRESS` (`config.ingress()`), off by default, does two things in `server/app.py`:
 
 - `same_host_allowed` wraps the write guard: a write whose `Origin` host and port equal `Host` or `X-Forwarded-Host`
   passes, whatever the name. Every other origin is refused as before.
@@ -73,10 +73,10 @@ absolute URL.
 - Bad: with the flag on, the write guard no longer stops a DNS-rebinding page by itself; the token does. A broker
   with the flag on and its tokens unset has its write routes closed (403), so there is no state where the flag opens
   a route.
-- Bad: someone could set `IRIS_INGRESS=1` on a broker with no proxy in front. The dashboard then never asks for a
+- Bad: someone could set `VRAMSTOKER_INGRESS=1` on a broker with no proxy in front. The dashboard then never asks for a
   token and its buttons answer 401 until one is typed after the first failure.
 - Bad: what the proxies forward was read from source, not measured on a running Home Assistant OS. The add-on's own
-  tests (smk762/argus-iris-homeassistant#3) are where that is confirmed.
+  tests (smk762/vramstoker-homeassistant#3) are where that is confirmed.
 
 ## When to revisit
 
@@ -85,8 +85,8 @@ logins of its own (ADR-0014 "When to revisit").
 
 ## Sources
 
-- smk762/argus-iris#153, smk762/argus-iris#156.
+- smk762/vramstoker#153, smk762/vramstoker#156.
 - home-assistant/supervisor `supervisor/api/ingress.py`, home-assistant/core
   `homeassistant/components/hassio/ingress.py` and `http.py` (`should_compress`), read 2026-12-14.
 - argus-cortex `src/argus_cortex/server.py` (`cross_site_refuse`).
-- `src/argus_iris/server/app.py`, `src/argus_iris/ui/token.js`, `tests/test_ingress.py`.
+- `src/vramstoker/server/app.py`, `src/vramstoker/ui/token.js`, `tests/test_ingress.py`.

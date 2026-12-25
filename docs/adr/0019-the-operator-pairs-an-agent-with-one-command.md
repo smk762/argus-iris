@@ -4,7 +4,7 @@ date: 2026-12-16
 deciders: [smk762]
 supersedes: []
 superseded-by: []
-amends: [15]  # ADR-0015's "iris sends an operator's entry no agent token" no longer keeps a generated token from the operator
+amends: [15]  # ADR-0015's "vramstoker sends an operator's entry no agent token" no longer keeps a generated token from the operator
 tags: [security, auth, agent, dashboard, home-assistant]
 ---
 
@@ -12,14 +12,14 @@ tags: [security, auth, agent, dashboard, home-assistant]
 
 ## Context and problem
 
-A GPU machine joins iris by running an agent that announces itself (`POST /nodes`), and that needs the agent token on
+A GPU machine joins vramstoker by running an agent that announces itself (`POST /nodes`), and that needs the agent token on
 both sides. A standalone broker and the Home Assistant add-on generate their caller and operator tokens (ADR-0014) but
 had no agent token, so they refused every announcement. The dashboard listed env vars to fill in by hand, and under
 ingress it gave Home Assistant's address as the broker's. #158 asks for a single command to copy.
 
 ## Decision drivers
 
-- One copy and one paste on the GPU machine, for someone who installed iris from Home Assistant (#153).
+- One copy and one paste on the GPU machine, for someone who installed vramstoker from Home Assistant (#153).
 - No caller or operator token in the command, and no token at all unless the user chooses it (#158).
 - Nothing changes for a broker nobody pairs an agent with (#153, "Constraint").
 - A secret an operator already shares between agents must not become readable over HTTP.
@@ -38,7 +38,7 @@ ingress it gave Home Assistant's address as the broker's. #158 asks for a single
 
 `POST /operator/pairing` needs the operator token and answers `{source, token}`, uncached:
 
-- With `IRIS_GENERATE_CALLER_TOKEN=1`, a state directory and no agent token, the broker makes one in
+- With `VRAMSTOKER_GENERATE_CALLER_TOKEN=1`, a state directory and no agent token, the broker makes one in
   `<state_dir>/agent-token` (mode 600, the same checks as ADR-0014) and uses it at once. Later starts read it.
 - A token the broker generated is returned. One from the environment or a token file is not: `source` is
   `environment` and `token` is null. The page then asks for it to be pasted.
@@ -80,4 +80,4 @@ When agents get a credential each, or the management interface adds logins (ADR-
 ## Sources
 
 - ADR-0004, ADR-0011, ADR-0012, ADR-0014, ADR-0015, ADR-0017; #153, #158.
-- `src/argus_iris/broker/caller_token.py` (`pairing_token`), `src/argus_iris/ui/pair.js`, `tests/test_pairing.py`.
+- `src/vramstoker/broker/caller_token.py` (`pairing_token`), `src/vramstoker/ui/pair.js`, `tests/test_pairing.py`.

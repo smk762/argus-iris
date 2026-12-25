@@ -29,14 +29,14 @@ test:  ## Run the test suite
 	$(UV) run --no-sync pytest --tb=short -q -n $(TEST_WORKERS)
 
 schema:  ## Regenerate the committed read-surface-schema.json (tests fail when it is stale)
-	$(UV) run --no-sync python -c "from pathlib import Path; from argus_iris.read_surface import READ_SCHEMA_FILE, read_surface_schema; Path(READ_SCHEMA_FILE).write_text(read_surface_schema(), encoding='utf-8')"
+	$(UV) run --no-sync python -c "from pathlib import Path; from vramstoker.read_surface import READ_SCHEMA_FILE, read_surface_schema; Path(READ_SCHEMA_FILE).write_text(read_surface_schema(), encoding='utf-8')"
 
 ui-properties:  ## Bombadil explores the dashboard on a seeded broker (needs node and Chrome; TIME_LIMIT=60s per mode)
 	cd tests/bombadil && npm ci --no-audit --no-fund
 	tests/bombadil/run.sh
 
 dh-shared:  ## Fail if vendor/dh no longer matches .dh-shared.json
-	node src/argus_iris/ui/vendor/dh/sync-shared.mjs --check . --against https://dragonhound.dev/brand/v1/manifest.json --allow-outdated
+	node src/vramstoker/ui/vendor/dh/sync-shared.mjs --check . --against https://dragonhound.dev/brand/v1/manifest.json --allow-outdated
 
 brand:  ## Fail if ui/brand no longer matches .brand.json
 	python3 scripts/sync_brand.py --check .
@@ -49,4 +49,4 @@ build:  ## Build sdist + wheel
 	$(UV) build
 
 clean:  ## Remove build + cache artifacts
-	rm -rf dist build .venv *.egg-info .pytest_cache .ruff_cache src/argus_iris/_version.py
+	rm -rf dist build .venv *.egg-info .pytest_cache .ruff_cache src/vramstoker/_version.py

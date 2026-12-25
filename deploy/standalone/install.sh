@@ -1,21 +1,21 @@
 #!/bin/sh
-# Installs iris from the published image, or joins this GPU machine to a broker you already run.
+# Installs vramstoker from the published image, or joins this GPU machine to a broker you already run.
 #
-#   sh install.sh                  broker, dashboard and (with an NVIDIA GPU) its agent, in ~/iris
+#   sh install.sh                  broker, dashboard and (with an NVIDIA GPU) its agent, in ~/vramstoker
 #   sh install.sh agent --broker http://HOST:8120 --token TOKEN        another GPU machine
 #
 # Options:  --lan / --local   let other machines reach the broker, or not (asked when neither is given)
 #           --broker-only     no agent here
-#           --dir DIR         where the files go (default ~/iris)
+#           --dir DIR         where the files go (default ~/vramstoker)
 #           --address IP      this machine's address, as other machines reach it
 #           --node NAME       agent mode: the node name (default: this machine's host name)
 #
-# Running it again keeps your iris.yaml, policy.yaml and .env, and updates the containers.
+# Running it again keeps your vramstoker.yaml, policy.yaml and .env, and updates the containers.
 # It installs no drivers and changes nothing outside DIR and Docker.
 set -eu
 
-BASE_URL=${IRIS_BASE_URL:-https://raw.githubusercontent.com/smk762/argus-iris/main/deploy/standalone}
-IMAGE_REPO=ghcr.io/smk762/argus-iris
+BASE_URL=${VRAMSTOKER_BASE_URL:-https://raw.githubusercontent.com/smk762/vramstoker/main/deploy/standalone}
+IMAGE_REPO=ghcr.io/smk762/vramstoker
 TOOLKIT_URL=https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html
 
 say() { printf '%s\n' "$*"; }
@@ -77,7 +77,7 @@ wait_for() { # URL [TEXT]: until it answers, with TEXT in the answer
     tries=0
     until curl -fsS -m 3 "$1" 2>/dev/null | grep -q "${2:-.}"; do
         tries=$((tries + 1))
-        [ "$tries" -lt "${IRIS_WAIT_TRIES:-60}" ] || return 1
+        [ "$tries" -lt "${VRAMSTOKER_WAIT_TRIES:-60}" ] || return 1
         sleep 1
     done
 }
@@ -91,15 +91,15 @@ install_agent() {
     curl -fsS -m 5 "$broker/health" >/dev/null 2>&1 ||
         die "cannot reach the broker at $broker. Was it installed with --lan, and does its firewall allow the port?"
 
-    name=${IRIS_AGENT_NAME:-iris-agent}
-    port=${IRIS_AGENT_PORT:-9110}
+    name=${VRAMSTOKER_AGENT_NAME:-vramstoker-agent}
+    port=${VRAMSTOKER_AGENT_PORT:-9110}
     if docker container inspect "$name" >/dev/null 2>&1; then
         die "a container called $name already exists here, so this machine has an agent already.
 An agent reports to one broker: two brokers would hand out the same VRAM.
 To update that agent, or to move this machine to $broker: docker rm -f $name, then run this again."
     fi
     if listening "$port"; then
-        die "port $port is in use here: another iris agent? One machine needs only one."
+        die "port $port is in use here: another vramstoker agent? One machine needs only one."
     fi
 
     if [ -z "$node" ]; then
@@ -129,13 +129,13 @@ at an old address, forget it first on the dashboard's Manage tab."
 
     # The agent runs the broker's release. `latest` may be another one, so it is never a silent stand-in for a version
     # that could not be read (no reply, or a development build's version).
-    tag=${IRIS_TAG:-}
+    tag=${VRAMSTOKER_TAG:-}
     if [ -z "$tag" ]; then
         health=$(curl -fsS -m 5 "$broker/health") || die "cannot read the broker's version from $broker/health.
-Set IRIS_TAG to the image tag the agent should run (the broker's release)."
+Set VRAMSTOKER_TAG to the image tag the agent should run (the broker's release)."
         tag=$(printf '%s' "$health" | sed -n 's/.*"version": *"\([0-9]*\.[0-9]*\.[0-9]*\)".*/\1/p')
         [ -n "$tag" ] || die "the broker at $broker does not say which release it runs.
-Set IRIS_TAG to the image tag the agent should run (the broker's release)."
+Set VRAMSTOKER_TAG to the image tag the agent should run (the broker's release)."
     fi
     image=$IMAGE_REPO:$tag
     check_gpu_in_docker "$image"
@@ -143,32 +143,32 @@ Set IRIS_TAG to the image tag the agent should run (the broker's release)."
     # The token goes in on standard input and stays in a volume, so `docker inspect` does not show it (ADR-0029).
     secrets=$name-token
     status=0
-    docker run --rm "$image" argus-iris agent-token --help >/dev/null 2>&1 || status=$?
+    docker run --rm "$image" vramstoker agent-token --help >/dev/null 2>&1 || status=$?
     case $status in 0 | 2) ;; *) die "could not run $image (docker run exited $status)" ;; esac
     if [ "$status" = 0 ]; then # 2: no such command, a release from before it
         printf '%s\n' "$token" | docker run --rm -i --user root --cap-drop ALL --network none \
-            -v "$secrets:/etc/argus/iris-agent" "$image" argus-iris agent-token >/dev/null ||
+            -v "$secrets:/etc/vramstoker-agent" "$image" vramstoker agent-token >/dev/null ||
             die "could not save the agent token in the Docker volume $secrets"
-        set -- -v "$secrets:/etc/argus/iris-agent:ro" -e IRIS_AGENT_TOKEN_FILE=/etc/argus/iris-agent/token
+        set -- -v "$secrets:/etc/vramstoker-agent:ro" -e VRAMSTOKER_AGENT_TOKEN_FILE=/etc/vramstoker-agent/token
     else
         say "This broker's release keeps the agent token in the container's environment (docker inspect shows it)."
         say "To change that, update the broker, remove this agent (docker rm -f $name) and run this again."
-        set -- -e IRIS_AGENT_TOKEN
+        set -- -e VRAMSTOKER_AGENT_TOKEN
     fi
     # The same container the dashboard's "Add a GPU host" command starts (ui/pair.js). The port is published on one
     # address only: the agent holds the Docker socket.
     say "Starting the agent as $node, listening on $address:$port only."
-    IRIS_AGENT_TOKEN=$token docker run -d --name "$name" --restart unless-stopped \
+    VRAMSTOKER_AGENT_TOKEN=$token docker run -d --name "$name" --restart unless-stopped \
         --user root --gpus all --pid host --cgroupns host \
         --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges \
         -p "$address:$port:9110" \
         -v /var/run/docker.sock:/var/run/docker.sock -v /sys/fs/cgroup:/sys/fs/cgroup:ro \
         -e NVIDIA_DRIVER_CAPABILITIES=utility,compute \
-        -e "IRIS_AGENT_NODE=$node" \
+        -e "VRAMSTOKER_AGENT_NODE=$node" \
         "$@" \
-        -e "IRIS_BROKER_URL=$broker" \
-        -e "IRIS_AGENT_URL=$agent_url" \
-        "$image" argus-iris agent >/dev/null || {
+        -e "VRAMSTOKER_BROKER_URL=$broker" \
+        -e "VRAMSTOKER_AGENT_URL=$agent_url" \
+        "$image" vramstoker agent >/dev/null || {
         docker rm -f "$name" >/dev/null 2>&1 || true
         docker volume rm "$secrets" >/dev/null 2>&1 || true
         die "Docker could not start the agent (see above). Is $address one of this machine's addresses?"
@@ -196,30 +196,30 @@ fetch() { # NAME: to NAME.new, so a download cut short leaves nothing in place
     curl -fsSL "$BASE_URL/$1" -o "$1.new" || die "could not download $1"
 }
 
-fresh_config() { # AGENT_PORT: write an iris.yaml that fits this machine
+fresh_config() { # AGENT_PORT: write an vramstoker.yaml that fits this machine
     if [ "$with_agent" = no ]; then
-        printf '%s\n' "$BROKER_ONLY_CONFIG" >iris.yaml
+        printf '%s\n' "$BROKER_ONLY_CONFIG" >vramstoker.yaml
         return
     fi
-    fetch iris.yaml
-    sed "s|http://127.0.0.1:9110|http://127.0.0.1:$1|" iris.yaml.new >iris.yaml.fit
-    mv iris.yaml.fit iris.yaml.new
+    fetch vramstoker.yaml
+    sed "s|http://127.0.0.1:9110|http://127.0.0.1:$1|" vramstoker.yaml.new >vramstoker.yaml.fit
+    mv vramstoker.yaml.fit vramstoker.yaml.new
     found=0
     for probe in ollama:11434 comfyui:8188; do
         if curl -s -m 2 -o /dev/null "http://127.0.0.1:${probe#*:}/" 2>/dev/null; then
             say "Found ${probe%:*} on port ${probe#*:}."
             found=$((found + 1))
         else
-            sed "/id: ${probe%:*},/d" iris.yaml.new >iris.yaml.tmp
-            mv iris.yaml.tmp iris.yaml.new
+            sed "/id: ${probe%:*},/d" vramstoker.yaml.new >vramstoker.yaml.tmp
+            mv vramstoker.yaml.tmp vramstoker.yaml.new
         fi
     done
     if [ "$found" = 0 ]; then
-        sed 's/^services:$/services: []/' iris.yaml.new >iris.yaml.tmp
-        mv iris.yaml.tmp iris.yaml.new
+        sed 's/^services:$/services: []/' vramstoker.yaml.new >vramstoker.yaml.tmp
+        mv vramstoker.yaml.tmp vramstoker.yaml.new
         say "No Ollama or ComfyUI is running here. Add services later in the dashboard's Manage tab."
     fi
-    mv iris.yaml.new iris.yaml
+    mv vramstoker.yaml.new vramstoker.yaml
 }
 
 install_broker() {
@@ -231,24 +231,24 @@ install_broker() {
     cd "$dir"
     [ ! -e .git ] || die "$dir is a git checkout: pick another directory with --dir"
 
-    [ "$broker_only" = no ] || remember IRIS_AGENT off
+    [ "$broker_only" = no ] || remember VRAMSTOKER_AGENT off
     with_agent=no
-    if [ "$(setting IRIS_AGENT on)" != off ]; then
+    if [ "$(setting VRAMSTOKER_AGENT on)" != off ]; then
         if has_gpu; then
             with_agent=yes
         else
             say "No NVIDIA GPU here: installing the broker and dashboard only."
         fi
     fi
-    if [ "$with_agent" = yes ] && docker container inspect "${IRIS_AGENT_NAME:-iris-agent}" >/dev/null 2>&1; then
-        die "this machine already has an agent (${IRIS_AGENT_NAME:-iris-agent}), which reports to another broker.
-Use that broker, or remove it (docker rm -f ${IRIS_AGENT_NAME:-iris-agent}), or add --broker-only."
+    if [ "$with_agent" = yes ] && docker container inspect "${VRAMSTOKER_AGENT_NAME:-vramstoker-agent}" >/dev/null 2>&1; then
+        die "this machine already has an agent (${VRAMSTOKER_AGENT_NAME:-vramstoker-agent}), which reports to another broker.
+Use that broker, or remove it (docker rm -f ${VRAMSTOKER_AGENT_NAME:-vramstoker-agent}), or add --broker-only."
     fi
 
-    tag=$(setting IRIS_TAG latest)
+    tag=$(setting VRAMSTOKER_TAG latest)
     [ "$with_agent" = no ] || check_gpu_in_docker "$IMAGE_REPO:$tag"
-    port=$(setting IRIS_PORT 8120)
-    agent_port=$(setting IRIS_AGENT_PORT 9110)
+    port=$(setting VRAMSTOKER_PORT 8120)
+    agent_port=$(setting VRAMSTOKER_AGENT_PORT 9110)
 
     fetch compose.yaml
     if [ -f compose.yaml ] && ! cmp -s compose.yaml compose.yaml.new; then
@@ -258,28 +258,28 @@ Use that broker, or remove it (docker rm -f ${IRIS_AGENT_NAME:-iris-agent}), or 
     mv compose.yaml.new compose.yaml
     ours=$(docker compose ps -q broker 2>/dev/null || true)
     if [ -z "$ours" ] && listening "$port"; then
-        die "port $port is already in use: is iris installed here another way? Stop it, or set IRIS_PORT."
+        die "port $port is already in use: is vramstoker installed here another way? Stop it, or set VRAMSTOKER_PORT."
     fi
     if [ ! -f policy.yaml ]; then
         fetch policy.yaml
         mv policy.yaml.new policy.yaml
     fi
     # A broker-only file this script wrote, on a machine that can now run an agent, is written again.
-    if [ "$with_agent" = yes ] && [ -f iris.yaml ] && [ "$(cat iris.yaml)" = "$BROKER_ONLY_CONFIG" ]; then
-        rm iris.yaml
+    if [ "$with_agent" = yes ] && [ -f vramstoker.yaml ] && [ "$(cat vramstoker.yaml)" = "$BROKER_ONLY_CONFIG" ]; then
+        rm vramstoker.yaml
     fi
-    if [ ! -f iris.yaml ]; then
+    if [ ! -f vramstoker.yaml ]; then
         fresh_config "$agent_port"
-    elif [ "$with_agent" = yes ] && grep -q '^nodes: *{}' iris.yaml; then
-        say "Your iris.yaml has no nodes, so no agent is started here. Add gpu0 as deploy/standalone/iris.yaml does."
+    elif [ "$with_agent" = yes ] && grep -q '^nodes: *{}' vramstoker.yaml; then
+        say "Your vramstoker.yaml has no nodes, so no agent is started here. Add gpu0 as deploy/standalone/vramstoker.yaml does."
         with_agent=no
     elif [ "$with_agent" = yes ]; then
-        sed "s|\(agent_url: http://127.0.0.1:\)[0-9]*|\1$agent_port|" iris.yaml >iris.yaml.new
-        cat iris.yaml.new >iris.yaml
-        rm iris.yaml.new
+        sed "s|\(agent_url: http://127.0.0.1:\)[0-9]*|\1$agent_port|" vramstoker.yaml >vramstoker.yaml.new
+        cat vramstoker.yaml.new >vramstoker.yaml
+        rm vramstoker.yaml.new
     fi
 
-    bind=$(setting IRIS_BIND "")
+    bind=$(setting VRAMSTOKER_BIND "")
     chosen=$expose
     if [ "$expose" = yes ]; then
         bind=0.0.0.0
@@ -297,23 +297,23 @@ Use that broker, or remove it (docker rm -f ${IRIS_AGENT_NAME:-iris-agent}), or 
             case $answer in [Yy]*) bind=0.0.0.0 ;; esac
         fi
     fi
-    remember IRIS_BIND "$bind"
+    remember VRAMSTOKER_BIND "$bind"
     # Advertised, Home Assistant finds the broker itself. A value you set stays until you choose --lan or --local.
-    if [ -n "$chosen" ] || ! grep -q '^IRIS_ZEROCONF=' .env; then
+    if [ -n "$chosen" ] || ! grep -q '^VRAMSTOKER_ZEROCONF=' .env; then
         [ "$bind" = 127.0.0.1 ] && zeroconf="" || zeroconf=1
-        remember IRIS_ZEROCONF "$zeroconf"
+        remember VRAMSTOKER_ZEROCONF "$zeroconf"
     else
-        zeroconf=$(sed -n 's/^IRIS_ZEROCONF=//p' .env | tail -n 1)
+        zeroconf=$(sed -n 's/^VRAMSTOKER_ZEROCONF=//p' .env | tail -n 1)
     fi
-    for name in IRIS_PORT IRIS_AGENT_PORT IRIS_TAG; do
+    for name in VRAMSTOKER_PORT VRAMSTOKER_AGENT_PORT VRAMSTOKER_TAG; do
         eval "value=\${$name:-}"
         [ -z "$value" ] || remember "$name" "$value"
     done
 
     # Compose prefers the shell's variables to .env: hand it what was decided here.
-    export IRIS_BIND="$bind" IRIS_ZEROCONF="$zeroconf"
+    export VRAMSTOKER_BIND="$bind" VRAMSTOKER_ZEROCONF="$zeroconf"
 
-    say "Starting iris..."
+    say "Starting vramstoker..."
     docker compose pull -q
     if [ "$with_agent" = yes ]; then
         docker compose up -d
@@ -351,13 +351,13 @@ finish() {
     public=http://$shown:$port
 
     say ""
-    say "iris is running: $public/ui/"
-    ! grep -q '^admission: *observe' iris.yaml ||
+    say "vramstoker is running: $public/ui/"
+    ! grep -q '^admission: *observe' vramstoker.yaml ||
         say "It only watches: nothing is queued or unloaded until you turn that on."
     say ""
     say "The dashboard asks for a token when you change something. In $dir:"
-    say "    docker compose exec broker argus-iris token              # warm, unload, leases"
-    say "    docker compose exec broker argus-iris token --operator   # the Manage and Connect tabs"
+    say "    docker compose exec broker vramstoker token              # warm, unload, leases"
+    say "    docker compose exec broker vramstoker token --operator   # the Manage and Connect tabs"
 
     if [ "$bind" = 127.0.0.1 ]; then
         say ""
@@ -365,7 +365,7 @@ finish() {
         return
     fi
 
-    operator=$(docker compose exec -T broker argus-iris token --operator 2>/dev/null | tr -d '\r\n') || operator=""
+    operator=$(docker compose exec -T broker vramstoker token --operator 2>/dev/null | tr -d '\r\n') || operator=""
     agent_token=""
     if [ -n "$operator" ]; then
         # The token goes to curl on stdin, not on its command line.
@@ -383,7 +383,7 @@ finish() {
     say ""
     firewall_hint
     say "Home Assistant:"
-    say "    1. Add the integration (HACS): https://my.home-assistant.io/redirect/hacs_repository/?owner=smk762&repository=argus-iris-homeassistant&category=integration"
+    say "    1. Add the integration (HACS): https://my.home-assistant.io/redirect/hacs_repository/?owner=smk762&repository=vramstoker-homeassistant&category=integration"
     say "       Restart, then accept the broker it discovers, or enter $public"
     say "    2. The dashboard on a tablet: Settings > Dashboards > Add dashboard > Webpage, $public/ui/"
 }
@@ -399,8 +399,8 @@ firewall_hint() { # other machines cannot get in through a firewall, and only ro
 }
 
 main() {
-    mode=broker dir=${IRIS_DIR:-$HOME/iris} expose="" broker_only=no
-    broker="" token=${IRIS_AGENT_TOKEN:-} node="" address=""
+    mode=broker dir=${VRAMSTOKER_DIR:-$HOME/vramstoker} expose="" broker_only=no
+    broker="" token=${VRAMSTOKER_AGENT_TOKEN:-} node="" address=""
     [ "${1:-}" != agent ] || {
         mode=agent
         shift
@@ -430,7 +430,7 @@ main() {
         -h | --help)
             say "install.sh [--lan|--local] [--broker-only] [--dir DIR] [--address IP]"
             say "install.sh agent --broker URL [--token-file FILE | --token TOKEN] [--node NAME] [--address IP]"
-            say "  (prefer IRIS_AGENT_TOKEN or --token-file FILE so the pairing token stays out of argv)"
+            say "  (prefer VRAMSTOKER_AGENT_TOKEN or --token-file FILE so the pairing token stays out of argv)"
             return
             ;;
         *) die "unknown option $1 (see --help)" ;;

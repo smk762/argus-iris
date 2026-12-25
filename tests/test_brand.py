@@ -66,7 +66,7 @@ def test_an_edited_file_is_named(tmp_path: Path) -> None:
     target = repo / sync_brand.DEST / "icon.svg"
     target.write_bytes(b"<edited>\n")
     assert sync_brand.check(repo) == [
-        "src/argus_iris/ui/brand/icon.svg was edited locally (re-copy with make brand-sync)"
+        "src/vramstoker/ui/brand/icon.svg was edited locally (re-copy with make brand-sync)"
     ]
     out = subprocess.run(
         [sys.executable, str(ROOT / "scripts" / "sync_brand.py"), "--check", str(repo)],
@@ -75,7 +75,7 @@ def test_an_edited_file_is_named(tmp_path: Path) -> None:
         check=False,
     )
     assert out.returncode == 1
-    assert out.stderr == "DRIFT: src/argus_iris/ui/brand/icon.svg was edited locally (re-copy with make brand-sync)\n"
+    assert out.stderr == "DRIFT: src/vramstoker/ui/brand/icon.svg was edited locally (re-copy with make brand-sync)\n"
     assert out.stdout == ""
 
 
@@ -83,14 +83,14 @@ def test_an_added_file_is_named(tmp_path: Path) -> None:
     repo = _tree(tmp_path)
     (repo / sync_brand.DEST / "extra.svg").write_bytes(b"<extra>\n")
     assert sync_brand.check(repo) == [
-        "src/argus_iris/ui/brand/extra.svg was added (regenerate .brand.json with make brand-sync)"
+        "src/vramstoker/ui/brand/extra.svg was added (regenerate .brand.json with make brand-sync)"
     ]
 
 
 def test_a_removed_file_is_named(tmp_path: Path) -> None:
     repo = _tree(tmp_path)
     (repo / sync_brand.DEST / "favicon.ico").unlink()
-    assert sync_brand.check(repo) == ["src/argus_iris/ui/brand/favicon.ico is missing (re-copy with make brand-sync)"]
+    assert sync_brand.check(repo) == ["src/vramstoker/ui/brand/favicon.ico is missing (re-copy with make brand-sync)"]
 
 
 def test_a_hand_edited_checksum_is_named(tmp_path: Path) -> None:
@@ -143,7 +143,7 @@ def test_sync_copies_the_map_and_records_the_commit(tmp_path: Path) -> None:
         cwd=cortex,
         check=True,
     )
-    repo = tmp_path / "iris"
+    repo = tmp_path / "vramstoker"
     repo.mkdir()
     sync_brand.sync(cortex, repo)
     assert sync_brand.check(repo) == []
@@ -213,7 +213,7 @@ def _cortex(tmp_path: Path) -> Path:
 
 def test_sync_replaces_a_symlinked_destination_file(tmp_path: Path) -> None:
     cortex = _cortex(tmp_path)
-    repo = tmp_path / "iris"
+    repo = tmp_path / "vramstoker"
     dest = repo / sync_brand.DEST
     dest.mkdir(parents=True)
     outside = tmp_path / "outside.svg"
@@ -236,7 +236,7 @@ def test_file_hash_normalises_crlf_without_utf8_decode(tmp_path: Path) -> None:
 
 def test_sync_names_a_directory_in_a_files_place_and_changes_nothing(tmp_path: Path) -> None:
     cortex = _cortex(tmp_path)
-    repo = tmp_path / "iris"
+    repo = tmp_path / "vramstoker"
     in_the_way = list(sync_brand.COPY)[-1]  # the last one copied, so an earlier copy would show
     (repo / sync_brand.DEST / in_the_way).mkdir(parents=True)
     with pytest.raises(SystemExit, match=f"{re.escape(in_the_way)} is a directory"):
@@ -246,7 +246,7 @@ def test_sync_names_a_directory_in_a_files_place_and_changes_nothing(tmp_path: P
 
 def test_sync_late_refusals_leave_dest_and_lock_unchanged(tmp_path: Path) -> None:
     cortex = _cortex(tmp_path)
-    repo = tmp_path / "iris"
+    repo = tmp_path / "vramstoker"
     sync_brand.sync(cortex, repo)
     lock_before = (repo / sync_brand.LOCK).read_text(encoding="utf-8")
     first_dest, first_src = next(iter(sync_brand.COPY.items()))
@@ -278,19 +278,19 @@ def test_sync_late_refusals_leave_dest_and_lock_unchanged(tmp_path: Path) -> Non
 def test_sync_refuses_symlinked_intermediate_directories(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     cortex = _cortex(tmp_path)
 
-    # 1. Symlinked intermediate directory between repo root and dest (e.g. src/argus_iris/ui -> outside).
-    repo1 = tmp_path / "iris1"
+    # 1. Symlinked intermediate directory between repo root and dest (e.g. src/vramstoker/ui -> outside).
+    repo1 = tmp_path / "vramstoker1"
     outside1 = tmp_path / "outside1"
     outside1.mkdir()
-    ui_parent = repo1 / "src" / "argus_iris"
+    ui_parent = repo1 / "src" / "vramstoker"
     ui_parent.mkdir(parents=True)
     (ui_parent / "ui").symlink_to(outside1)
-    with pytest.raises(SystemExit, match="src/argus_iris/ui is a symlink"):
+    with pytest.raises(SystemExit, match="src/vramstoker/ui is a symlink"):
         sync_brand.sync(cortex, repo1)
     assert list(outside1.iterdir()) == []
 
     # 2. Symlinked intermediate directory inside dest (e.g. dest/sub -> outside).
-    repo2 = tmp_path / "iris2"
+    repo2 = tmp_path / "vramstoker2"
     outside2 = tmp_path / "outside2"
     outside2.mkdir()
     dest2 = repo2 / sync_brand.DEST

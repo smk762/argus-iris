@@ -45,5 +45,5 @@ An operator who wants a higher class for a tenant declares it on the kind in the
 
 - Good: no path gives a caller a class above its ceiling by naming another tenant.
 - Good: a window still lowers a class (`batch` for an overnight run), which is what the example policy uses it for.
-- Bad: a window that raised a class stops doing so on upgrade, silently. The changelog says so; `argus-iris check`
+- Bad: a window that raised a class stops doing so on upgrade, silently. The changelog says so; `vramstoker check`
   does not flag it.

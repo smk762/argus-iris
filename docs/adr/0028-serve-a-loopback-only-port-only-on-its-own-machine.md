@@ -19,7 +19,7 @@ Refusing it made the operator publish to the LAN a service that nothing outside 
 ## Decision drivers
 
 - A loopback publish is the safer bind for a service used on one machine (#245).
-- A URL must come from what iris observes, and must work for whoever is given it
+- A URL must come from what vramstoker observes, and must work for whoever is given it
   ([ADR-0008](0008-place-a-registered-service-from-the-agents-inventory.md)).
 
 ## Considered options
@@ -37,7 +37,7 @@ Refusing it made the operator publish to the LAN a service that nothing outside 
 This amends ADR-0009. `container_port` (`broker/registry.py`) accepts a port published only on loopback when the
 node has `same_machine: true` (`NodeConfig`, `broker/config.py`), the host in its `agent_url` is loopback and that
 host is one of the bound addresses; `localhost` matches `127.0.0.1` and `::1`. Only the config file or an operator
-sets `same_machine`: an announced node never has it. `deploy/standalone/iris.yaml` sets it.
+sets `same_machine`: an announced node never has it. `deploy/standalone/vramstoker.yaml` sets it.
 
 A service placed this way is for callers on the broker's machine:
 
@@ -45,19 +45,19 @@ A service placed this way is for callers on the broker's machine:
   `/directory` still lists it.
 - A lease asked for from a source address that is not loopback is not placed on a registered service published only
   on loopback (`candidates` in `broker/leases.py`). With no other service for the target it is granted without a node
-  or a `base_url`, as for a target iris does not manage, and its `reason` says why. It is never a 4xx (ADR-0003).
+  or a `base_url`, as for a target vramstoker does not manage, and its `reason` says why. It is never a 4xx (ADR-0003).
 
 ## Consequences
 
 - Good: a one-machine install can keep its services off the LAN (#245).
 - Good: a tunnelled agent is not taken for local, and no lease points a caller at its own loopback (#249).
-- Bad: an install from 0.6.0 that keeps its `iris.yaml` must add `same_machine: true`.
+- Bad: an install from 0.6.0 that keeps its `vramstoker.yaml` must add `same_machine: true`.
 - Bad: a caller on the same machine that connects by its LAN address, or from a bridge-networked container, is not
   given the entry or placed on the service.
-- Bad: a LAN-published port on a `same_machine` node still gets a `127.0.0.1` URL, for every caller. iris does not
+- Bad: a LAN-published port on a `same_machine` node still gets a `127.0.0.1` URL, for every caller. vramstoker does not
   know the machine's LAN address; give the node a LAN `agent_url` when callers elsewhere use its services.
 - Bad: behind a reverse proxy on the broker's machine every caller's source address is loopback.
 
 ## Sources
 
-- smk762/argus-iris#245 (the report), #246 (the change), #249 (the gaps, and the decision that closed them).
+- smk762/vramstoker#245 (the report), #246 (the change), #249 (the gaps, and the decision that closed them).

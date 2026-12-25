@@ -7,20 +7,20 @@ superseded-by: []
 tags: [rollout, safety, policy, admission]
 ---
 
-# 0002. Every action iris can take ships report-only first, and is switched on per rule
+# 0002. Every action vramstoker can take ships report-only first, and is switched on per rule
 
 ## Context and problem
 
-iris acts on real models other services depend on: it queues and refuses leases, unloads models, restarts and stops
-containers. Each GPU service also had its own idle timer, so iris taking over meant switching those off (#6). An action
+vramstoker acts on real models other services depend on: it queues and refuses leases, unloads models, restarts and stops
+containers. Each GPU service also had its own idle timer, so vramstoker taking over meant switching those off (#6). An action
 switched on before its numbers were seen on real traffic could starve a lease or evict a model mid-use, and a timer
-switched off before iris could evict that resident would leave it loaded for ever.
+switched off before vramstoker could evict that resident would leave it loaded for ever.
 
 ## Decision drivers
 
-- Real footprints and idle times had to be seen before iris acted on them (`DESIGN.md` "Rollout", step 2).
+- Real footprints and idle times had to be seen before vramstoker acted on them (`DESIGN.md` "Rollout", step 2).
 - Leases were already arriving from live callers before admission existed (#8).
-- A handover must happen one resident at a time, and only after iris has evicted that resident correctly once (#6).
+- A handover must happen one resident at a time, and only after vramstoker has evicted that resident correctly once (#6).
 - A second broker used for staging must not move production models, even with the production policy (#65).
 
 ## Considered options
@@ -39,10 +39,10 @@ switched off before iris could evict that resident would leave it loaded for eve
   `policy` view with what would happen next (#14). The shipped example policy enforces nothing
   (`tests/test_policy.py::test_example_policy_loads_and_enforces_nothing`).
 - An external service is stopped for a lease only while a policy rule matching it is enforced (#30).
-- A resident's own timer is switched off in the same change that enforces iris's rule for it, one resident at a time
+- A resident's own timer is switched off in the same change that enforces vramstoker's rule for it, one resident at a time
   (#6, #14).
-- `IRIS_REPORT_ONLY=1` unenforces every rule and forces `observe` whatever the files say, and refuses manual warm and
-  evict with 403; the staging broker runs with it (#66, `CLAUDE.md` "Layout"). `argus-iris check` lists any newly enforced rule or admission change,
+- `VRAMSTOKER_REPORT_ONLY=1` unenforces every rule and forces `observe` whatever the files say, and refuses manual warm and
+  evict with 403; the staging broker runs with it (#66, `CLAUDE.md` "Layout"). `vramstoker check` lists any newly enforced rule or admission change,
   and a production deploy stops for approval on it (#66).
 
 ## Consequences
@@ -50,9 +50,9 @@ switched off before iris could evict that resident would leave it loaded for eve
 - Good: the dashboard showed, on live data, what each rule would do before it did it, for example the restarts #14
   reported before any was enforced.
 - Good: a policy change that enforces something cannot reach production without a person approving it (#65).
-- Bad: two settings must agree during a handover (the service's timer and iris's rule); getting the order wrong leaves a
+- Bad: two settings must agree during a handover (the service's timer and vramstoker's rule); getting the order wrong leaves a
   resident unmanaged (#6).
-- Bad: in `observe`, a lease that does not fit is still granted; only the `iris_leases_over_admissible` metric shows it
+- Bad: in `observe`, a lease that does not fit is still granted; only the `vramstoker_leases_over_admissible` metric shows it
   (#13).
 
 ## When to revisit
@@ -63,4 +63,4 @@ date for that.
 ## Sources
 
 - `DESIGN.md` "Rollout" (2026-11-15).
-- smk762/argus-iris#2, #6, #8, #10, #13, #14, #30, #65, #66.
+- smk762/vramstoker#2, #6, #8, #10, #13, #14, #30, #65, #66.

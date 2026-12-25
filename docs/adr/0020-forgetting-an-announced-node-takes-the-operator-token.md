@@ -17,7 +17,7 @@ the agents' that the broker had when it was written. Every service that takes le
 not mark an operator. Someone holding the caller token and the shared agent token could forget a node, announce its
 name from another host and receive those admin tokens. A diff audit raised this (pack `pack-argus-iris-f7c6b35d62`).
 
-ADR-0015 has since added an operator token that callers never hold, for changes to iris's own nodes and services.
+ADR-0015 has since added an operator token that callers never hold, for changes to vramstoker's own nodes and services.
 
 ## Decision drivers
 
@@ -33,7 +33,7 @@ ADR-0015 has since added an operator token that callers never hold, for changes 
 
 ## Decision
 
-`DELETE /nodes/{name}` calls `check_operator`: 403 while `IRIS_OPERATOR_TOKEN` is unset on the broker, 401 for any other
+`DELETE /nodes/{name}` calls `check_operator`: 403 while `VRAMSTOKER_OPERATOR_TOKEN` is unset on the broker, 401 for any other
 token, the caller's included. This replaces the sentence in ADR-0012 that gives the forget to the caller token; the
 rest of ADR-0012 stands. The dashboard asks for the operator token on a node's Forget, and hides the button where the
 broker has none. `DELETE /tenants/{tenant}` keeps the caller token, since cortex's client signs off with it.
@@ -57,4 +57,4 @@ When agents hold per-agent credentials (ADR-0012), or the dashboard gets logins 
 ## Sources
 
 - Pack `pack-argus-iris-f7c6b35d62` (diff audit, `CHANGELOG.md`).
-- ADR-0012, ADR-0013, ADR-0015; `src/argus_iris/server/app.py` (`forget_node`, `check_operator`).
+- ADR-0012, ADR-0013, ADR-0015; `src/vramstoker/server/app.py` (`forget_node`, `check_operator`).

@@ -1,7 +1,7 @@
 """`scripts/deploy/render-config.sh` leaves the config readable by the image's user.
 
 Since 0.3.0 the image runs as uid 8120 in group argus, not root, and both the release's `check` and the broker read
-the rendered files. They must be group `IRIS_SECRETS_GID`, mode 640, including a live `iris.yaml` an older release
+the rendered files. They must be group `VRAMSTOKER_SECRETS_GID`, mode 640, including a live `vramstoker.yaml` an older release
 wrote, which deploy-broker.sh keeps when the new one is the same. The deploy root must not be in that group: it holds
 secrets/broker.env too (ADR-0011), so the check mounts the four files singly.
 """
@@ -41,11 +41,11 @@ def fake_docker(tmp_path: Path) -> Path:
 def _render(tmp_path: Path, fake_docker: Path, root: Path, gid: int) -> None:
     env = {
         "PATH": f"{fake_docker}:{os.environ['PATH']}",
-        "IRIS_ENV": "staging",
-        "IRIS_TAG": "0.0.0",
-        "IRIS_DEPLOY_ROOT": str(root),
-        "IRIS_SECRETS_GID": str(gid),
-        "IRIS_CONFIG_BODY": "broker: {}",
+        "VRAMSTOKER_ENV": "staging",
+        "VRAMSTOKER_TAG": "0.0.0",
+        "VRAMSTOKER_DEPLOY_ROOT": str(root),
+        "VRAMSTOKER_SECRETS_GID": str(gid),
+        "VRAMSTOKER_CONFIG_BODY": "broker: {}",
     }
     subprocess.run(["bash", str(SCRIPT)], env=env, check=True, capture_output=True, text=True)
 
@@ -56,7 +56,7 @@ def test_rendered_and_live_files_are_group_readable(tmp_path: Path, fake_docker:
         pytest.skip("the test user is in no second group to chgrp to")
     root = tmp_path / "staging"
     root.mkdir(mode=0o700)
-    live = root / "iris.yaml"
+    live = root / "vramstoker.yaml"
     live.write_text("broker: {}\n")
     live.chmod(0o600)
 
@@ -64,7 +64,7 @@ def test_rendered_and_live_files_are_group_readable(tmp_path: Path, fake_docker:
 
     assert root.stat().st_gid != gid  # secrets/ lives here too
     assert stat.S_IMODE(root.stat().st_mode) == 0o750
-    for name in ("iris.yaml.next", "policy.yaml.next", "iris.yaml"):
+    for name in ("vramstoker.yaml.next", "policy.yaml.next", "vramstoker.yaml"):
         st = (root / name).stat()
         assert st.st_gid == gid, name
         assert stat.S_IMODE(st.st_mode) == 0o640, name
@@ -85,7 +85,7 @@ def test_live_file_mode_is_fixed_without_a_second_group(tmp_path: Path, fake_doc
 def test_the_check_mounts_only_the_rendered_and_live_files(tmp_path: Path, fake_docker: Path) -> None:
     root = tmp_path / "staging"
     root.mkdir()
-    (root / "iris.yaml").write_text("broker: {}\n")
+    (root / "vramstoker.yaml").write_text("broker: {}\n")
     (root / "secrets").mkdir()
 
     _render(tmp_path, fake_docker, root, os.getegid())
@@ -93,9 +93,9 @@ def test_the_check_mounts_only_the_rendered_and_live_files(tmp_path: Path, fake_
     args = (tmp_path / "docker.log").read_text().splitlines()
     mounts = [args[i + 1] for i, a in enumerate(args) if a == "-v"]
     assert mounts == [
-        f"{root}/iris.yaml.next:/cfg/iris.yaml.next:ro",
+        f"{root}/vramstoker.yaml.next:/cfg/vramstoker.yaml.next:ro",
         f"{root}/policy.yaml.next:/cfg/policy.yaml.next:ro",
-        f"{root}/iris.yaml:/cfg/iris.yaml:ro",
+        f"{root}/vramstoker.yaml:/cfg/vramstoker.yaml:ro",
     ]
-    assert args[args.index("--previous-config") + 1] == "/cfg/iris.yaml"
+    assert args[args.index("--previous-config") + 1] == "/cfg/vramstoker.yaml"
     assert "--previous-policy" not in args  # there is no live policy yet
