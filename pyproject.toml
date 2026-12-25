@@ -84,6 +84,8 @@ dev = [
 
 [project.scripts]
 vramstoker = "vramstoker.cli:app"
+# The command's name before the rename (ADR-0033): compose files and scripts written for argus-iris still run.
+argus-iris = "vramstoker.cli:app"
 
 [project.urls]
 Homepage = "https://dragonhound.dev/packages/iris/"

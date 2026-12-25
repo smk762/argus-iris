@@ -1,12 +1,15 @@
 """``vramstoker``: run the broker or a node agent.
 
 ``serve`` calls ``argus_cortex.settings.apply()`` for the token names the config gives, and no others; the agent never
-reads the suite file.
+reads the suite file. The command is also installed as ``argus-iris``, its name before the rename (ADR-0033).
 """
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
+
+from vramstoker import legacy
 
 try:
     import typer
@@ -23,6 +26,12 @@ app = typer.Typer(
     add_completion=False,
     help="VRAM-aware GPU lease broker: share NVIDIA cards between GPU services.",
 )
+
+
+def _old_name_notices() -> None:
+    """Say once, at start, which argus-iris names this process was given (the names, never a value)."""
+    for line in legacy.notices():
+        typer.echo(f"deprecated: {line}", err=True)
 
 
 @app.command()
@@ -52,6 +61,12 @@ def serve(
         *(s.token_env for s in cfg.services if s.token_env),
     }
     applied = settings.apply(names)
+    # A broker.env written for argus-iris names its tokens IRIS_*: take those where the new name got nothing.
+    old_names = {old for n in names if not os.environ.get(n, "").strip() and (old := legacy.old_env_name(n))}
+    if old_names:
+        applied += settings.apply(old_names)
+        legacy.adopt_env()
+    _old_name_notices()
     if applied:
         typer.echo(f"suite settings: {', '.join(applied)} read from the suite file", err=True)
     uvicorn.run(create_app(cfg, policy=load_policy(policy), advertise=plan(host, port)), host=host, port=port)
@@ -67,6 +82,7 @@ def agent(
 
     from vramstoker.agent.app import create_app  # noqa: PLC0415
 
+    _old_name_notices()
     uvicorn.run(create_app(), host=host, port=port)
 
 

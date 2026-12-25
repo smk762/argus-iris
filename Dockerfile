@@ -38,8 +38,8 @@ ENV VRAMSTOKER_HOST=0.0.0.0 VRAMSTOKER_AGENT_HOST=0.0.0.0
 # deploy/agent.compose.yaml (it is root-equivalent through the socket anyway).
 RUN groupadd --system --gid 8120 argus \
     && useradd --uid 8120 --gid argus --no-create-home --shell /usr/sbin/nologin vramstoker \
-    && mkdir -p /var/lib/vramstoker \
-    && chown vramstoker:argus /var/lib/vramstoker
+    && mkdir -p /var/lib/vramstoker /var/lib/argus-iris \
+    && chown vramstoker:argus /var/lib/vramstoker /var/lib/argus-iris
 USER vramstoker
 EXPOSE 8120 9110
 CMD ["vramstoker", "serve"]

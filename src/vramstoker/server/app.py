@@ -63,6 +63,7 @@ from vramstoker.broker.policy import Policy, load_policy
 from vramstoker.broker.probe import ProbeResult, probe
 from vramstoker.broker.registry import NODE_NAME, NodeConflict, OperatorConflict, RegistrationError
 from vramstoker.broker.state import Broker
+from vramstoker.legacy import with_old_metric_names
 from vramstoker.models import NodeState, Resident
 from vramstoker.read_surface import READ_SURFACE_VERSION, StreamReady
 from vramstoker.read_surface import LeaseRecord as ListedLease
@@ -220,8 +221,9 @@ class _BrokerCollector:
             residency.add_metric([node, action, outcome], n)
         tenants = GaugeMetricFamily("vramstoker_tenants", "Tenants that registered a manifest")
         tenants.add_metric([], len(self.broker.leases.tenants))
-        yield from (up, total, free, admissible, unattributed, ram, pinned, held, rvram, ridle, svc_up, queue, crowded)
-        yield from (leases, lease_mb, unfit, stalled, ended, evictions, preemptions, residency, tenants)
+        node = (up, total, free, admissible, unattributed, ram, pinned, held, rvram, ridle, svc_up, queue, crowded)
+        lease = (leases, lease_mb, unfit, stalled, ended, evictions, preemptions, residency, tenants)
+        yield from with_old_metric_names(node + lease)
 
 
 class ProbeRequest(BaseModel):

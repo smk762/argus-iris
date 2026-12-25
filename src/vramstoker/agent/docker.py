@@ -10,6 +10,7 @@ from dataclasses import dataclass, field
 
 import httpx
 
+from vramstoker.legacy import OLD_MANAGE_LABEL
 from vramstoker.models import ContainerAction, ContainerEntry, PortMap
 
 DEFAULT_SOCKET = "/var/run/docker.sock"
@@ -42,7 +43,9 @@ class ContainerInfo:
 
 
 def label_true(labels: dict[str, str], key: str = MANAGE_LABEL) -> bool:
-    return (labels.get(key) or "").strip().lower() in ("1", "true", "yes", "on")
+    """Whether *labels* sets *key* to true. The default key is also read under its argus-iris name (ADR-0033)."""
+    keys = (key, OLD_MANAGE_LABEL) if key == MANAGE_LABEL else (key,)
+    return any((labels.get(k) or "").strip().lower() in ("1", "true", "yes", "on") for k in keys)
 
 
 def parse_inspect(data: dict) -> ContainerInfo:

@@ -60,6 +60,32 @@ services:
     assert "from-file" not in result.output and CALLER in result.output  # names, never a value
 
 
+def test_serve_reads_a_token_the_suite_file_names_as_argus_iris_did(tmp_path, monkeypatch) -> None:
+    """A broker.env written before the rename names its tokens IRIS_* (ADR-0033)."""
+    old_agent, old_other = "IRIS_TEST_AGENT_TOKEN", "IRIS_TEST_OTHER"
+    suite = tmp_path / "broker.env"
+    suite.write_text(f"{old_agent}=old-name\n{CALLER}=new-name\n{old_other}=not-asked-for\n")
+    suite.chmod(0o600)
+    config = tmp_path / "vramstoker.yaml"
+    config.write_text(f"nodes: {{}}\ncaller_token_env: {CALLER}\nagent_token_env: {AGENT}\n")
+    monkeypatch.setenv("ARGUS_ENV_FILE", str(suite))
+    names = (CALLER, AGENT, OTHER, old_agent, old_other)
+    for name in names:
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setattr("vramstoker.legacy.adopted", [])
+    seen: dict[str, str | None] = {}
+    monkeypatch.setattr("uvicorn.run", lambda _app, **_kw: seen.update({n: os.environ.get(n) for n in names}))
+    try:
+        result = CliRunner().invoke(app, ["serve", "--config", str(config)])
+    finally:
+        for name in names:
+            os.environ.pop(name, None)
+    assert result.exit_code == 0, result.output
+    assert seen[AGENT] == "old-name" and seen[CALLER] == "new-name"
+    assert seen[OTHER] is None and seen[old_other] is None  # only the names the config gives, under either prefix
+    assert old_agent in result.output and "deprecated" in result.output and "old-name" not in result.output
+
+
 @pytest.mark.parametrize("command", ["serve", "agent"])
 @pytest.mark.parametrize("override", [None, "192.0.2.10"])
 def test_binds_to_localhost_unless_overridden(tmp_path, monkeypatch, command, override):

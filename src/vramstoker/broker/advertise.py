@@ -32,11 +32,15 @@ from typing import Any
 import structlog
 
 import vramstoker
+from vramstoker.legacy import OLD_SERVICE_TYPE
 from vramstoker.read_surface import READ_SURFACE_VERSION
 
 log = structlog.get_logger(__name__)
 
 SERVICE_TYPE = "_vramstoker._tcp.local."
+# Also advertised under the type it had as argus-iris, with the same records, for clients that browse for that one
+# (ADR-0033).
+SERVICE_TYPES = (SERVICE_TYPE, OLD_SERVICE_TYPE)
 ENABLE_ENV = "VRAMSTOKER_ZEROCONF"
 NAME_ENV = "VRAMSTOKER_ZEROCONF_NAME"
 _ANY = {"0.0.0.0", "::", ""}  # noqa: S104 - compared with, never bound
@@ -117,7 +121,7 @@ class Advertiser:
     def __init__(self, ad: Advertisement) -> None:
         self.ad = ad
         self._zeroconf: Any = None
-        self._info: Any = None
+        self._infos: list[Any] = []
 
     async def start(self) -> None:
         try:
@@ -134,18 +138,23 @@ class Advertiser:
                     "zeroconf_not_advertised", reason="no address other machines could reach", host=self.ad.host
                 )
                 return
-            self._info = AsyncServiceInfo(
-                SERVICE_TYPE,
-                f"{self.ad.name}.{SERVICE_TYPE}",
-                port=self.ad.port,
-                parsed_addresses=addresses,
-                properties=txt_records(self.ad.name),
-                server=f"{socket.gethostname().split('.')[0]}.local.",
-            )
+            infos = [
+                AsyncServiceInfo(
+                    service_type,
+                    f"{self.ad.name}.{service_type}",
+                    port=self.ad.port,
+                    parsed_addresses=addresses,
+                    properties=txt_records(self.ad.name),
+                    server=f"{socket.gethostname().split('.')[0]}.local.",
+                )
+                for service_type in SERVICE_TYPES
+            ]
             self._zeroconf = AsyncZeroconf(interfaces=addresses)
             # Another broker with this name on the LAN: take "name-2" and carry on. The announcement itself goes out
             # in the background, so a slow network does not hold up the broker's start.
-            await self._zeroconf.async_register_service(self._info, allow_name_change=True)
+            for info in infos:
+                await self._zeroconf.async_register_service(info, allow_name_change=True)
+                self._infos.append(info)
         except BaseException as exc:  # a cancelled start is a BaseException: release what was made, then re-raise it
             await self.stop()
             if not isinstance(exc, Exception):
@@ -153,17 +162,20 @@ class Advertiser:
             # advertising is a convenience: the broker runs without it
             log.warning("zeroconf_not_advertised", reason=f"{type(exc).__name__}: {exc}")
             return
-        log.info("zeroconf_advertised", type=SERVICE_TYPE, name=self._info.name, port=self.ad.port, addresses=addresses)
+        log.info(
+            "zeroconf_advertised", type=SERVICE_TYPE, name=self._infos[0].name, port=self.ad.port, addresses=addresses
+        )
 
     async def stop(self) -> None:
         zc, self._zeroconf = self._zeroconf, None
+        infos, self._infos = self._infos, []
         if zc is None:
             return
-        with contextlib.suppress(Exception):
-            if self._info is not None:
+        for info in infos:
+            with contextlib.suppress(Exception):
                 # Returns the task that sends the goodbye. Wait for it, or closing would cancel it and clients would
                 # keep the broker listed until its records expire.
-                goodbye = await zc.async_unregister_service(self._info)
+                goodbye = await zc.async_unregister_service(info)
                 if goodbye is not None:
                     await goodbye
         with contextlib.suppress(Exception):

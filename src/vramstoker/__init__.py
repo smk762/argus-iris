@@ -2,6 +2,12 @@
 
 from __future__ import annotations
 
+from vramstoker import legacy
+
+# Before anything reads the environment (typer resolves its envvar options while parsing the command line): an install
+# configured with IRIS_* variables is read as if they were VRAMSTOKER_* (ADR-0033).
+legacy.adopt_env()
+
 try:
     # Written by hatch-vcs at build time (see pyproject [tool.hatch.build.hooks.vcs]).
     from vramstoker._version import __version__

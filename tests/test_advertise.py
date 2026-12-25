@@ -99,18 +99,19 @@ async def test_what_reaches_the_network_is_the_port_and_those_records(
     advertiser = Advertiser(Advertisement(name="garage", port=8120, host="0.0.0.0"))  # noqa: S104
     await advertiser.start()
     (zc,) = fake.made
-    (info,) = zc.registered
-    assert info.type == "_vramstoker._tcp.local."
-    assert info.name == "garage._vramstoker._tcp.local."
-    assert info.port == 8120
-    assert info.parsed_addresses() == ["192.0.2.7"]  # the default route's, not every Docker bridge
+    # Under its own type, and under the one it had as argus-iris for clients that still browse for that (ADR-0033).
+    assert [info.name for info in zc.registered] == ["garage._vramstoker._tcp.local.", "garage._argus-iris._tcp.local."]
     assert zc.kwargs == {"interfaces": ["192.0.2.7"]}
-    assert info.decoded_properties == txt_records("garage")
-    sent = repr((info.name, info.server, info.text, info.properties))
-    assert not any(value in sent for value in SECRETS.values())
+    for info in zc.registered:
+        assert info.name == f"garage.{info.type}"
+        assert info.port == 8120
+        assert info.parsed_addresses() == ["192.0.2.7"]  # the default route's, not every Docker bridge
+        assert info.decoded_properties == txt_records("garage")
+        sent = repr((info.name, info.server, info.text, info.properties))
+        assert not any(value in sent for value in SECRETS.values())
 
     await advertiser.stop()
-    assert zc.unregistered == [info] and zc.closed
+    assert zc.unregistered == zc.registered and zc.closed
 
 
 async def test_one_address_is_advertised_on_that_interface_only(fake: type[FakeZeroconf]) -> None:
@@ -174,7 +175,7 @@ def test_the_broker_advertises_while_it_runs(fake: type[FakeZeroconf]) -> None:
     with TestClient(create_app(broker=broker, poll=False, advertise=ad)) as client:
         assert client.get("/health").status_code == 200
         (zc,) = fake.made
-        assert len(zc.registered) == 1 and not zc.closed
+        assert len(zc.registered) == 2 and not zc.closed
     assert zc.unregistered == zc.registered and zc.closed
 
 

@@ -40,6 +40,7 @@ from vramstoker.agent import procfs
 from vramstoker.agent.docker import DEFAULT_SOCKET, MANAGE_LABEL, ContainerInfo, DockerClient, DockerError, label_true
 from vramstoker.agent.nvml import NvmlSampler, Sample
 from vramstoker.agent.tracker import ProcessTracker
+from vramstoker.legacy import with_old_metric_names
 from vramstoker.models import (
     SNAPSHOT_VERSION,
     ActionResult,
@@ -344,7 +345,7 @@ class _SnapshotCollector:
                 ram.add_metric([node], snap.host.available_mb)
             for c in snap.containers:
                 anon.add_metric([node, c.container], c.anon_mb)
-        yield from (total, free, util, pvram, pidle, ram, anon, up)
+        yield from with_old_metric_names((total, free, util, pvram, pidle, ram, anon, up))
 
 
 def _is_loopback(host: str | None) -> bool:
