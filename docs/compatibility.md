@@ -231,9 +231,11 @@ Every lease route needs `ARGUS_GPU_BROKER_TOKEN` as a bearer token, and answers 
 ```bash
 H='Authorization: Bearer '"$ARGUS_GPU_BROKER_TOKEN"
 # Ask for 4000 MB on any node. "target" defaults to "in-process": the caller's own process will use the memory.
-curl -s -X POST localhost:8120/leases -H "$H" -H 'content-type: application/json' \
-  -d '{"tenant": "my-script", "vram_mb": 4000, "priority": "batch", "ttl_s": 60}'
+REPLY=$(curl -s -X POST localhost:8120/leases -H "$H" -H 'content-type: application/json' \
+  -d '{"tenant": "my-script", "vram_mb": 4000, "priority": "batch", "ttl_s": 60}')
+echo "$REPLY"
 # {"lease_id": "b232f9cc...", "state": "granted", "node": "gpu0", "device": 0, "vram_mb": 4000, ...}
+LEASE=$(printf '%s' "$REPLY" | python3 -c 'import json, sys; print(json.load(sys.stdin)["lease_id"])')
 
 # While working, heartbeat more often than ttl_s, or the lease expires
 curl -s -X POST localhost:8120/leases/$LEASE/heartbeat -H "$H" -H 'content-type: application/json' -d '{"progress": 0.5}'

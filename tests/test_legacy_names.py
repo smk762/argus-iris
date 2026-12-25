@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import tomllib
 from pathlib import Path
 
@@ -36,15 +37,23 @@ def test_a_blank_old_variable_is_not_copied() -> None:
 
 def test_the_process_environment_is_adopted_and_the_notice_names_no_value(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(legacy, "adopted", [])
-    monkeypatch.delenv("VRAMSTOKER_AGENT_TOKEN", raising=False)
+    # Blank counts as unset to adopt_env, and setting it records what to restore: delenv records nothing when the
+    # variable is absent, which would leave what adopt_env wrote behind.
+    monkeypatch.setenv("VRAMSTOKER_AGENT_TOKEN", "")
     monkeypatch.setenv("IRIS_AGENT_TOKEN", "s3cret-agent-token")
     assert legacy.adopt_env() == ["IRIS_AGENT_TOKEN"]
-    monkeypatch.setenv("VRAMSTOKER_AGENT_TOKEN", "s3cret-agent-token")  # what adopt_env set, undone with the test
     said = " ".join(legacy.notices(argv0="/usr/local/bin/argus-iris"))
     assert "IRIS_AGENT_TOKEN" in said and "argus-iris command" in said
     assert "s3cret-agent-token" not in said
     (only_env,) = legacy.notices(argv0="/usr/local/bin/vramstoker")
     assert "IRIS_AGENT_TOKEN" in only_env and "command" not in only_env
+
+
+def test_adopting_in_a_test_leaves_no_token_behind() -> None:
+    before = os.environ.get("VRAMSTOKER_AGENT_TOKEN")
+    with pytest.MonkeyPatch.context() as inner:
+        test_the_process_environment_is_adopted_and_the_notice_names_no_value(inner)
+    assert os.environ.get("VRAMSTOKER_AGENT_TOKEN") == before
 
 
 def test_nothing_old_means_nothing_said(monkeypatch: pytest.MonkeyPatch) -> None:

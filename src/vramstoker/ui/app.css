@@ -192,8 +192,8 @@ body[data-report-only] .btn[data-act] { display: none; }
   font-size: var(--dh-text-2xs); font-weight: 600; white-space: nowrap; cursor: default;
   background: var(--c);
 }
-.seg[data-ink="light"] { color: #fff; }
-.seg[data-ink="dark"]  { color: #111; }
+.seg[data-ink="bg"]   { color: var(--dh-bg); }
+.seg[data-ink="text"] { color: var(--dh-text); }
 .seg .seg-label { pointer-events: none; margin-inline: .4rem; }
 .seg.free { flex-grow: 1; } /* absorbs rounding so the bar always ends flush */
 .seg.unattributed { --c: var(--dh-muted); }

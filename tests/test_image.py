@@ -38,11 +38,11 @@ def test_the_image_ends_on_a_non_root_user() -> None:
     text = (ROOT / "Dockerfile").read_text()
     users = [u.split()[0] for u in _instructions("USER")]
     assert users, "the Dockerfile sets no USER, so the image runs as root"
-    assert users[-1].split(":")[0] not in ("root", "0"), f"the image ends on USER {users[-1]}"
-    assert users[-1] == "vramstoker"
+    # The bare name, or with its own group: any other group, gid 0 included, is refused.
+    assert users[-1] in ("vramstoker", "vramstoker:argus"), f"the image ends on USER {users[-1]}"
     # uid 8120 in the suite file's group (gid 8120), owning the state directory a new vramstoker-state volume copies.
     assert re.search(r"groupadd --system --gid 8120 argus", text)
-    assert re.search(r"useradd --uid 8120 --gid argus ", text)
+    assert re.search(r"useradd --uid 8120 --gid argus(\s|$)", text)
     assert "chown vramstoker:argus /var/lib/vramstoker" in text
 
 
