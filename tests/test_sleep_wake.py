@@ -129,6 +129,32 @@ async def test_an_sglang_that_takes_work_between_the_poll_and_the_release_refuse
     assert err.value.status == 409 and not world.asleep
 
 
+async def test_an_sglang_whose_release_reply_was_lost_is_resumed_for_the_next_lease(monkeypatch):
+    monkeypatch.setenv("ARGUS_GPU_BROKER_TOKEN", "tok")
+
+    class Lossy(World):
+        def handler(self, request: httpx.Request) -> httpx.Response:
+            reply = super().handler(request)
+            if request.url.path == SLEEP["sglang"]:
+                raise httpx.ReadTimeout("lost")  # it did release
+            return reply
+
+    world = Lossy()
+    broker = await broker_for(world, "sglang")
+    client = TestClient(create_app(broker=broker, poll=False), headers={"Authorization": "Bearer tok"})
+    body = {"tenant": "t", "target": f"sglang:{MODEL}", "vram_mb": 1000}
+    first = client.post("/leases", json=body).json()  # vramstoker now knows it is awake
+    client.post(f"/leases/{first['lease_id']}/release", json={"outcome": "done"})
+    (r,) = broker.nodes["gpu0"].residents
+    with pytest.raises(ActionError, match="ReadTimeout"):
+        await evict_resident(broker, r.id)
+    assert world.asleep
+    world.calls.clear()
+
+    assert client.post("/leases", json=body).json()["state"] == "granted"
+    assert world.calls == [WAKE["sglang"]] and not world.asleep
+
+
 @pytest.mark.parametrize("flags", [{"enable_memory_saver": True}, {"enable_weights_cpu_backup": True}, {}])
 async def test_an_sglang_that_would_lose_its_weights_is_never_released(flags):
     world = World()
