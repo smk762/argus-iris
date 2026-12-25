@@ -88,9 +88,155 @@ function seedColours(state) {
   for (const r of state.residents) slotFor(state.name, r.service);
 }
 
-// ---------- rendering: GPUs ----------
-function tile(label, value, sub) {
-  return el("div", { class: "tile" }, el("div", { class: "label", text: label }), el("div", { class: "value", text: value }),
+// ---------- rendering: GPUs (cyberpunk StokerCard helpers) ----------
+const UI_STORE_KEY = "vramstoker-ui-prefs-v1";
+const collapsedGpus = new Set();
+const collapsedItems = new Set();
+const itemOrders = new Map(); // node -> [itemKey, ...]
+const userTouchedCollapse = new Set();
+let gpuSort = "custom";
+let soloNode = null;
+let dragState = null;
+
+function readPrefs() {
+  try {
+    const raw = globalThis.localStorage?.getItem(UI_STORE_KEY);
+    return raw ? JSON.parse(raw) : {};
+  } catch { return {}; }
+}
+function savePrefs() {
+  try {
+    globalThis.localStorage?.setItem(UI_STORE_KEY, JSON.stringify({
+      sort: gpuSort,
+      order: order.slice(),
+      collapsedGpus: [...collapsedGpus],
+    }));
+  } catch { /* ignore quota / private mode */ }
+}
+(() => {
+  const p = readPrefs();
+  if (typeof p.sort === "string") gpuSort = p.sort;
+  if (Array.isArray(p.collapsedGpus)) {
+    for (const id of p.collapsedGpus) { collapsedGpus.add(id); userTouchedCollapse.add(id); }
+  }
+})();
+
+function isLightTheme() {
+  const dt = document.documentElement?.dataset?.theme;
+  if (dt === "light") return true;
+  if (dt === "dark") return false;
+  try { return Boolean(globalThis.matchMedia?.("(prefers-color-scheme: light)")?.matches); } catch { return false; }
+}
+
+// Smooth emerald -> amber -> crimson gradient based on 0..1 utilisation ratio.
+function utilColor(ratio) {
+  const t = Math.max(0, Math.min(1, Number(ratio) || 0));
+  let hue;
+  if (t <= 0.55) hue = 145 + (42 - 145) * (t / 0.55);
+  else {
+    hue = 42 + (-4 - 42) * ((t - 0.55) / 0.45);
+    if (hue < 0) hue += 360;
+  }
+  const light = isLightTheme();
+  return `hsl(${Math.round(hue)}, ${light ? 72 : 76}%, ${light ? 36 : 66}%)`;
+}
+
+function nodeIp(state) {
+  if (!state?.agent_url) return "";
+  try { return new URL(state.agent_url).hostname; } catch { return state.agent_url; }
+}
+
+function svgMarkup(width, height, content, viewBox = "0 0 16 16", filled = false) {
+  const wrap = el("span", { class: "svg-ic", "aria-hidden": "true" });
+  const attrs = filled ? `fill="currentColor"` : `fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"`;
+  if ("innerHTML" in wrap) wrap.innerHTML = `<svg width="${width}" height="${height}" viewBox="${viewBox}" ${attrs}>${content}</svg>`;
+  return wrap;
+}
+const gripIcon = () => svgMarkup(10, 14, `<circle cx="2.5" cy="2.5" r="1.2"/><circle cx="7.5" cy="2.5" r="1.2"/><circle cx="2.5" cy="7" r="1.2"/><circle cx="7.5" cy="7" r="1.2"/><circle cx="2.5" cy="11.5" r="1.2"/><circle cx="7.5" cy="11.5" r="1.2"/>`, "0 0 10 14", true);
+const soloIcon = () => svgMarkup(13, 13, `<path d="M10 2h4v4M14 2L9.5 6.5M6 14H2v-4M2 14l4.5-4.5"/>`);
+const tempIcon = () => svgMarkup(13, 13, `<path d="M10 9.5V4a2 2 0 10-4 0v5.5a3 3 0 104 0z"/><path d="M8 6v5"/>`);
+const powerIcon = () => svgMarkup(13, 13, `<path d="M9 1.5L3.5 9H8l-1 5.5L12.5 7H8l1-5.5z"/>`);
+const computeIcon = () => svgMarkup(13, 13, `<rect x="4" y="4" width="8" height="8" rx="1.5"/><path d="M6.5 1.5V4M9.5 1.5V4M6.5 12v2.5M9.5 12v2.5M1.5 6.5H4M1.5 9.5H4M12 6.5h2.5M12 9.5h2.5"/>`);
+const vramIcon = () => svgMarkup(13, 13, `<rect x="1.5" y="4" width="13" height="7" rx="1.2"/><path d="M4.5 11v2M8 11v2M11.5 11v2M5 7.5h6"/>`);
+
+function kindBadge(kind) {
+  const map = {
+    Resident: ["Resident (loaded in VRAM)", `<path d="M8 1.5L14 5l-6 3.5L2 5l6-3.5z"/><path d="M2 8l6 3.5L14 8"/><path d="M2 11l6 3.5 6-3.5"/>`],
+    Lease: ["Lease (active VRAM reservation)", `<circle cx="5.5" cy="8" r="3"/><path d="M8.5 8H14M12 8v2.5M14 8v2"/>`],
+    Service: ["Service (managed endpoint)", `<rect x="2" y="2.5" width="12" height="4.5" rx="1"/><rect x="2" y="9" width="12" height="4.5" rx="1"/><circle cx="4.5" cy="4.75" r=".7" fill="currentColor"/><circle cx="4.5" cy="11.25" r=".7" fill="currentColor"/>`],
+  };
+  const [title, path] = map[kind] ?? map.Service;
+  return el("span", { class: "kind-badge", title, "aria-label": kind }, svgMarkup(12, 12, path));
+}
+
+function pcbMasterDataUri() {
+  const light = isLightTheme();
+  const c = light ? "#2a4a7a" : "#8eacdc";
+  const viaFill = light ? "#f4f6fa" : "#171c24";
+  const o = light ? 0.12 : 0.15;
+  const oHi = light ? 0.2 : 0.25;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="820" height="640" viewBox="0 0 820 640">
+    <g fill="none" stroke="${c}" stroke-linecap="square" stroke-linejoin="miter">
+      <rect x="255" y="195" width="170" height="170" rx="8" stroke-opacity="${oHi}" stroke-width="1.6"/>
+      <rect x="275" y="215" width="130" height="130" rx="5" stroke-opacity="${o}" stroke-width="1.1"/>
+      <rect x="302" y="242" width="76" height="76" rx="3" stroke-opacity="${oHi}" stroke-width="1"/>
+      <rect x="262" y="128" width="44" height="36" rx="2" stroke-opacity="${oHi}" stroke-width="1.2"/>
+      <rect x="318" y="128" width="44" height="36" rx="2" stroke-opacity="${oHi}" stroke-width="1.2"/>
+      <rect x="374" y="128" width="44" height="36" rx="2" stroke-opacity="${oHi}" stroke-width="1.2"/>
+      <rect x="458" y="205" width="38" height="46" rx="2" stroke-opacity="${oHi}" stroke-width="1.2"/>
+      <rect x="458" y="262" width="38" height="46" rx="2" stroke-opacity="${oHi}" stroke-width="1.2"/>
+      <rect x="458" y="319" width="38" height="46" rx="2" stroke-opacity="${oHi}" stroke-width="1.2"/>
+      <rect x="262" y="396" width="44" height="36" rx="2" stroke-opacity="${oHi}" stroke-width="1.2"/>
+      <rect x="318" y="396" width="44" height="36" rx="2" stroke-opacity="${oHi}" stroke-width="1.2"/>
+      <rect x="374" y="396" width="44" height="36" rx="2" stroke-opacity="${oHi}" stroke-width="1.2"/>
+      <rect x="92" y="150" width="34" height="34" rx="4" stroke-opacity="${oHi}" stroke-width="1.3"/>
+      <rect x="92" y="198" width="34" height="34" rx="4" stroke-opacity="${oHi}" stroke-width="1.3"/>
+      <rect x="92" y="246" width="34" height="34" rx="4" stroke-opacity="${oHi}" stroke-width="1.3"/>
+      <rect x="92" y="294" width="34" height="34" rx="4" stroke-opacity="${oHi}" stroke-width="1.3"/>
+      <rect x="92" y="342" width="34" height="34" rx="4" stroke-opacity="${oHi}" stroke-width="1.3"/>
+      <rect x="92" y="390" width="34" height="34" rx="4" stroke-opacity="${oHi}" stroke-width="1.3"/>
+      <rect x="572" y="170" width="38" height="38" rx="4" stroke-opacity="${oHi}" stroke-width="1.3"/>
+      <rect x="572" y="222" width="38" height="38" rx="4" stroke-opacity="${oHi}" stroke-width="1.3"/>
+      <rect x="572" y="274" width="38" height="38" rx="4" stroke-opacity="${oHi}" stroke-width="1.3"/>
+      <rect x="572" y="326" width="38" height="38" rx="4" stroke-opacity="${oHi}" stroke-width="1.3"/>
+      <rect x="572" y="378" width="38" height="38" rx="4" stroke-opacity="${oHi}" stroke-width="1.3"/>
+      <rect x="656" y="248" width="58" height="58" rx="4" stroke-opacity="${oHi}" stroke-width="1.2"/>
+      <g stroke-opacity="${o}" stroke-width="1">
+        <path d="M182 140h32l24 24v78l17 17M182 148h28l22 22v78l23 23M182 424h32l24-24v-78l17-17M182 416h28l22-22v-78l23-23"/>
+        <path d="M276 195v-31M284 195v-31M332 195v-31M340 195v-31M388 195v-31M396 195v-31"/>
+        <path d="M276 365v31M284 365v31M332 365v31M340 365v31M388 365v31M396 365v31"/>
+        <path d="M272 432v56l-28 28v124M282 432v62l-26 26v120M292 432v68l-24 24v116M364 432v58l26 26v124M374 432v52l28 28v128"/>
+        <path d="M0 92h212l36 36M0 102h206l36 36M418 142h84l44-44h274M418 152h90l44-44h268"/>
+        <path d="M496 226h76M496 284h76M496 340h76M610 264h46M610 284h46M685 306v94l48 48h87M695 306v88l48 48h77"/>
+        <path d="M0 508h168l42 42v90M0 520h160l42 42v78M446 530h140l48-48h186M446 542h146l48-48h180"/>
+        <path d="M220 0v68l22 22h178l24-24V0M518 0v44l32 32h168l38-38V0"/>
+      </g>
+      <circle cx="48" cy="48" r="14" stroke-opacity="${oHi}" stroke-width="1.3"/><circle cx="772" cy="48" r="14" stroke-opacity="${oHi}" stroke-width="1.3"/>
+      <circle cx="48" cy="592" r="14" stroke-opacity="${oHi}" stroke-width="1.3"/><circle cx="772" cy="592" r="14" stroke-opacity="${oHi}" stroke-width="1.3"/>
+    </g>
+    <g fill="${viaFill}" stroke="${c}" stroke-width="1" stroke-opacity="${oHi}">
+      <circle cx="242" cy="90" r="2.6"/><circle cx="428" cy="90" r="2.6"/><circle cx="516" cy="226" r="2.6"/><circle cx="516" cy="340" r="2.6"/>
+      <circle cx="232" cy="280" r="2.6"/><circle cx="412" cy="492" r="2.6"/><circle cx="628" cy="264" r="2.6"/><circle cx="705" cy="400" r="2.6"/>
+    </g>
+    <g fill="${c}" fill-opacity="${light ? 0.16 : 0.18}" font-family="ui-monospace, monospace" font-size="9" letter-spacing="1.2">
+      <text x="275" y="120">VRAM_BANK_A</text><text x="458" y="196">GDDR</text><text x="92" y="140">VRM_PWR</text><text x="656" y="239">CTRL_01</text><text x="312" y="284">VS-DIE</text>
+    </g>
+  </svg>`;
+  return `url('data:image/svg+xml,${encodeURIComponent(svg)}')`;
+}
+const PCB_SLICES = [
+  ["-180px", "-120px"], ["-390px", "-140px"], ["-40px", "-100px"], ["-230px", "-270px"],
+  ["-420px", "-20px"], ["-110px", "-290px"], ["-300px", "-60px"], ["-20px", "-240px"],
+];
+function syncPcbTheme() {
+  document.documentElement?.style?.setProperty("--vs-pcb-bg", pcbMasterDataUri());
+}
+syncPcbTheme();
+
+function tile(label, value, sub, icon = null, color = null) {
+  return el("div", { class: "tile", title: sub ? `${label}: ${value} (${sub})` : `${label}: ${value}` },
+    el("div", { class: "label", "aria-label": label }, icon ?? label),
+    el("div", { class: "value", text: value, style: color ? { color } : undefined }),
     sub ? el("div", { class: "sub", text: sub }) : null);
 }
 
@@ -145,6 +291,11 @@ function renderBar(node, state) {
       el("span", { class: "mb", text: gb(p.mb) })));
   }
   bar.setAttribute("aria-label", `${state.name} VRAM, ${gb(L.total_mb)} total: ` + parts.map((p) => `${p.name} ${gb(p.mb)}`).join(", "));
+  const inline = $(".vram-inline-label span", wrap);
+  if (inline) {
+    const used = Math.max(0, L.total_mb - L.free_mb);
+    inline.textContent = `${gb(used)} / ${gb(L.total_mb)}`;
+  }
   requestAnimationFrame(() => fitLabels(bar));
 }
 
@@ -152,6 +303,7 @@ function renderBar(node, state) {
 function fitLabels(bar) {
   for (const seg of bar.children) {
     const label = seg.firstElementChild;
+    if (!label) continue;
     label.hidden = false;
     if (label.offsetWidth + 12 > seg.clientWidth) label.hidden = true;
   }
@@ -278,6 +430,327 @@ function renderServices(node, state) {
   }) : noRows(5, "No services on this node. List ComfyUI, Ollama or others under services in vramstoker.yaml."));
 }
 
+function nodePressureRatio(state) {
+  const L = state?.ledger;
+  if (!L || !L.total_mb) return 0;
+  return Math.max(0, Math.min(1, (L.total_mb - L.free_mb) / L.total_mb));
+}
+
+function buildItemCard(nodeName, item) {
+  const isCollapsed = collapsedItems.has(item.key);
+  const card = el("div", {
+    class: "stoker-item",
+    style: { "--item-edge": item.color },
+    draggable: "true",
+    "data-item-key": item.key,
+    "data-node": nodeName,
+  });
+  const handle = el("span", { class: "drag-handle", title: "Drag to reorder item", "aria-hidden": "true" }, gripIcon());
+  const toggleBtn = el("button", {
+    type: "button", class: "icon-btn", "aria-label": isCollapsed ? "Expand item" : "Collapse item",
+    title: isCollapsed ? "Expand details" : "Collapse details", text: isCollapsed ? "▸" : "▾",
+  });
+  const titleBtn = el("button", {
+    type: "button", class: "stoker-item-title", text: item.name,
+    title: `${item.name} (${item.kind})${item.detail ? ` — ${item.detail}` : ""}`,
+  });
+  const flip = () => {
+    if (collapsedItems.has(item.key)) collapsedItems.delete(item.key);
+    else collapsedItems.add(item.key);
+    const st = nodes.get(nodeName);
+    const nodeEl = document.getElementById(`node-${nodeName}`);
+    if (st && nodeEl) renderStokerDeck(nodeEl, st);
+  };
+  toggleBtn.addEventListener("click", flip);
+  titleBtn.addEventListener("click", flip);
+
+  const head = el("div", { class: "stoker-item-head" },
+    handle,
+    el("span", { class: "stoker-dot", "data-s": item.status, title: `Status: ${item.status}` }),
+    titleBtn,
+    isCollapsed ? el("span", { class: "stoker-item-mb", text: item.mbLabel }) : null,
+    toggleBtn);
+  card.append(head);
+
+  if (!isCollapsed) {
+    const end = el("div", { class: "end" });
+    if (item.actionEl) end.append(item.actionEl);
+    card.append(el("div", { class: "stoker-item-body" },
+      el("div", { class: "stoker-item-detail", text: item.detail || "–", title: item.detail || "" }),
+      el("div", { class: "stoker-item-foot" },
+        el("span", { class: "stoker-item-mb", text: item.mbLabel }),
+        el("div", { class: "mid" }, kindBadge(item.kind)),
+        end)));
+  }
+
+  // Drag-and-drop reorder within the same GPU card
+  card.addEventListener?.("dragstart", (e) => {
+    e.stopPropagation?.();
+    dragState = { kind: "item", node: nodeName, key: item.key };
+    card.classList?.add("dragging");
+  });
+  card.addEventListener?.("dragend", () => {
+    card.classList?.remove("dragging");
+    document.querySelectorAll?.(".drop-target").forEach((n) => n.classList?.remove("drop-target"));
+    dragState = null;
+  });
+  card.addEventListener?.("dragover", (e) => {
+    if (dragState?.kind === "item" && dragState.node === nodeName && dragState.key !== item.key) {
+      e.preventDefault?.();
+      e.stopPropagation?.();
+      card.classList?.add("drop-target");
+    }
+  });
+  card.addEventListener?.("dragleave", () => card.classList?.remove("drop-target"));
+  card.addEventListener?.("drop", (e) => {
+    if (dragState?.kind !== "item" || dragState.node !== nodeName || dragState.key === item.key) return;
+    e.preventDefault?.();
+    e.stopPropagation?.();
+    card.classList?.remove("drop-target");
+    const list = itemOrders.get(nodeName) ?? [];
+    const from = list.indexOf(dragState.key);
+    const to = list.indexOf(item.key);
+    if (from > -1 && to > -1) {
+      const [moved] = list.splice(from, 1);
+      list.splice(to, 0, moved);
+      itemOrders.set(nodeName, list);
+      const st = nodes.get(nodeName);
+      const nodeEl = document.getElementById(`node-${nodeName}`);
+      if (st && nodeEl) renderStokerDeck(nodeEl, st);
+    }
+  });
+  return card;
+}
+
+function collectNodeItems(state) {
+  const items = [];
+  const age = since(state.last_seen) ?? 0;
+  for (const r of [...state.residents].sort((a, b) => b.vram_mb - a.vram_mb)) {
+    const slot = slotFor(state.name, r.service);
+    const modelState = r.detail?.model_state;
+    const st = modelState === "cpu" || modelState === "unloaded" ? "idle" : r.busy ? "busy" : "ok";
+    const idle = r.idle_s == null ? null : r.idle_s + age;
+    const detail = [r.source, r.tenant && r.tenant !== r.service ? `tenant ${r.tenant}` : null,
+      idle != null ? `idle ${dur(idle)}` : null, st === "busy" ? "busy" : modelState].filter(Boolean).join(" · ");
+    const freed = ["unloaded", "cpu"].includes(modelState);
+    const sleeps = ["vllm", "sglang"].includes(r.source) && r.detail?.sleepable === true;
+    const fixed = (["external", "vllm", "sglang"].includes(r.source) && !sleeps) || (r.source === "llama-cpp" && r.detail?.server_mode !== "router");
+    const stop = fixed && serviceById(r.service)?.evict_by === "stop";
+    let actionEl = null;
+    if (r.source !== "process" && (!fixed || stop) && !freed) {
+      const btn = el("button", {
+        type: "button", class: "icon-btn bordered evict", "data-act": "evict", disabled: r.busy,
+        title: r.busy ? "busy: vramstoker never interrupts work" : stop ? "Stop container" : sleeps ? "Put to sleep" : "Evict from VRAM",
+        "aria-label": stop ? "Stop" : "Evict",
+      }, svgMarkup(13, 13, `<path d="M8 2.5L3 8h10L8 2.5z"/><path d="M3 11.5h10"/>`));
+      btn.addEventListener("click", () => runAction(`residents/${r.id.split("/").map(encodeURIComponent).join("/")}/evict`, r.id,
+        btn, btn.parentElement, { busyLabel: "…", summary: evictSummary }));
+      actionEl = btn;
+    }
+    items.push({
+      key: `r:${r.id}`, kind: "Resident", name: r.model ? `${r.model}` : r.service,
+      mbLabel: r.vram_mb > 0 ? gb(r.vram_mb) : "idle", color: colourVar(slot),
+      status: st, detail, actionEl,
+    });
+  }
+  for (const s of state.services) {
+    const slot = slotFor(state.name, s.id);
+    const c = serviceById(s.id);
+    const q = s.queue_running == null && s.queue_pending == null ? null : `queue ${s.queue_running ?? 0}/${s.queue_pending ?? 0}`;
+    const detail = [s.adapter, s.up ? "up" : "down", q, s.error || null, s.crowded_out ? `needs ${gb(s.need_mb)}` : null].filter(Boolean).join(" · ");
+    let actionEl = null;
+    if (c && (c.warm_path || c.container)) {
+      const btn = el("button", {
+        type: "button", class: "icon-btn bordered warm", "data-act": "warm",
+        title: warmHint(c) || "Warm service", "aria-label": "Warm",
+      }, powerIcon());
+      btn.addEventListener("click", () => runAction(`services/${encodeURIComponent(s.id)}/warm`, `warm:${s.id}`,
+        btn, btn.parentElement, { busyLabel: "…", summary: warmSummary }));
+      actionEl = btn;
+    }
+    items.push({
+      key: `s:${s.id}`, kind: "Service", name: s.id,
+      mbLabel: s.up ? "up" : "down", color: colourVar(slot),
+      status: !s.up ? "bad" : s.crowded_out ? "warn" : "ok", detail, actionEl,
+    });
+  }
+  for (const l of leases.values()) {
+    if (l.node !== state.name) continue;
+    const from = l.granted_at ?? l.created_at;
+    const detail = [`${l.priority}`, dur(since(from)), l.reason || null].filter(Boolean).join(" · ");
+    items.push({
+      key: `l:${l.lease_id}`, kind: "Lease", name: `${l.tenant} · ${l.target}`,
+      mbLabel: l.vram_mb ? gb(l.vram_mb) : l.state, color: "var(--dh-success)",
+      status: l.stalled_at || l.fits === false ? "warn" : l.state === "queued" ? "idle" : "busy",
+      detail, actionEl: null,
+    });
+  }
+  const existing = itemOrders.get(state.name) ?? [];
+  const keySet = new Set(items.map((i) => i.key));
+  const merged = [...existing.filter((k) => keySet.has(k)), ...items.map((i) => i.key).filter((k) => !existing.includes(k))];
+  itemOrders.set(state.name, merged);
+  const byKey = new Map(items.map((i) => [i.key, i]));
+  return merged.map((k) => byKey.get(k));
+}
+
+function renderStokerDeck(node, state) {
+  const deck = $(".stoker-deck", node);
+  if (!deck) return;
+  const items = collectNodeItems(state);
+  if (!items.length) {
+    deck.replaceChildren(el("div", { class: "stoker-empty", text: state.reachable ? "Nothing loaded on this GPU right now." : "Not known while the agent is unreachable." }));
+    return;
+  }
+  deck.replaceChildren(...items.map((it) => buildItemCard(state.name, it)));
+}
+
+function sortedNodeNames() {
+  const present = order.filter((n) => nodes.has(n));
+  if (gpuSort === "vram-free") present.sort((a, b) => (nodes.get(b).ledger?.free_mb ?? -1) - (nodes.get(a).ledger?.free_mb ?? -1));
+  else if (gpuSort === "pressure") present.sort((a, b) => nodePressureRatio(nodes.get(b)) - nodePressureRatio(nodes.get(a)));
+  else if (gpuSort === "name") present.sort((a, b) => a.localeCompare(b));
+  return present;
+}
+
+function applyGpuSort() {
+  const main = $("#nodes");
+  if (!main) return;
+  const names = sortedNodeNames();
+  const count = names.length;
+  main.dataset.count = count <= 1 ? "1" : count <= 4 ? String(count) : "more";
+  const tb = $("#gpu-toolbar");
+  if (tb) tb.hidden = count === 0;
+  for (const name of names) {
+    const elNode = document.getElementById(`node-${name}`);
+    if (elNode) main.append(elNode);
+  }
+}
+
+function syncNodeCollapse(node, name) {
+  const collapsed = collapsedGpus.has(name);
+  node.dataset.collapsed = String(collapsed);
+  const t = $(".node-toggle", node);
+  if (t) {
+    t.textContent = collapsed ? "▸" : "▾";
+    t.title = collapsed ? "Expand card" : "Collapse card";
+    t.setAttribute("aria-label", collapsed ? "Expand card" : "Collapse card");
+  }
+  $(".node-title-btn", node)?.setAttribute("aria-expanded", String(!collapsed));
+}
+
+function openSoloModal(name) {
+  soloNode = name;
+  renderSoloModal();
+  const dlg = $("#solo-dialog");
+  if (dlg && !dlg.open) dlg.showModal?.();
+}
+
+function renderSoloModal() {
+  const dlg = $("#solo-dialog");
+  if (!dlg || !soloNode) return;
+  const state = nodes.get(soloNode);
+  if (!state) return;
+  const names = sortedNodeNames();
+  const idx = names.indexOf(soloNode);
+  const prevName = names[(idx - 1 + names.length) % names.length];
+  const nextName = names[(idx + 1) % names.length];
+  const L = state.ledger;
+  const used = L ? Math.max(0, L.total_mb - L.free_mb) : 0;
+  const pressure = nodePressureRatio(state);
+  const card = el("article", { class: "node solo-card", "data-reachable": String(state.reachable), "data-pressure": pressure >= 0.9 ? "bad" : pressure >= 0.78 ? "warn" : "ok" });
+  const nav = el("div", { class: "solo-nav" });
+  if (names.length > 1) {
+    const prevBtn = el("button", { type: "button", class: "icon-btn bordered", text: "← Prev", title: `Previous GPU: ${prevName}` });
+    const nextBtn = el("button", { type: "button", class: "icon-btn bordered", text: "Next →", title: `Next GPU: ${nextName}` });
+    prevBtn.addEventListener("click", () => { soloNode = prevName; renderSoloModal(); });
+    nextBtn.addEventListener("click", () => { soloNode = nextName; renderSoloModal(); });
+    nav.append(prevBtn, nextBtn);
+  }
+  const closeBtn = el("button", { type: "button", class: "icon-btn bordered", text: "✕", "aria-label": "Close solo view", title: "Close (Esc)" });
+  closeBtn.addEventListener("click", () => { soloNode = null; dlg.close?.(); });
+  nav.append(closeBtn);
+
+  card.append(el("div", { class: "io-bracket", "aria-hidden": "true" }, el("span"), el("span")));
+  card.append(el("header", { class: "solo-head" },
+    el("div", { style: { display: "flex", "align-items": "center", gap: ".65rem", "min-width": "0" } },
+      el("div", { class: "die-badge", "aria-hidden": "true" }),
+      el("div", { style: { "min-width": "0" } },
+        el("h2", { id: "solo-title", class: "node-name", text: state.name, title: state.name }),
+        el("div", { class: "node-sub", text: [nodeIp(state), state.gpu?.name, `${idx + 1} / ${names.length}`].filter(Boolean).join(" · ") }))),
+    nav));
+
+  const body = el("div", { class: "pcb-well solo-body", style: { "--pcb-x": "-110px", "--pcb-y": "-70px" } });
+  if (L?.total_mb) {
+    const bar = el("div", { class: "seg-bar", role: "img" });
+    for (const p of segments(state)) {
+      const share = p.mb / L.total_mb;
+      bar.append(el("div", { class: `seg ${p.cls}`, style: { "--c": p.c ?? "", "flex-basis": `calc(${(share * 100).toFixed(3)}% - 2px)` }, title: `${p.name}: ${gb(p.mb)}` }));
+    }
+    body.append(el("div", { class: "seg-wrap" }, bar, el("div", { class: "vram-inline-label", "aria-hidden": "true" }, el("span", { text: `${gb(used)} / ${gb(L.total_mb)} (${pct(used, L.total_mb)})` }))));
+  }
+  const tiles = el("div", { class: "tiles four" });
+  if (L?.total_mb) tiles.append(tile("Free VRAM", gb(L.free_mb), null, vramIcon(), utilColor(pressure)));
+  if (state.gpu?.temp_c != null) tiles.append(tile("Temp", `${Math.round(state.gpu.temp_c)}°C`, null, tempIcon(), utilColor((state.gpu.temp_c - 35) / 50)));
+  if (state.gpu?.power_w != null) tiles.append(tile("Power", `${Math.round(state.gpu.power_w)} W`, null, powerIcon(), utilColor(state.gpu.power_w / 350)));
+  if (state.gpu?.util_pct != null) tiles.append(tile("Compute", `${state.gpu.util_pct}%`, null, computeIcon(), utilColor(state.gpu.util_pct / 100)));
+  if (tiles.childNodes.length) body.append(tiles);
+
+  const deck = el("div", { class: "stoker-deck" });
+  const prevCollapsed = new Set(collapsedItems);
+  const items = collectNodeItems(state);
+  for (const it of items) collapsedItems.delete(it.key);
+  deck.append(...(items.length ? items.map((it) => buildItemCard(state.name, it)) : [el("div", { class: "stoker-empty", text: "Nothing loaded on this GPU right now." })]));
+  collapsedItems.clear();
+  for (const k of prevCollapsed) collapsedItems.add(k);
+  body.append(deck);
+  card.append(body);
+  dlg.replaceChildren(card);
+}
+
+function wireNodeControls(node, name) {
+  const handle = $(".drag-handle", node);
+  if (handle && !handle.childNodes.length) handle.append(gripIcon());
+  const soloBtn = $(".node-solo", node);
+  if (soloBtn) { soloBtn.replaceChildren(soloIcon()); soloBtn.addEventListener("click", (e) => { e.stopPropagation?.(); openSoloModal(name); }); }
+  const soloFoot = $(".node-solo-foot", node);
+  if (soloFoot) { soloFoot.replaceChildren(soloIcon()); soloFoot.addEventListener("click", (e) => { e.stopPropagation?.(); openSoloModal(name); }); }
+  const toggle = () => {
+    userTouchedCollapse.add(name);
+    if (collapsedGpus.has(name)) collapsedGpus.delete(name);
+    else collapsedGpus.add(name);
+    syncNodeCollapse(node, name);
+    savePrefs();
+  };
+  $(".node-toggle", node)?.addEventListener("click", (e) => { e.stopPropagation?.(); toggle(); });
+  $(".node-title-btn", node)?.addEventListener("click", toggle);
+  node.addEventListener?.("dragstart", () => { dragState = { kind: "gpu", name }; node.classList?.add("dragging"); });
+  node.addEventListener?.("dragend", () => {
+    node.classList?.remove("dragging");
+    document.querySelectorAll?.(".drop-target").forEach((n) => n.classList?.remove("drop-target"));
+    dragState = null;
+  });
+  node.addEventListener?.("dragover", (e) => {
+    if (dragState?.kind === "gpu" && dragState.name !== name) { e.preventDefault?.(); node.classList?.add("drop-target"); }
+  });
+  node.addEventListener?.("dragleave", () => node.classList?.remove("drop-target"));
+  node.addEventListener?.("drop", (e) => {
+    if (dragState?.kind !== "gpu" || dragState.name === name) return;
+    e.preventDefault?.();
+    node.classList?.remove("drop-target");
+    const from = order.indexOf(dragState.name);
+    const to = order.indexOf(name);
+    if (from > -1 && to > -1) {
+      const [moved] = order.splice(from, 1);
+      order.splice(to, 0, moved);
+      gpuSort = "custom";
+      const sel = $("#gpu-sort");
+      if (sel) sel.value = "custom";
+      savePrefs();
+      applyGpuSort();
+    }
+  });
+}
+
 function renderNode(state) {
   let node = document.getElementById(`node-${state.name}`);
   if (!node) {
@@ -286,12 +759,26 @@ function renderNode(state) {
     for (const wrap of node.querySelectorAll(".table-wrap")) {
       wrap.setAttribute("aria-label", `${state.name} ${$("caption", wrap).textContent.toLowerCase()}`);
     }
+    wireNodeControls(node, state.name);
     placeNode(node, state.name);
   }
   seedColours(state);
+  const pressure = nodePressureRatio(state);
   node.dataset.reachable = String(state.reachable);
-  $(".node-name", node).textContent = state.name;
-  $(".gpu", node).textContent = state.gpu ? `${state.gpu.name} · ${gb(state.gpu.total_mb)}` : "";
+  node.dataset.pressure = pressure >= 0.9 ? "bad" : pressure >= 0.78 ? "warn" : "ok";
+  const [pcbX, pcbY] = PCB_SLICES[Math.max(0, order.indexOf(state.name)) % PCB_SLICES.length];
+  const well = $(".pcb-well", node);
+  if (well?.style?.setProperty) { well.style.setProperty("--pcb-x", pcbX); well.style.setProperty("--pcb-y", pcbY); }
+
+  const nameEl = $(".node-name", node);
+  nameEl.textContent = state.name;
+  nameEl.title = state.name;
+  const ip = nodeIp(state);
+  const ipEl = $(".node-ip", node);
+  if (ipEl) { ipEl.textContent = ip; ipEl.title = state.agent_url ?? ip; }
+  const gpuEl = $(".gpu", node);
+  gpuEl.textContent = state.gpu ? `${state.gpu.name} · ${gb(state.gpu.total_mb)}` : "";
+  gpuEl.title = gpuEl.textContent;
   const reach = $(".reach", node);
   reach.dataset.state = state.reachable ? "ok" : "bad";
   reach.textContent = state.reachable ? "agent up" : "agent unreachable";
@@ -299,6 +786,8 @@ function renderNode(state) {
   const seen = $(".seen", node);
   seen.dataset.since = state.last_seen ?? "";
   seen.textContent = state.last_seen ? `seen ${dur(since(state.last_seen))} ago` : "never seen";
+  const idFoot = $(".node-id", node);
+  if (idFoot) { idFoot.textContent = state.name; idFoot.title = [state.name, ip].filter(Boolean).join(" · "); }
   const problems = agentProblems(state);
   const err = $(".node-error", node);
   err.hidden = !problems.length;
@@ -306,26 +795,34 @@ function renderNode(state) {
     el("a", { href: TROUBLESHOOTING, target: "_blank", rel: "noopener", text: "Troubleshooting" }),
     el("code", { class: "raw", text: p.raw }))));
 
+  // Auto-collapse healthy cards when user has 7+ GPUs (never overrides manual choice)
+  if (nodes.size >= 7 && !userTouchedCollapse.has(state.name)) {
+    if (state.reachable && pressure < 0.78) collapsedGpus.add(state.name);
+    else collapsedGpus.delete(state.name);
+  }
+  syncNodeCollapse(node, state.name);
+
+  // Centered LCD telemetry tiles (Temp, Power, Compute — with utilisation color gradient)
   const L = state.ledger;
   const tiles = [];
-  if (L) {
+  if (state.gpu?.temp_c != null) tiles.push(tile("Temp", `${Math.round(state.gpu.temp_c)}°C`, null, tempIcon(), utilColor((state.gpu.temp_c - 35) / 50)));
+  if (state.gpu?.power_w != null) tiles.push(tile("Power", `${Math.round(state.gpu.power_w)} W`, null, powerIcon(), utilColor(state.gpu.power_w / 350)));
+  if (state.gpu?.util_pct != null) tiles.push(tile("Compute", `${state.gpu.util_pct}%`, null, computeIcon(), utilColor(state.gpu.util_pct / 100)));
+  if (!tiles.length && L) {
     const used = L.total_mb - L.free_mb;
-    tiles.push(tile("VRAM used", gb(used), `${pct(used, L.total_mb)} of ${gb(L.total_mb)}`));
-    tiles.push(tile("Admissible", gb(L.admissible_mb), "without evicting"));
-    tiles.push(tile("Residents", gb(L.resident_mb), `${state.residents.length} attributed`));
-  } else {
-    const held = state.residents.reduce((a, r) => a + r.vram_mb, 0);
-    if (held) tiles.push(tile("Residents", gb(held), "read through adapters"));
+    tiles.push(tile("VRAM used", gb(used), `${pct(used, L.total_mb)}`, vramIcon(), utilColor(pressure)));
+    tiles.push(tile("Admissible", gb(L.admissible_mb), null, null, utilColor(pressure)));
+    tiles.push(tile("Residents", String(state.residents.length), null));
   }
-  if (state.gpu?.util_pct != null) tiles.push(tile("GPU util", `${state.gpu.util_pct}%`));
-  if (state.gpu?.power_w != null) tiles.push(tile("Power", `${Math.round(state.gpu.power_w)} W`));
-  if (state.host) tiles.push(tile("Host RAM free", gb(state.host.available_mb), `of ${gb(state.host.total_mb)}`));
   $(".tiles", node).replaceChildren(...tiles);
 
   renderBar(node, state);
   renderResidents(node, state);
   renderServices(node, state);
   renderLeases(state.name);
+  renderStokerDeck(node, state);
+  applyGpuSort();
+  if (soloNode === state.name) renderSoloModal();
 }
 
 // What the node's agent cannot do, worded as what to check. The raw error stays visible for a bug report.
@@ -413,6 +910,8 @@ function renderLeases(name) {
         unsaid ? touchHint(unsaid) : null));
   }) : noRows(7, "No leases. A job that asks vramstoker for GPU memory before it starts shows up here."));
   renderSummary();
+  const st = nodes.get(name);
+  if (st) renderStokerDeck(node, st);
 }
 
 function showNoNodes() {
@@ -931,7 +1430,41 @@ document.addEventListener("keydown", (e) => { if (e.key === "Escape") tip.hidden
 
 // ---------- data ----------
 // dh-theme dispatches its change event on document, and it does not bubble to window.
-document.addEventListener("dh-theme-change", () => requestAnimationFrame(() => inkFor(document)));
+document.addEventListener("dh-theme-change", () => requestAnimationFrame(() => {
+  syncPcbTheme();
+  inkFor(document);
+  for (const st of nodes.values()) renderNode(st);
+}));
+$("#gpu-sort")?.addEventListener("change", (e) => {
+  gpuSort = e.target.value;
+  savePrefs();
+  applyGpuSort();
+});
+$("#gpu-expand-all")?.addEventListener("click", () => {
+  collapsedGpus.clear();
+  collapsedItems.clear();
+  for (const n of nodes.keys()) {
+    userTouchedCollapse.add(n);
+    const nodeEl = document.getElementById(`node-${n}`);
+    if (nodeEl) { syncNodeCollapse(nodeEl, n); renderStokerDeck(nodeEl, nodes.get(n)); }
+  }
+  savePrefs();
+});
+$("#gpu-collapse-all")?.addEventListener("click", () => {
+  for (const n of nodes.keys()) {
+    userTouchedCollapse.add(n);
+    collapsedGpus.add(n);
+    const nodeEl = document.getElementById(`node-${n}`);
+    if (nodeEl) syncNodeCollapse(nodeEl, n);
+  }
+  savePrefs();
+});
+$("#solo-dialog")?.addEventListener("click", (e) => {
+  if (e.target === $("#solo-dialog")) { soloNode = null; $("#solo-dialog").close?.(); }
+});
+$("#solo-dialog")?.addEventListener("close", () => { soloNode = null; });
+const sortSel = $("#gpu-sort");
+if (sortSel) sortSel.value = gpuSort;
 window.addEventListener("resize", () => { for (const b of document.querySelectorAll(".seg-bar")) fitLabels(b); });
 
 // The browser retries a dropped stream by itself, but gives up for good (CLOSED) on an answer that is not an event
