@@ -7,9 +7,10 @@
 [![Docs](https://img.shields.io/badge/docs-docs.dragonhound.dev-2a4a7a)](https://docs.dragonhound.dev/packages/iris/)
 [![Live demo](https://img.shields.io/badge/live_demo-iris.dragonhound.dev-8f6210)](https://iris.dragonhound.dev/)
 
-**A GPU lease broker for a small fleet of mixed cards.** Image generation, LLMs, speech and training jobs share a few
-GPUs, each assuming it owns the card, until one of them runs out of memory. vramstoker decides whether a job may start now,
-on which node, and which idle model must be unloaded first. It never runs the work.
+**A VRAM-aware GPU lease broker for NVIDIA homelabs and small fleets.** ComfyUI, Ollama, llama.cpp, vLLM, SGLang,
+speech, and training jobs share one or more NVIDIA GPUs, each assuming it owns the card, until one hits an
+out-of-memory (OOM) crash. **vramstoker** decides whether a job may start now, on which GPU or host, and which idle
+model must be unloaded first—verified against real NVML telemetry. It never proxies traffic or runs the work.
 
 Formerly **argus-iris**: [upgrading from it](https://github.com/smk762/vramstoker/blob/dev/docs/upgrading-from-argus-iris.md)
 changes nothing until you choose to.
@@ -167,6 +168,41 @@ broker-only file, `/etc/vramstoker/secrets/broker.env` (root, group 8120, mode 6
 has the broker generate its own instead.) Without that file the broker still starts and the dashboard and reads
 work, but those routes answer 403 (ADR-0013). Read [SECURITY.md](https://github.com/smk762/vramstoker/blob/dev/SECURITY.md) before you expose either port: the
 agent holds the Docker socket.
+
+## How vramstoker compares
+
+| Approach | What it does | Where vramstoker differs |
+|---|---|---|
+| **Services running raw** | Each app (Ollama, ComfyUI, vLLM) assumes it owns the card | vramstoker tracks real NVML VRAM across all services, evicts idle models before admitting new work, and prevents CUDA OOM crashes |
+| **HTTP model proxies** (e.g. `llama-swap`) | Sits in front of LLM endpoints and swaps models on incoming requests | vramstoker never proxies inference traffic; it coordinates heterogeneous workloads—ComfyUI, Ollama, llama.cpp, vLLM, SGLang, speech, and training—across one or more hosts |
+| **Kubernetes GPU Operator / Slurm** | Datacenter cluster schedulers with container/job orchestration | vramstoker runs in five minutes with Docker Compose or `uvx`, works on mixed consumer NVIDIA cards, and understands per-model idle eviction inside running services |
+| **NVIDIA MPS / MIG** | Hardware partitioning (MIG, datacenter GPUs only) or compute sharing (MPS) | Works on consumer GeForce/RTX cards without MIG, and enforces VRAM admission so processes don't oversubscribe memory and crash |
+
+## FAQ
+
+### Can Ollama and ComfyUI share one NVIDIA GPU without out-of-memory errors?
+
+Yes. With `admission: enforce` and residency rules enabled in `policy.yaml`, vramstoker checks real NVML free VRAM before granting a lease, unloads idle Ollama or ComfyUI models to make room, and queues or reroutes work when the card is full.
+
+### Does vramstoker proxy inference traffic or run my models?
+
+No. vramstoker is strictly a control-plane lease broker and VRAM ledger. Clients continue talking directly to Ollama, ComfyUI, llama.cpp, vLLM, or SGLang with zero proxy overhead.
+
+### Does it work with mixed NVIDIA GPUs across multiple machines?
+
+Yes. One broker can coordinate mixed cards (for example an RTX 3090, an RTX 4060, and a GTX 1070) on one host or across a LAN. Each GPU host runs a lightweight `vramstoker agent`, and the broker itself can run on a Raspberry Pi, Mac, or any Linux host.
+
+### What happens if the vramstoker broker goes down?
+
+It fails open. Clients using the lease contract fall back to their local lease so jobs keep running instead of blocking on the broker.
+
+### Can I monitor GPU VRAM and unload models from Home Assistant?
+
+Yes. vramstoker exposes GPU and resident sensors, supports warming or evicting models from Home Assistant automations, and can be embedded in the Home Assistant sidebar. See [docs/home-assistant.md](https://github.com/smk762/vramstoker/blob/dev/docs/home-assistant.md).
+
+### Are AMD, Intel, or Apple Silicon GPUs supported?
+
+Not currently. The GPU agent relies on NVIDIA's NVML library to verify per-card and per-process VRAM usage. macOS and ARM64 hosts can still run the broker and dashboard for remote NVIDIA agents.
 
 ## Read more
 
