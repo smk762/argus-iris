@@ -273,3 +273,31 @@ def test_sync_late_refusals_leave_dest_and_lock_unchanged(tmp_path: Path) -> Non
     assert (repo / sync_brand.DEST / first_dest).read_bytes() == orig_first
     assert extra.exists()
     assert (repo / sync_brand.LOCK).read_text(encoding="utf-8") == lock_before
+
+
+def test_sync_refuses_symlinked_intermediate_directories(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    cortex = _cortex(tmp_path)
+
+    # 1. Symlinked intermediate directory between repo root and dest (e.g. src/argus_iris/ui -> outside).
+    repo1 = tmp_path / "iris1"
+    outside1 = tmp_path / "outside1"
+    outside1.mkdir()
+    ui_parent = repo1 / "src" / "argus_iris"
+    ui_parent.mkdir(parents=True)
+    (ui_parent / "ui").symlink_to(outside1)
+    with pytest.raises(SystemExit, match="src/argus_iris/ui is a symlink"):
+        sync_brand.sync(cortex, repo1)
+    assert list(outside1.iterdir()) == []
+
+    # 2. Symlinked intermediate directory inside dest (e.g. dest/sub -> outside).
+    repo2 = tmp_path / "iris2"
+    outside2 = tmp_path / "outside2"
+    outside2.mkdir()
+    dest2 = repo2 / sync_brand.DEST
+    dest2.mkdir(parents=True)
+    (dest2 / "sub").symlink_to(outside2)
+    monkeypatch.setitem(sync_brand.COPY, "sub/icon.svg", "favicon/icon.svg")
+    with pytest.raises(SystemExit, match=f"{re.escape(sync_brand.DEST)}/sub is a symlink"):
+        sync_brand.sync(cortex, repo2)
+    assert list(outside2.iterdir()) == []
+    assert not (repo2 / sync_brand.LOCK).exists()
