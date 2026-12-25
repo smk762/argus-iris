@@ -961,6 +961,7 @@ async function boot() {
     $("#report-note").hidden = !h.report_only;
     $("#report-note").textContent = `report-only: ${$("#report-only").title}`;
     document.body.toggleAttribute("data-report-only", Boolean(h.report_only)); // warm and evict answer 403: no buttons
+    document.body.toggleAttribute("data-booted", true); // what the broker allows is known: static write controls may show
     // No node in the config: the first one comes from an agent announcing itself, which may never happen. Say how.
     if (!order.length) showNoNodes();
     const mode = $("#mode");

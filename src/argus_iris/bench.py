@@ -420,9 +420,11 @@ async def run_bench(
             body = {"model": req.model, "prompt": "", "stream": False, "options": {"num_ctx": num_ctx}}
             sent = time.monotonic()
             try:
-                resp = await service.post(
-                    f"{base_url}/api/generate", json=body, headers=headers, timeout=SERVICE_TIMEOUT
-                )
+                # A timed call, sent once on the client the grant was checked against: RemoteBackend retries, blocks
+                # and cannot stream, so neither this load nor the runs go through it.
+                url = f"{base_url}/api/generate"
+                # nosemgrep: model-call-bypass timed once and never retried
+                resp = await service.post(url, json=body, headers=headers, timeout=SERVICE_TIMEOUT)
             except httpx.HTTPError as exc:
                 raise BenchError(f"{req.model} did not load: {type(exc).__name__}: {exc}") from exc
             if resp.status_code != 200:

@@ -1,4 +1,6 @@
-"""``argus-iris``: run the broker or a node agent, or benchmark a model through a broker.
+"""``argus-iris``: run the broker or a node agent.
+
+``bench`` measures a model through a running broker, as a lease client (ADR-0032).
 
 ``serve`` calls ``argus_cortex.settings.apply()`` for the token names the config gives, and no others; the agent never
 reads the suite file.
