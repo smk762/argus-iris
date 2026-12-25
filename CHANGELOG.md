@@ -70,6 +70,11 @@ Entries up to 0.7.0 use the names of their time (`argus-iris`, `IRIS_*`, `iris.y
 - An SGLang whose reply to `/release_memory_occupation` was lost is resumed before the next lease there. It was taken
   for awake, so the lease was granted on a server with its memory released.
 - Enter in the token, service and GPU host dialogs saves. It pressed Cancel and dropped what was typed.
+- `vramstoker bench` finds the caller token in the file `ARGUS_ENV_FILE` names, as the broker does. On an install that
+  keeps its tokens in `broker.env` it sent none, and the broker refused it.
+- A container whose `stop_grace_period` is longer than the default is no longer reported as a failed stop or restart
+  while Docker is still stopping it. The agent waits for the container's own stop timeout, up to 2 minutes, and past
+  that says the stop may still complete. Update the agent and the broker for this.
 - "Add a service" and "Add a GPU host" refuse a name already added instead of replacing it. The two `PUT` routes answer
   412 for one when sent `If-None-Match: *`; without it they add or change, as before.
 

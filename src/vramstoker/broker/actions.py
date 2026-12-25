@@ -58,6 +58,11 @@ class ActionError(RuntimeError):
         self.status = status
 
 
+# The agent answers a stop once the container has stopped. It gives up first (agent/docker.py: MAX_STOP_TIMEOUT_S plus
+# STOP_MARGIN_S), so its reason is what the operator reads.
+AGENT_ACTION_TIMEOUT_S = 170.0
+
+
 class WarmResult(BaseModel):
     service: str
     node: str
@@ -105,8 +110,13 @@ async def container_action(broker: Broker, svc: ServiceConfig, action: Literal["
         resp = await broker.client.post(
             f"{node.agent_url}/containers/{quote(svc.container, safe='')}/{action}",
             headers={"Authorization": f"Bearer {token}"},
-            timeout=httpx.Timeout(60.0),
+            timeout=httpx.Timeout(10.0, read=AGENT_ACTION_TIMEOUT_S),
         )
+    except httpx.ReadTimeout as exc:
+        raise ActionError(
+            f"agent on {svc.node} did not answer within {AGENT_ACTION_TIMEOUT_S:g}s: the {action} of {svc.container} "
+            "may still complete"
+        ) from exc
     except httpx.HTTPError as exc:
         raise ActionError(f"agent on {svc.node} unreachable: {exc}") from exc
     if resp.status_code != 200:
