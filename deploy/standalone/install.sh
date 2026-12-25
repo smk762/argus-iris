@@ -2,7 +2,7 @@
 # Installs vramstoker from the published image, or joins this GPU machine to a broker you already run.
 #
 #   sh install.sh                  broker, dashboard and (with an NVIDIA GPU) its agent, in ~/vramstoker
-#   sh install.sh agent --broker http://HOST:8120 --token TOKEN        another GPU machine
+#   VRAMSTOKER_AGENT_TOKEN=TOKEN sh install.sh agent --broker http://HOST:8120        another GPU machine
 #
 # Options:  --lan / --local   let other machines reach the broker, or not (asked when neither is given)
 #           --broker-only     no agent here
@@ -91,7 +91,7 @@ wait_for() { # URL [TEXT]: until it answers, with TEXT in the answer
 }
 
 install_agent() {
-    [ -n "$broker" ] && [ -n "$token" ] || die "agent mode needs --broker http://HOST:8120 and --token TOKEN"
+    [ -n "$broker" ] && [ -n "$token" ] || die "agent mode needs --broker http://HOST:8120 and the token in VRAMSTOKER_AGENT_TOKEN or --token-file"
     broker=${broker%/}
     case $broker in http://* | https://*) ;; *) die "--broker needs http:// or https://, not $broker" ;; esac
     check_docker
@@ -426,7 +426,7 @@ finish() {
     say ""
     if [ -n "$agent_token" ]; then
         say "Another GPU machine: run this on it. It holds a secret, so treat it like a password."
-        say "    curl -fsSL $BASE_URL/install.sh | sh -s -- agent --broker $public --token $agent_token"
+        say "    curl -fsSL $BASE_URL/install.sh | VRAMSTOKER_AGENT_TOKEN=$agent_token sh -s -- agent --broker $public"
     else
         say "Another GPU machine: the dashboard's Connect tab has the command."
     fi
