@@ -27,7 +27,7 @@ The four broker routes take the caller or the operator token, and are closed whi
 writes). The agent's `/snapshot` is open while the agent has no token; with one, it takes a read token derived from it
 by HMAC (`agent_read.read_token`), or the agent token. The broker sends the read token, only to nodes it may send the
 agent token to (ADR-0015). The agent token no longer crosses the network on each poll, and a report-only broker can be
-given the read token alone (`VRAMSTOKER_AGENT_READ_TOKEN`), which starts and stops nothing.
+given the read token alone (`IRIS_AGENT_READ_TOKEN`), which starts and stops nothing.
 
 ## Consequences
 
@@ -37,5 +37,5 @@ given the read token alone (`VRAMSTOKER_AGENT_READ_TOKEN`), which starts and sto
 - Still open: `/nodes`, `/services`, `/leases`, `/directory`, `/metrics` and the agent's `/metrics`, which names
   containers and processes. Prometheus scrapes those series, not `/snapshot`.
 - Inventory and published ports are omitted from `/snapshot` when the agent has no token, so an open poll is not a
-  map of the host's ports. The broker needs `VRAMSTOKER_AGENT_TOKEN` (it sends the derived read token) to place services.
+  map of the host's ports. The broker needs `IRIS_AGENT_TOKEN` (it sends the derived read token) to place services.
   Publish the agent on the monitoring network or behind a loopback proxy.

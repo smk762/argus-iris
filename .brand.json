@@ -1,31 +1,31 @@
 {
   "name": "argus-brand",
-  "version": "e822e8024f607d63d82d993d73628f1aaa012e88",
+  "version": "7deee3c80918b83c590de0055eda632961d52d05",
   "source": {
     "repo": "https://github.com/smk762/argus-cortex",
     "path": "brand/packages/iris",
     "ref": "dev",
-    "commit": "e822e8024f607d63d82d993d73628f1aaa012e88"
+    "commit": "7deee3c80918b83c590de0055eda632961d52d05"
   },
-  "checksum": "b812332dde5cf993ab8c02be088cbd56cea3ec0ebe0d5c46bc0530ff66193425",
+  "checksum": "c9f3d523ab5e3104af8c4cf2782599964644ae7bb88a9b27765e94f12cf69251",
   "dest": "src/vramstoker/ui/brand",
   "copied": {
     "apple-icon.png": "favicon/apple-icon.png",
-    "argus-iris-lockup-dark.svg": "argus-iris-lockup-dark.svg",
-    "argus-iris-lockup-light.svg": "argus-iris-lockup-light.svg",
     "favicon.ico": "favicon/favicon.ico",
-    "icon.svg": "favicon/icon.svg"
+    "icon.svg": "favicon/icon.svg",
+    "mark-dark.svg": "argus-iris-dark.svg",
+    "mark-light.svg": "argus-iris-light.svg"
   },
   "files": {
     "apple-icon.png": "187bbc7c45ba12c098c502348d35949c610f62e72e1e0931b678c8ee621eeb99",
-    "argus-iris-lockup-dark.svg": "0ab75cc90ce27ce3f82ae05fa606975827c2421cb694c73bc64103b68040958b",
-    "argus-iris-lockup-light.svg": "ced18811cee1f1ddbac7a2c5bfcdf8c4054c3b2b8bf8378b89dddac74af47684",
     "favicon.ico": "46a81999613e01e628a5a7d2933af32ba0ea1c9ecef5950ca5e67466baf881a8",
-    "icon.svg": "d06726a005954929d090f367ae6fe8f93ead1fbb3b10ae803015f9c432131220"
+    "icon.svg": "d06726a005954929d090f367ae6fe8f93ead1fbb3b10ae803015f9c432131220",
+    "mark-dark.svg": "392d976c5b601cb80ab1182a99359f192574110b447161ce78762f39fd3e3a1c",
+    "mark-light.svg": "4a9bb204115a3aab3bc1deead092bb286fde59bc4b5317da60bcd915131c035a"
   },
   "omitted": {
-    "argus-iris-dark.svg": "392d976c5b601cb80ab1182a99359f192574110b447161ce78762f39fd3e3a1c",
-    "argus-iris-light.svg": "4a9bb204115a3aab3bc1deead092bb286fde59bc4b5317da60bcd915131c035a",
+    "argus-iris-lockup-dark.svg": "0ab75cc90ce27ce3f82ae05fa606975827c2421cb694c73bc64103b68040958b",
+    "argus-iris-lockup-light.svg": "ced18811cee1f1ddbac7a2c5bfcdf8c4054c3b2b8bf8378b89dddac74af47684",
     "argus-iris-lockup-mono.svg": "1300412f33eaeb4c6ec24c54959d94579be76309419261f248c022ae7f0d71e9",
     "argus-iris-mono.svg": "a5c53115d2eb32fc5553c63c18e01c2418ac105653bcc95a71da6ade9849ca61",
     "favicon/icon-192.png": "a53897a2cada0d3092f84c9616242e7da570282f10321675f83a9d8378e7b89c",

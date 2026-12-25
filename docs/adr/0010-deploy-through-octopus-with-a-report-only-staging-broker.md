@@ -11,7 +11,7 @@ tags: [deployment, octopus, staging, safety]
 
 ## Context and problem
 
-vramstoker was deployed by hand-run `docker compose` on each host: a broker on one host and an agent on every GPU node, each
+iris was deployed by hand-run `docker compose` on each host: a broker on one host and an agent on every GPU node, each
 with its own settings. The hosts ran `:latest`, so a release was not pinned to an image, and hand edits had left about
 30 backup copies of the live config and policy (#65). A bad config or policy reached the running broker untested, and
 nothing stopped a policy change that enforces new rules from going live unreviewed.
@@ -36,11 +36,11 @@ nothing stopped a policy change that enforces new rules from going live unreview
 
 ## Decision
 
-vramstoker deploys through Octopus Deploy (#65, #66). Polling Tentacles connect out, so no inbound ports open (#65). A release
-pins the image tag and the deploy files from the same tag (#65). The live `vramstoker.yaml` and `policy.yaml` are sensitive
+iris deploys through Octopus Deploy (#65, #66). Polling Tentacles connect out, so no inbound ports open (#65). A release
+pins the image tag and the deploy files from the same tag (#65). The live `iris.yaml` and `policy.yaml` are sensitive
 project variables, never in git (#65). Each release goes to Staging, then Production: Staging is a second broker with
-`VRAMSTOKER_REPORT_ONLY=1` (every rule unenforced, `observe` forced, manual warm and evict refused), no tokens, no
-`argus.peer` label, and its own container, port and state (#66). `vramstoker check` validates the config and policy with
+`IRIS_REPORT_ONLY=1` (every rule unenforced, `observe` forced, manual warm and evict refused), no tokens, no
+`argus.peer` label, and its own container, port and state (#66). `argus-iris check` validates the config and policy with
 the release's own code and lists what needs approval; a production deploy that enforces a new or changed rule, or
 changes admission, stops for a person to approve (#66). The process, runbooks and non-sensitive variables are Config
 as Code under `.octopus/`, and the scripts read plain environment variables so they also run by hand (#66).
@@ -61,6 +61,6 @@ If the deploy moves off Octopus Cloud, or the agent can run where a container or
 
 ## Sources
 
-- smk762/vramstoker#65 (the plan, its verification and the decision to keep Octopus, 2026-11-28), #66 (scripts,
-  Terraform, `VRAMSTOKER_REPORT_ONLY`, `vramstoker check`, staging compose), #71 (runbooks).
+- smk762/argus-iris#65 (the plan, its verification and the decision to keep Octopus, 2026-11-28), #66 (scripts,
+  Terraform, `IRIS_REPORT_ONLY`, `argus-iris check`, staging compose), #71 (runbooks).
 - Write-up: [Moving a GPU broker from hand-run compose to Octopus Deploy](https://dragonhound.dev/updates/2026-11-28-iris-octopus-deploy/).

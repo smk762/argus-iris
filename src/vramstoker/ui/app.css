@@ -46,7 +46,7 @@ code { font-family: var(--dh-mono); font-size: .92em; }
   .bar { position: static; }
 }
 .brand, .status { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; }
-.brand h1 { display: flex; line-height: 0; }
+.brand h1 { display: flex; align-items: center; gap: .5rem; line-height: 1; font-size: 1.15rem; font-weight: 600; letter-spacing: -.01em; }
 .lockup { block-size: 26px; inline-size: auto; }
 /* The mark is never recoloured: show the lockup drawn for the theme in force (dh-theme sets data-theme; else the OS). */
 .lockup-dark { display: none; }

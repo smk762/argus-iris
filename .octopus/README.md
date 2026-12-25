@@ -1,5 +1,11 @@
 # Deploying iris with Octopus Deploy
 
+> iris is now **vramstoker** ([ADR-0033](../docs/adr/0033-rename-to-vramstoker-and-keep-reading-the-old-names.md)).
+> This Octopus project keeps the names it was created with, because they are state in an Octopus instance: the
+> `argus-iris` project and package, the `iris-broker` and `iris-agent` target tags, and the `IRIS_*` variables its
+> steps export. `scripts/deploy/` reads those variables as `VRAMSTOKER_*` and moves each host to the new container
+> and volume names on its next deployment. "iris" below means vramstoker.
+
 Optional. iris needs no Octopus: these scripts read plain environment variables and run the same by hand
 ([docs/operating.md](../docs/operating.md#deploying-a-fleet-by-hand)). Octopus adds a staging gate, approvals and
 runbooks on top.

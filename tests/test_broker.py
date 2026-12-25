@@ -244,7 +244,7 @@ def test_http_api() -> None:
         assert set(health["registered"]) == {"tenants", "services", "nodes"}
         # And it is the suite's contract: who it is, the wire versions it speaks, its dependency checks.
         contract = ServiceHealth.model_validate(health)
-        assert contract.service == "vramstoker" and contract.checks["agents"].ok
+        assert contract.service == "argus-iris" and contract.checks["agents"].ok
         assert set(contract.wire) == {
             "lease_version",
             "tenant_version",

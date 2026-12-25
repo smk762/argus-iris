@@ -13,7 +13,7 @@ tags: [security, secrets, agent, deployment]
 ## Context and problem
 
 The agent token lets its holder start and stop the containers an agent allows, read its inventory and announce a node.
-Every agent holds the same one. The agent took it only from `VRAMSTOKER_AGENT_TOKEN`, so the compose file, the installer and
+Every agent holds the same one. The agent took it only from `IRIS_AGENT_TOKEN`, so the compose file, the installer and
 the dashboard's pairing command all put it in the container's environment, where `docker inspect` shows it on every GPU
 host, as does any support bundle or monitoring tool that collects container metadata. The broker stopped doing that in
 ADR-0011. A diff audit raised the agent's half (`pack-argus-iris-3cc738e12a`).
@@ -28,7 +28,7 @@ ADR-0011. A diff audit raised the agent's half (`pack-argus-iris-3cc738e12a`).
 
 ## Considered options
 
-1. **A file holding only the token, named by `VRAMSTOKER_AGENT_TOKEN_FILE`.** Chosen.
+1. **A file holding only the token, named by `IRIS_AGENT_TOKEN_FILE`.** Chosen.
 2. **`ARGUS_ENV_FILE` and an env file, as the broker has.** Rejected: the agent has one secret and no use for the rest
    of the format, and a host that sets the variable for other services would hand the agent the suite file.
 3. **Compose `env_file:`.** Rejected: its values end up in the container's environment, so `docker inspect` shows them.
@@ -36,17 +36,17 @@ ADR-0011. A diff audit raised the agent's half (`pack-argus-iris-3cc738e12a`).
 
 ## Decision
 
-- The agent's token is `VRAMSTOKER_AGENT_TOKEN` if set, else the one in the file `VRAMSTOKER_AGENT_TOKEN_FILE` names, read once at
+- The agent's token is `IRIS_AGENT_TOKEN` if set, else the one in the file `IRIS_AGENT_TOKEN_FILE` names, read once at
   start. The file must be a regular file owned by the agent's user with no access for anyone else (mode 600), the rule
   the broker's generated tokens already have (ADR-0014).
 - With the file missing or refused, the agent logs why and runs without a token: it samples, and it neither acts nor
   announces itself, and its inventory stays on its own machine (ADR-0027).
-- `deploy/agent.compose.yaml` passes no token. It mounts `${VRAMSTOKER_AGENT_SECRETS_DIR:-/etc/vramstoker-agent}` read-only
+- `deploy/agent.compose.yaml` passes no token. It mounts `${IRIS_AGENT_SECRETS_DIR:-/etc/argus/iris-agent}` read-only
   and reads `token` there.
-- `deploy-agent.sh` writes that file from the `VRAMSTOKER_AGENT_TOKEN` it is given, unsets the variable before any `docker`
+- `deploy-agent.sh` writes that file from the `IRIS_AGENT_TOKEN` it is given, unsets the variable before any `docker`
   call, always recreates the agent, which reads the file only at start, and fails if the agent did not take it. It stops before replacing a
   running agent whose token would be lost: one that has it in its environment only, or an image that cannot read the file.
-- `vramstoker agent-token` saves a token, given as an argument or on standard input, to the file. `install.sh agent` and
+- `argus-iris agent-token` saves a token, given as an argument or on standard input, to the file. `install.sh agent` and
   the pairing command run it in a container that is removed at once, writing to a Docker volume that the agent mounts
   read-only. That needs no root on the host.
 
@@ -70,4 +70,4 @@ When agents get a credential each (ADR-0019), or argus-cortex adopts a suite-wid
 ## Sources
 
 - `pack-argus-iris-3cc738e12a`; ADR-0011, ADR-0014, ADR-0019, ADR-0027.
-- `src/vramstoker/token_file.py`, `src/vramstoker/agent/app.py`, `tests/test_agent_token_file.py`.
+- `src/argus_iris/token_file.py`, `src/argus_iris/agent/app.py`, `tests/test_agent_token_file.py`.

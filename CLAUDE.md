@@ -6,6 +6,9 @@ Guidance for AI agents working in this repo. Human-facing usage lives in [README
 
 VRAM-aware GPU lease broker for homelabs and small GPU fleets: priorities, schedules, keepalive and idle-kill across NVIDIA cards, standalone or in the Argus suite
 
+Named argus-iris until ADR-0033; `.octopus/project`, `.octopus/terraform`, `ui/brand/`, the accepted ADRs and the
+changelog's history keep that name on purpose.
+
 It decides whether a GPU job may start now, on which node, and what must be unloaded first. It does not run the work. **[DESIGN.md](DESIGN.md) is the plan the first releases build to; read it before changing anything.** The decisions behind its rules are
 [docs/adr/](docs/adr/README.md): a change that makes or reverses one cites or adds an ADR (cortex ADR-0001). The client (`BrokerCoordinator`) and the lease and tenant-manifest wire models live in argus-cortex's `gpu` module, so callers and broker share one definition.
 
@@ -39,6 +42,10 @@ evicts). Step 4's residency policy (`policy.py`, `residency.py`) is report-only 
   generated caller and operator tokens, ADR-0014, and the agent token made for a pairing command, ADR-0019), `probe.py` (can the broker reach an address, and what to try;
   ADR-0015), `advertise.py` (zeroconf, `VRAMSTOKER_ZEROCONF`, the `[zeroconf]` extra; ADR-0018). Operator-added services and nodes live in `registry.py` (ADR-0015).
 - `token_file.py` (a file holding one token, mode 600: the broker's generated ones and the agent's, ADR-0029), `guards.py` (Host check, body cap; ADR-0023) and `agent_read.py` (the derived `/snapshot` token; ADR-0024), shared by broker and agent.
+- `legacy.py` — every name the project had as argus-iris that is still read (ADR-0033): `IRIS_*` variables, the
+  `argus-iris` command, the old label, metric names and zeroconf type. **A new setting gets no old name.** `/health`'s
+  `service` stays `argus-iris` (read surface 1; the Home Assistant integration checks it) and so does the label in
+  `agent_read.py`: neither is compatibility to clean up.
 - `server/app.py` — the broker API (`[server]` extra, `vramstoker serve`, :8120).
 - `ui/` — the dashboard at `/ui/`: plain HTML and ES modules, no build step, shipped in the wheel. It is a thin
   client over the broker's routes and never computes what the broker decides. `brand/` (from argus-cortex

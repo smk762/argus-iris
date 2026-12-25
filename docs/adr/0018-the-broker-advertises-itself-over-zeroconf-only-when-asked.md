@@ -12,9 +12,9 @@ tags: [network, discovery, home-assistant]
 ## Context and problem
 
 Nothing tells a client on the LAN where the broker is. The Home Assistant integration
-(smk762/vramstoker-homeassistant) asks for a typed URL, and Home Assistant's usual way to avoid that is zeroconf: an
-integration names a service type, and Home Assistant offers any instance it sees (smk762/vramstoker#157, part of
-smk762/vramstoker#153).
+(smk762/argus-iris-homeassistant) asks for a typed URL, and Home Assistant's usual way to avoid that is zeroconf: an
+integration names a service type, and Home Assistant offers any instance it sees (smk762/argus-iris#157, part of
+smk762/argus-iris#153).
 
 Until now the broker sent nothing to the network that a caller or an agent had not asked for.
 
@@ -27,10 +27,10 @@ Until now the broker sent nothing to the network that a caller or an agent had n
 
 ## Considered options
 
-1. **Opt-in by environment variable, `VRAMSTOKER_ZEROCONF=1`,** with `zeroconf` as an optional extra.
+1. **Opt-in by environment variable, `IRIS_ZEROCONF=1`,** with `zeroconf` as an optional extra.
 2. **A key in the config file.** Rejected: whether to advertise depends on the address the broker listens on, which
-   is `serve`'s `--host` and the compose file's business, not the config file's. `VRAMSTOKER_INGRESS` and
-   `VRAMSTOKER_REPORT_ONLY` are switches of the same kind.
+   is `serve`'s `--host` and the compose file's business, not the config file's. `IRIS_INGRESS` and
+   `IRIS_REPORT_ONLY` are switches of the same kind.
 3. **On by default when the broker listens on a LAN address.** Rejected: an upgrade would start multicasting on
    networks whose operators never asked for it.
 4. **Advertise every address of the machine.** Rejected: measured on a GPU host on 2026-12-16, that was twenty
@@ -38,13 +38,13 @@ Until now the broker sent nothing to the network that a caller or an agent had n
 
 ## Decision
 
-`vramstoker.broker.advertise`, started and stopped by the app's lifespan when `serve` passes it a plan:
+`argus_iris.broker.advertise`, started and stopped by the app's lifespan when `serve` passes it a plan:
 
-- Off unless `VRAMSTOKER_ZEROCONF` is set. With it set, still nothing when `--host` is a loopback address.
-- The service is `_vramstoker._tcp` at the broker's port. The TXT records are `version`, `read_surface_version` and
+- Off unless `IRIS_ZEROCONF` is set. With it set, still nothing when `--host` is a loopback address.
+- The service is `_argus-iris._tcp` at the broker's port. The TXT records are `version`, `read_surface_version` and
   `name`, built by `txt_records` from those three values and nothing else.
 - A broker on `0.0.0.0` advertises the address of its default route. A broker on one address advertises that one.
-- The instance name is `VRAMSTOKER_ZEROCONF_NAME`, else the host name. A second broker with the same name takes a
+- The instance name is `IRIS_ZEROCONF_NAME`, else the host name. A second broker with the same name takes a
   numbered one.
 - `zeroconf` is the `[zeroconf]` extra, in the image. Missing, or failing, it is logged
   (`zeroconf_not_advertised`) and the broker runs unadvertised.
@@ -70,7 +70,7 @@ keys), or when IPv6-only networks need an address advertised.
 
 ## Sources
 
-- smk762/vramstoker#157, smk762/vramstoker#153.
-- `src/vramstoker/broker/advertise.py`, `tests/test_advertise.py`.
+- smk762/argus-iris#157, smk762/argus-iris#153.
+- `src/argus_iris/broker/advertise.py`, `tests/test_advertise.py`.
 - Measured on 2026-12-16 on one GPU host: `zeroconf.get_all_addresses()` returned twenty addresses; a browser on the
   same LAN saw the service added and, after the broker stopped, removed.

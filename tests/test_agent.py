@@ -223,7 +223,7 @@ def test_snapshot_health_and_metrics(host) -> None:
         )
         assert health["actions_enabled"] is bool(agent.settings.token)
         contract = ServiceHealth.model_validate(health)
-        assert contract.service == "vramstoker" and contract.checks["nvml"].ok
+        assert contract.service == "argus-iris" and contract.checks["nvml"].ok
         metrics = client.get("/metrics").text
         assert 'vramstoker_agent_process_vram_mb{container="imagegen_comfyui"' in metrics
         assert 'vramstoker_agent_container_anon_mb{container="imagegen_comfyui",node="rtx3090"} 6144.0' in metrics

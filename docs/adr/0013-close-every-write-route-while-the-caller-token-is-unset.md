@@ -13,8 +13,8 @@ tags: [security, auth, leases, registration]
 
 The lease routes (`POST /leases`, heartbeat, release) and tenant registration (`POST`/`DELETE /tenants`) took
 `ARGUS_GPU_BROKER_TOKEN` only when the broker had it set, and were open when it did not (`DESIGN.md` "API (v1)"). With
-no token, anyone who reached :8120 could register a manifest. Its residents then become services that vramstoker warms and
-evicts, and vramstoker sends their admin token (ADR-0008). They could also take leases that make admission evict another
+no token, anyone who reached :8120 could register a manifest. Its residents then become services that iris warms and
+evicts, and iris sends their admin token (ADR-0008). They could also take leases that make admission evict another
 tenant's resident. Warm, evict, peer lookup and forgetting a node were already closed while the token was unset, so
 whether a route was protected depended on which route it was.
 
@@ -42,7 +42,7 @@ through when its token is unset (ai-code-auditor pack `pack-argus-iris-b306dbd51
 
 ## Decision
 
-`check_caller` in `src/vramstoker/server/app.py` has no optional mode. It refuses with 403 while
+`check_caller` in `src/argus_iris/server/app.py` has no optional mode. It refuses with 403 while
 `caller_token_env` (default `ARGUS_GPU_BROKER_TOKEN`) is unset, and with 401 when the bearer token is wrong or missing.
 It compares tokens with cortex's `check_bearer`. Reads stay open, except the peer lookup. Tests:
 `tests/test_leases.py::test_a_broker_without_a_caller_token_refuses_instead_of_sending_callers_to_the_fallback`.

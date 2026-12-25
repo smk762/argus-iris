@@ -63,7 +63,7 @@ from vramstoker.broker.policy import Policy, load_policy
 from vramstoker.broker.probe import ProbeResult, probe
 from vramstoker.broker.registry import NODE_NAME, NodeConflict, OperatorConflict, RegistrationError
 from vramstoker.broker.state import Broker
-from vramstoker.legacy import with_old_metric_names
+from vramstoker.legacy import HEALTH_SERVICE, with_old_metric_names
 from vramstoker.models import NodeState, Resident
 from vramstoker.read_surface import READ_SURFACE_VERSION, StreamReady
 from vramstoker.read_surface import LeaseRecord as ListedLease
@@ -409,7 +409,7 @@ def create_app(
 
     install_health(
         app,
-        service="vramstoker",
+        service=HEALTH_SERVICE,
         version=vramstoker.__version__,
         wire={
             "lease_version": LEASE_VERSION,

@@ -1,6 +1,6 @@
 # Architecture decision records
 
-vramstoker's own decisions, one per file, in the MADR format that
+argus-vramstoker's own decisions, one per file, in the MADR format that
 [cortex ADR-0001](https://github.com/smk762/argus-cortex/blob/dev/docs/adr/0001-record-architecture-decisions.md) sets
 out. Suite-wide decisions live in [argus-cortex's `docs/adr/`](https://github.com/smk762/argus-cortex/tree/dev/docs/adr);
 vramstoker's records build on these:
@@ -18,14 +18,18 @@ Start a new record from [`0000-template.md`](0000-template.md) with the next fre
 accepted ADR is never edited: a change of mind is a new ADR that supersedes it, and only the old one's `status` and
 `superseded-by` change.
 
+The project was called argus-iris until [ADR-0033](0033-rename-to-vramstoker-and-keep-reading-the-old-names.md).
+Records 0001 to 0031 say `iris`, `IRIS_*` and `src/argus_iris/` where the tree now says `vramstoker`, `VRAMSTOKER_*`
+and `src/vramstoker/`; they are left as accepted.
+
 The records below were backfilled from `CLAUDE.md`, `DESIGN.md` and merged PRs (#83), and accepted by smk762.
 
 | ADR | Title | Status | Date |
 |---|---|---|---|
 | [0001](0001-decide-where-gpu-work-runs-never-run-it.md) | Decide whether, where and after what GPU work runs; never run it | accepted | 2026-11-15 |
-| [0002](0002-every-action-ships-report-only-first.md) | Every action vramstoker can take ships report-only first, and is switched on per rule | accepted | 2026-11-15 |
+| [0002](0002-every-action-ships-report-only-first.md) | Every action iris can take ships report-only first, and is switched on per rule | accepted | 2026-11-15 |
 | [0003](0003-busy-is-queued-never-a-4xx.md) | A busy GPU is a `queued` lease, never a 4xx | accepted | 2026-11-16 |
-| [0004](0004-the-host-decides-which-containers-vramstoker-may-touch.md) | The host decides which containers vramstoker may touch; nothing sent to the broker widens it | accepted | 2026-11-15 |
+| [0004](0004-the-host-decides-which-containers-iris-may-touch.md) | The host decides which containers iris may touch; nothing sent to the broker widens it | accepted | 2026-11-15 |
 | [0005](0005-confirm-an-eviction-by-nvml-not-the-services-word.md) | Confirm an eviction by the GPU's free memory, not by the service's word | accepted | 2026-11-16 |
 | [0006](0006-a-heartbeat-proves-liveness-not-work.md) | A heartbeat proves the client is alive, not that it is working: flag stalls, ask to yield, reclaim only by opt-in | accepted | 2026-11-18 |
 | [0007](0007-judge-room-by-the-most-a-service-was-seen-to-hold.md) | Judge a service's room by the most it was seen to hold, and refuse a warm without it | accepted | 2026-11-16 |
@@ -53,5 +57,6 @@ The records below were backfilled from `CLAUDE.md`, `DESIGN.md` and merged PRs (
 | [0029](0029-the-agent-reads-its-token-from-a-file.md) | The agent reads its token from a file, never its container environment | accepted | 2026-12-22 |
 | [0030](0030-a-policy-window-never-raises-a-lease-above-its-class-ceiling.md) | A policy window sets a lease's class, never above the ceiling its manifest or `unregistered_priority_ceiling` gives | accepted | 2026-12-22 |
 | [0031](0031-put-a-vllm-or-sglang-to-sleep-only-where-asked-and-wake-it-for-a-lease.md) | A vLLM or SGLang is put to sleep only with `evict_by: sleep`, and woken before a lease on it is reported granted | accepted | 2026-12-22 |
+| [0033](0033-rename-to-vramstoker-and-keep-reading-the-old-names.md) | The project is vramstoker; the names it had as argus-iris are still read | accepted | 2026-12-25 |
 
 `0000-template.md` is cortex's template, not a decision; its link to ADR-0001 points at cortex's record.

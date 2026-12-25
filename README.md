@@ -11,8 +11,11 @@
 GPUs, each assuming it owns the card, until one of them runs out of memory. vramstoker decides whether a job may start now,
 on which node, and which idle model must be unloaded first. It never runs the work.
 
+Formerly **argus-iris**: [upgrading from it](https://github.com/smk762/vramstoker/blob/dev/docs/upgrading-from-argus-iris.md)
+changes nothing until you choose to.
+
 **[Try the guided demo](https://iris.dragonhound.dev)**: the published broker and its real dashboard, replayed on simulated
-cards ([how it was recorded](https://github.com/smk762/vramstoker-demo#how-it-was-recorded)).
+cards ([how it was recorded](https://github.com/smk762/argus-iris-demo#how-it-was-recorded)).
 
 [![The demo: a guided tour beside the dashboard, with a batch job running, a training job queued and an interactive job granted ahead of it](https://raw.githubusercontent.com/smk762/vramstoker/dev/docs/demo.png)](https://iris.dragonhound.dev)
 
@@ -167,6 +170,7 @@ agent holds the Docker socket.
 - [DESIGN.md](https://github.com/smk762/vramstoker/blob/dev/DESIGN.md): the problem, admission, scheduling and eviction, and what is built or still planned.
 - [docs/home-assistant.md](https://github.com/smk762/vramstoker/blob/dev/docs/home-assistant.md): GPU sensors, warm and unload from automations, and the dashboard in Home Assistant's sidebar.
 - [docs/operating.md](https://github.com/smk762/vramstoker/blob/dev/docs/operating.md): deployment, adding services and GPU hosts, leases, the service directory.
+- [docs/upgrading-from-argus-iris.md](https://github.com/smk762/vramstoker/blob/dev/docs/upgrading-from-argus-iris.md): what was renamed, what still works under the old names, and how to move an install over.
 - [docs/read-surface.md](https://github.com/smk762/vramstoker/blob/dev/docs/read-surface.md): the routes, fields and events your own client may rely on, and how they are versioned.
 - [.octopus/](https://github.com/smk762/vramstoker/blob/dev/.octopus/README.md): optional, deploying a fleet with Octopus Deploy, staging first, with runbooks. The same scripts [run by hand](https://github.com/smk762/vramstoker/blob/dev/docs/operating.md#deploying-a-fleet-by-hand). The write-up: [Moving a GPU broker from hand-run compose to Octopus Deploy](https://dragonhound.dev/updates/2026-11-28-iris-octopus-deploy/).
 - [SECURITY.md](https://github.com/smk762/vramstoker/blob/dev/SECURITY.md): what each port can do, and how it is guarded.

@@ -20,6 +20,9 @@ OLD_ENV_PREFIX = "IRIS_"
 OLD_COMMAND = "argus-iris"
 OLD_MANAGE_LABEL = "argus.iris.manage"
 OLD_SERVICE_TYPE = "_argus-iris._tcp.local."
+# What /health reports as ``service``. Clients check it before they trust the rest of the reply (the Home Assistant
+# integration refuses any other value), so it is part of read surface 1 and changes only with a new major.
+HEALTH_SERVICE = "argus-iris"
 METRIC_PREFIX = "vramstoker_"
 OLD_METRIC_PREFIX = "iris_"
 # Set to 0 to stop serving each metric a second time under its iris_* name.

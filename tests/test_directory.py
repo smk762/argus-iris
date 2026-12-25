@@ -427,7 +427,7 @@ def test_the_brokers_own_health_reads_as_the_contract() -> None:
     with TestClient(create_app(broker=Broker(BrokerConfig.model_validate(CONFIG)), poll=False)) as client:
         r = client.get("/health")
     own = read_health(r.status_code, r.json())
-    assert own.contract and own.service == "vramstoker" and own.wire["directory_version"] == "1.0"
+    assert own.contract and own.service == "argus-iris" and own.wire["directory_version"] == "1.0"
     assert own.status == "degraded" and not own.checks["agents"].ok  # no agent has been polled yet
 
 

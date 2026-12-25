@@ -183,7 +183,7 @@ The dashboard's own warm and unload buttons ask for the caller token once per br
 Many installs keep Home Assistant on an IoT VLAN or a separate subnet, with the GPU machines elsewhere. That works,
 but four things that are automatic on one flat LAN need a hand.
 
-**One broker per fleet.** Use the [Home Assistant add-on](https://github.com/smk762/vramstoker-homeassistant) *or* a
+**One broker per fleet.** Use the [Home Assistant add-on](https://github.com/smk762/argus-iris-homeassistant) *or* a
 broker you already run, never both over the same agents. Two brokers do not share leases: each admits work against the
 same VRAM without knowing what the other granted, and each may unload a model the other is counting on. If a broker
 already runs on the LAN, give the integration its URL and skip the add-on.

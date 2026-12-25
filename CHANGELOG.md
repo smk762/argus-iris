@@ -1,8 +1,30 @@
 # Changelog
 
-Notable changes to `argus-iris`. Versions come from git tags via `hatch-vcs`.
+Notable changes to `vramstoker`, which was `argus-iris` up to 0.7.0. Versions come from git tags via `hatch-vcs`.
+Entries up to 0.7.0 use the names of their time (`argus-iris`, `IRIS_*`, `iris.yaml`).
 
 ## [Unreleased]
+
+### Renamed: argus-iris is now vramstoker
+
+- The project, the package (`pip install vramstoker`), the command, the image (`ghcr.io/smk762/vramstoker`), the
+  config file (`vramstoker.yaml`), the environment variables (`VRAMSTOKER_*`), the metrics (`vramstoker_*`), the
+  managed-container label (`vramstoker.manage`), the zeroconf type (`_vramstoker._tcp`) and the container, volume and
+  path names (ADR-0033). The routes, the config format, the lease contract and the ports are unchanged.
+- **An install you do not touch keeps working.** Each release is also pushed as `ghcr.io/smk762/argus-iris`; in it
+  the `argus-iris` command still exists, `IRIS_*` variables are read as `VRAMSTOKER_*`, `argus.iris.manage` still opts
+  a container in, every metric is also served as `iris_*`, and the broker is advertised as `_argus-iris._tcp` too.
+  The broker and agent say at start which old names they were given. These will be removed in a later release,
+  announced here one release before.
+- **Running the installer again, or deploying with `scripts/deploy/`, moves a host over** and keeps its config, tokens
+  and registrations: the state volume is copied to the new compose project and the old containers are replaced.
+  **If you run the compose files from a checkout by hand, follow
+  [docs/upgrading-from-argus-iris.md](docs/upgrading-from-argus-iris.md) before `docker compose up`**: the compose
+  project and volume have new names, so starting it without those steps gives a second broker with no state.
+- `/health` still reports `"service": "argus-iris"`, which the Home Assistant integration checks.
+- No `argus_iris` import alias: the Python module is `vramstoker`. The `argus-iris` package on PyPI gets no further
+  releases.
+- Set `VRAMSTOKER_LEGACY_METRICS=0` to stop serving the `iris_*` metric names once nothing reads them.
 
 ### Changed
 

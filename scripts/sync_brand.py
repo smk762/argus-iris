@@ -35,12 +35,14 @@ import sys
 from pathlib import Path, PureWindowsPath
 
 # Dest path under ui/brand -> path under brand/packages/iris. Alphabetical by dest name.
+# The mark only: cortex's lockups spell the name the project had before ADR-0033, so the dashboard writes "vramstoker"
+# beside the mark itself until cortex has a lockup that does.
 COPY: dict[str, str] = {
     "apple-icon.png": "favicon/apple-icon.png",
-    "argus-iris-lockup-dark.svg": "argus-iris-lockup-dark.svg",
-    "argus-iris-lockup-light.svg": "argus-iris-lockup-light.svg",
     "favicon.ico": "favicon/favicon.ico",
     "icon.svg": "favicon/icon.svg",
+    "mark-dark.svg": "argus-iris-dark.svg",
+    "mark-light.svg": "argus-iris-light.svg",
 }
 SOURCE_REPO = "https://github.com/smk762/argus-cortex"
 SOURCE_PATH = "brand/packages/iris"

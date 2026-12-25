@@ -14,7 +14,7 @@ Reading needs no token. Memory is MiB (`*_mb`), durations are seconds (`*_s`), a
 `GET /health` carries the version of this surface in its `wire` block:
 
 ```json
-{"service": "vramstoker", "version": "0.4.0", "wire": {"read_surface_version": "1.1", "lease_version": "1.1"}}
+{"service": "argus-iris", "version": "0.4.0", "wire": {"read_surface_version": "1.1", "lease_version": "1.1"}}
 ```
 
 `read_surface_version` is `MAJOR.MINOR`. It is not the package version: it moves only when this surface does.

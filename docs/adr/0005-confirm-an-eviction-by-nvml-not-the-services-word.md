@@ -20,7 +20,7 @@ can report `unloaded` while its runner still holds the memory (#12). A lease gra
 
 - A service's reply and the GPU disagree in practice (#12).
 - An unload often leaves memory behind (a CUDA context, an allocator cache) that only a restart frees (#6).
-- A resident can be loaded again while vramstoker waits for the unload to show (#33).
+- A resident can be loaded again while iris waits for the unload to show (#33).
 
 ## Considered options
 
@@ -54,5 +54,5 @@ measured after the unload.
 
 ## Sources
 
-- smk762/vramstoker#6 (residual memory found live), #12 (evict through adapters, confirmed by NVML), #13 (admission's
+- smk762/argus-iris#6 (residual memory found live), #12 (evict through adapters, confirmed by NVML), #13 (admission's
   evictions), #14 (remembered residuals, restarts), #16 (never restart from the CPU), #33 (a reload during the wait).

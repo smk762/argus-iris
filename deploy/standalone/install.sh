@@ -433,7 +433,7 @@ finish() {
     say ""
     firewall_hint
     say "Home Assistant:"
-    say "    1. Add the integration (HACS): https://my.home-assistant.io/redirect/hacs_repository/?owner=smk762&repository=vramstoker-homeassistant&category=integration"
+    say "    1. Add the integration (HACS): https://my.home-assistant.io/redirect/hacs_repository/?owner=smk762&repository=argus-iris-homeassistant&category=integration"
     say "       Restart, then accept the broker it discovers, or enter $public"
     say "    2. The dashboard on a tablet: Settings > Dashboards > Add dashboard > Webpage, $public/ui/"
 }

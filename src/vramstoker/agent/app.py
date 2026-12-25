@@ -40,7 +40,7 @@ from vramstoker.agent import procfs
 from vramstoker.agent.docker import DEFAULT_SOCKET, MANAGE_LABEL, ContainerInfo, DockerClient, DockerError, label_true
 from vramstoker.agent.nvml import NvmlSampler, Sample
 from vramstoker.agent.tracker import ProcessTracker
-from vramstoker.legacy import with_old_metric_names
+from vramstoker.legacy import HEALTH_SERVICE, with_old_metric_names
 from vramstoker.models import (
     SNAPSHOT_VERSION,
     ActionResult,
@@ -468,7 +468,7 @@ def create_app(settings: AgentSettings | None = None, *, agent: Agent | None = N
 
     install_health(
         app,
-        service="vramstoker",
+        service=HEALTH_SERVICE,
         version=vramstoker.__version__,
         wire={"snapshot_version": SNAPSHOT_VERSION},
         checks={"nvml": nvml_sampled},

@@ -13,13 +13,13 @@ tags: [leases, liveness, scheduling]
 
 A granted lease lives as long as its client heartbeats (#10). On 2026-11-18 a 17 GB, non-preemptible lease kept beating
 for 1 h 38 min from a keepalive loop that had outlived its job: the service under it sat idle at 0% GPU utilisation,
-the reservation held, and another job queued behind it with nothing idle to evict (#24). Nothing in vramstoker could notice.
+the reservation held, and another job queued behind it with nothing idle to evict (#24). Nothing in iris could notice.
 
 ## Decision drivers
 
 - A heartbeat is sent by a loop, not by the work (#24).
 - Some work is CPU-bound for a while under a GPU lease and must not be judged idle (#24).
-- Ending someone's lease is the most disruptive thing vramstoker can do to a caller; it should not happen by default (#24).
+- Ending someone's lease is the most disruptive thing iris can do to a caller; it should not happen by default (#24).
 
 ## Considered options
 
@@ -39,7 +39,7 @@ refused for 24 h ([ADR-0003](0003-busy-is-queued-never-a-4xx.md), #24). Activity
 
 ## Consequences
 
-- Good: a stuck lease is visible on the dashboard and in `vramstoker_leases_stalled` instead of silently blocking a node.
+- Good: a stuck lease is visible on the dashboard and in `iris_leases_stalled` instead of silently blocking a node.
 - Good: a client that honours `should_yield()` gives the GPU back without being cut off.
 - Bad: with reclaim off, a client that ignores the yield still holds the node until its TTL (#24).
 
@@ -50,4 +50,4 @@ shipped (#24).
 
 ## Sources
 
-- smk762/vramstoker#10 (heartbeat liveness), #24 (the stall watchdog and the incident behind it).
+- smk762/argus-iris#10 (heartbeat liveness), #24 (the stall watchdog and the incident behind it).
