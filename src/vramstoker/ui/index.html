@@ -84,6 +84,14 @@
       <div id="nodes">
         <p class="empty" id="placeholder">Loading…</p>
       </div>
+      <div class="table-wrap" id="unplaced" tabindex="0" role="region" aria-label="Leases with no GPU" hidden>
+        <table class="leases">
+          <caption>Leases with no GPU: waiting for one, or for something vramstoker does not manage</caption>
+          <thead><tr><th scope="col">Tenant · kind</th><th scope="col">Target</th><th scope="col">Class</th>
+            <th scope="col" class="num">VRAM</th><th scope="col" class="num">Duration</th><th scope="col">Progress</th><th scope="col">State</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
     </section>
 
     <section role="tabpanel" id="panel-services" aria-labelledby="tab-services" hidden>
@@ -472,63 +480,63 @@ residents:
     </form>
   </dialog>
 
-  <dialog id="node-dialog" aria-labelledby="node-title">
-    <form class="manage-form" id="node-form">
-      <h1 id="node-title">Add a GPU host</h1>
+  <dialog id="host-dialog" aria-labelledby="host-title">
+    <form class="manage-form" id="host-form">
+      <h1 id="host-title">Add a GPU host</h1>
       <p class="meta">Run <code>vramstoker-agent</code> on the host first (the Connect tab has its settings). One agent covers
         every GPU on its host: add the host once per card, with its GPU number.</p>
       <div class="field">
-        <label for="node-name">Name</label>
-        <span class="hint" id="node-name-hint">A short name for this GPU, like gpu1 or rtx3090.</span>
-        <input id="node-name" name="name" required pattern="[a-z0-9][a-z0-9._\-]{0,62}" autocomplete="off" spellcheck="false"
-          aria-describedby="node-name-hint" data-error="node-name-error" autofocus>
-        <span class="error-msg" id="node-name-error">Error: use lower-case letters, digits, dots and dashes, starting with a letter or digit.</span>
+        <label for="host-name">Name</label>
+        <span class="hint" id="host-name-hint">A short name for this GPU, like gpu1 or rtx3090.</span>
+        <input id="host-name" name="name" required pattern="[a-z0-9][a-z0-9._\-]{0,62}" autocomplete="off" spellcheck="false"
+          aria-describedby="host-name-hint" data-error="host-name-error" autofocus>
+        <span class="error-msg" id="host-name-error">Error: use lower-case letters, digits, dots and dashes, starting with a letter or digit.</span>
       </div>
       <fieldset class="address">
         <legend>Its agent's address, as the broker reaches it</legend>
-        <span class="hint" id="node-host-hint">An IP address or a name. Paste a whole URL to fill all three.</span>
+        <span class="hint" id="host-host-hint">An IP address or a name. Paste a whole URL to fill all three.</span>
         <div class="address-row">
           <div class="field">
-            <label for="node-scheme">Scheme</label>
-            <select id="node-scheme" name="scheme"><option>http</option><option>https</option></select>
+            <label for="host-scheme">Scheme</label>
+            <select id="host-scheme" name="scheme"><option>http</option><option>https</option></select>
           </div>
           <div class="field grow">
-            <label for="node-host">Host</label>
-            <input id="node-host" name="host" required pattern="[A-Za-z0-9\[\]:.\-]+|[a-zA-Z]+://.+" autocomplete="off"
-              spellcheck="false" inputmode="url" aria-describedby="node-host-hint" data-error="node-host-error"
+            <label for="host-host">Host</label>
+            <input id="host-host" name="host" required pattern="[A-Za-z0-9\[\]:.\-]+|[a-zA-Z]+://.+" autocomplete="off"
+              spellcheck="false" inputmode="url" aria-describedby="host-host-hint" data-error="host-host-error"
               placeholder="192.168.1.20">
-            <span class="error-msg" id="node-host-error">Error: enter an IP address or host name, like 192.168.1.20 or gpu-box.lan.</span>
+            <span class="error-msg" id="host-host-error">Error: enter an IP address or host name, like 192.168.1.20 or gpu-box.lan.</span>
           </div>
           <div class="field">
-            <label for="node-port">Port</label>
-            <input id="node-port" name="port" type="number" required min="1" max="65535" value="9110" inputmode="numeric"
-              data-error="node-port-error">
-            <span class="error-msg" id="node-port-error">Error: a port from 1 to 65535.</span>
+            <label for="host-port">Port</label>
+            <input id="host-port" name="port" type="number" required min="1" max="65535" value="9110" inputmode="numeric"
+              data-error="host-port-error">
+            <span class="error-msg" id="host-port-error">Error: a port from 1 to 65535.</span>
           </div>
         </div>
       </fieldset>
       <div class="address-row">
         <div class="field">
-          <label for="node-gpu">GPU number</label>
-          <input id="node-gpu" name="gpu" type="number" min="0" step="1" value="0" inputmode="numeric" data-error="node-gpu-error">
-          <span class="error-msg" id="node-gpu-error">Error: 0 or more, as nvidia-smi -L numbers them.</span>
+          <label for="host-gpu">GPU number</label>
+          <input id="host-gpu" name="gpu" type="number" min="0" step="1" value="0" inputmode="numeric" data-error="host-gpu-error">
+          <span class="error-msg" id="host-gpu-error">Error: 0 or more, as nvidia-smi -L numbers them.</span>
         </div>
         <div class="field grow">
-          <label for="node-reserve">Keep free (MB)</label>
-          <input id="node-reserve" name="reserve_mb" type="number" min="0" step="1" inputmode="numeric"
-            aria-describedby="node-reserve-hint" data-error="node-reserve-error">
-          <span class="hint" id="node-reserve-hint">VRAM vramstoker never hands out, e.g. what the desktop display uses.</span>
-          <span class="error-msg" id="node-reserve-error">Error: a whole number of MB, 0 or more.</span>
+          <label for="host-reserve">Keep free (MB)</label>
+          <input id="host-reserve" name="reserve_mb" type="number" min="0" step="1" inputmode="numeric"
+            aria-describedby="host-reserve-hint" data-error="host-reserve-error">
+          <span class="hint" id="host-reserve-hint">VRAM vramstoker never hands out, e.g. what the desktop display uses.</span>
+          <span class="error-msg" id="host-reserve-error">Error: a whole number of MB, 0 or more.</span>
         </div>
       </div>
       <div class="field">
-        <label class="check"><input type="checkbox" name="same_machine" aria-describedby="node-same-hint"> This agent runs on the same machine as vramstoker</label>
-        <span class="hint" id="node-same-hint">Lets vramstoker use services published only on 127.0.0.1. Leave it off for another machine, even one reached through a tunnel.</span>
+        <label class="check"><input type="checkbox" name="same_machine" aria-describedby="host-same-hint"> This agent runs on the same machine as vramstoker</label>
+        <span class="hint" id="host-same-hint">Lets vramstoker use services published only on 127.0.0.1. Leave it off for another machine, even one reached through a tunnel.</span>
       </div>
-      <div class="probe" id="node-probe" role="status" hidden></div>
-      <p class="form-error" id="node-error" role="alert" tabindex="-1" hidden></p>
+      <div class="probe" id="host-probe" role="status" hidden></div>
+      <p class="form-error" id="host-error" role="alert" tabindex="-1" hidden></p>
       <div class="actions">
-        <button type="button" class="btn ghost" id="node-test">Test from the broker</button>
+        <button type="button" class="btn ghost" id="host-test">Test from the broker</button>
         <button type="button" class="btn ghost" data-close>Cancel</button>
         <button type="submit" class="btn" value="save">Save</button>
       </div>
@@ -550,7 +558,7 @@ residents:
 
   <dialog id="solo-dialog" class="solo-dialog" aria-labelledby="solo-title"></dialog>
 
-  <template id="node-tpl">
+  <template id="card-tpl">
     <section class="node" draggable="true">
       <div class="io-bracket" aria-hidden="true"><span></span><span></span></div>
       <header class="node-head">

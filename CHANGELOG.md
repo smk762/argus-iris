@@ -86,6 +86,12 @@ Entries up to 0.7.0 use the names of their time (`argus-iris`, `IRIS_*`, `iris.y
 - The Benchmark tab keeps trying after a failed read. One failure stopped it, with its button stuck on "Running…".
 - "Add a service" and "Add a GPU host" refuse a name already added instead of replacing it. The two `PUT` routes answer
   412 for one when sent `If-None-Match: *`; without it they add or change, as before.
+- The dashboard shows a node called `host`, `port`, `gpu` or any other name its own page used as an id.
+- The dashboard opened while the broker restarts recovers by itself: it asks again until the broker answers, where the
+  version, the mode and every control stayed missing until a reload.
+- The dashboard lists leases that are on no GPU, in a table of their own while there are any.
+- The Manage tab says when the broker cannot be reached instead of staying empty, and its checkboxes are no longer
+  stretched across the form.
 
 ## [0.7.0] - 2026-12-24
 

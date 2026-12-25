@@ -256,10 +256,10 @@ svcForm.addEventListener("submit", async (e) => {
 });
 
 // ---------- the node form ----------
-const nodeDlg = $("#node-dialog");
+const nodeDlg = $("#host-dialog");
 // Not submit buttons: Enter in a field presses the form's first one, which must be Save.
 for (const dlg of [svcDlg, nodeDlg]) dlg.querySelector("[data-close]").addEventListener("click", () => dlg.close("cancel"));
-const nodeForm = $("#node-form");
+const nodeForm = $("#host-form");
 acceptPastedUrl(nodeForm, null);
 const nodeAgentUrl = () =>
   joinUrl(nodeForm.elements.scheme.value, nodeForm.elements.host.value, nodeForm.elements.port.value, nodeForm.dataset.base ?? "");
@@ -269,7 +269,7 @@ function openNode(row = null) {
   nodeForm.dataset.headroom = "";
   nodeForm.dataset.base = "";
   const f = nodeForm.elements;
-  $("#node-title").textContent = row ? `Edit ${row.name}` : "Add a GPU host";
+  $("#host-title").textContent = row ? `Edit ${row.name}` : "Add a GPU host";
   f.name.readOnly = Boolean(row);
   if (row) {
     const u = splitUrl(row.agent_url);
@@ -284,13 +284,13 @@ function openNode(row = null) {
     nodeForm.dataset.headroom = row.headroom_mb ?? "";
   }
   for (const x of fields(nodeForm)) { x.setAttribute("aria-invalid", "false"); linkError(x, false); }
-  $("#node-probe").hidden = true;
-  $("#node-error").hidden = true;
+  $("#host-probe").hidden = true;
+  $("#host-error").hidden = true;
   nodeDlg.showModal();
 }
-$("#node-test").addEventListener("click", () => {
+$("#host-test").addEventListener("click", () => {
   for (const name of ["host", "port"]) if (!nodeForm.elements[name].reportValidity()) return;
-  runProbe(`${nodeAgentUrl()}/health`, $("#node-probe"), $("#node-test"));
+  runProbe(`${nodeAgentUrl()}/health`, $("#host-probe"), $("#host-test"));
 });
 nodeForm.addEventListener("submit", async (e) => {
   e.preventDefault();
@@ -299,7 +299,7 @@ nodeForm.addEventListener("submit", async (e) => {
   const body = { agent_url: nodeAgentUrl(), gpu: Number(f.gpu.value || 0), same_machine: f.same_machine.checked };
   if (f.reserve_mb.value !== "") body.reserve_mb = Number(f.reserve_mb.value);
   if (nodeForm.dataset.headroom !== "") body.headroom_mb = Number(nodeForm.dataset.headroom); // kept, not edited here
-  await save(`operator/nodes/${encodeURIComponent(name)}`, body, nodeDlg, $("#node-error"), `Saved ${name}.`, !nodeForm.dataset.editing);
+  await save(`operator/nodes/${encodeURIComponent(name)}`, body, nodeDlg, $("#host-error"), `Saved ${name}.`, !nodeForm.dataset.editing);
 });
 
 // `add`: a name already taken is refused (412), not replaced.
@@ -343,7 +343,12 @@ function confirmRemove(title, body) {
 }
 async function remove(path, what, body) {
   if (!(await confirmRemove(`Remove ${what}?`, body))) return;
-  const r = await send(path, "DELETE");
+  let r;
+  try {
+    r = await send(path, "DELETE");
+  } catch (e) {
+    return status(`${what} was not removed: ${UNREACHABLE} (${e.message ?? e}).`, false);
+  }
   if (r.cancelled) return;
   status(r.ok ? `Removed ${what}.` : r.error, r.ok);
   if (r.ok) await load();
@@ -393,21 +398,30 @@ function show(which) {
   for (const id of ["manage-closed", "manage-locked", "manage-body"]) $(`#${id}`).hidden = id !== which;
 }
 let loading = null;
+let failed = false; // the last load failed and #manage-status says so
+const UNREACHABLE = "the broker did not answer";
 async function load() {
   if (view.broker === false) return show("manage-closed");
   if (!hasToken("operator")) return show("manage-locked");
   loading ??= (async () => {
     try {
-      const r = await send("operator", "GET");
+      const r = await send("operator", "GET").catch((e) => { throw new Error(`${UNREACHABLE} (${e.message ?? e})`); });
       if (r.cancelled || r.status === 401) return show("manage-locked");
       if (r.status === 403) return show("manage-closed");
-      if (!r.ok) { show("manage-body"); return status(r.error, false); }
+      if (!r.ok) throw new Error(r.error);
       view.data = r.json;
       // A service goes on any node vramstoker knows, wherever it came from.
       const reg = await authedFetch(api("registry"), {}, OPERATOR).then((x) => (x?.ok ? x.json() : null)).catch(() => null);
-      view.nodes = reg?.nodes?.map((n) => n.name) ?? [];
+      if (reg) view.nodes = reg.nodes?.map((n) => n.name) ?? []; // unread: offer the hosts known before
       show("manage-body");
       render();
+      if (!reg) throw new Error("the list of GPU hosts could not be read");
+      if (failed) status("");
+      failed = false;
+    } catch (e) {
+      failed = true;
+      show("manage-body");
+      status(`Could not load everything: ${e.message ?? e}. Open this tab again to retry.`, false);
     } finally {
       loading = null;
     }

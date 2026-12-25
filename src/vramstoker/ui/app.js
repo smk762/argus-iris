@@ -754,7 +754,7 @@ function wireNodeControls(node, name) {
 function renderNode(state) {
   let node = document.getElementById(`node-${state.name}`);
   if (!node) {
-    node = $("#node-tpl").content.firstElementChild.cloneNode(true);
+    node = $("#card-tpl").content.firstElementChild.cloneNode(true);
     node.id = `node-${state.name}`;
     for (const wrap of node.querySelectorAll(".table-wrap")) {
       wrap.setAttribute("aria-label", `${state.name} ${$("caption", wrap).textContent.toLowerCase()}`);
@@ -865,11 +865,12 @@ function progressCell(l) {
     l.stage ? el("span", { class: "svc-err", text: l.stage, title: l.stage }) : null);
 }
 
+/** The leases on node *name*, on its card; those on no node (null) in a table of their own, shown while there are any. */
 function renderLeases(name) {
-  const node = document.getElementById(`node-${name}`);
+  const node = name == null ? $("#unplaced") : document.getElementById(`node-${name}`);
   if (!node) return;
   // Granted first, by arrival; then the queued ones in the order the broker says it will serve them (`position`).
-  const rows = [...leases.values()].filter((l) => l.node === name).sort((a, b) =>
+  const rows = [...leases.values()].filter((l) => (l.node ?? null) === (name ?? null)).sort((a, b) =>
     (a.state === "queued") - (b.state === "queued") || (a.position ?? Infinity) - (b.position ?? Infinity)
       || Date.parse(a.created_at) - Date.parse(b.created_at));
   fill($("table.leases tbody", node), rows.length ? rows.map((l) => {
@@ -909,6 +910,10 @@ function renderLeases(name) {
         l.state === "queued" && l.reason ? el("span", { class: "svc-err", text: l.reason }) : null,
         unsaid ? touchHint(unsaid) : null));
   }) : noRows(7, "No leases. A job that asks vramstoker for GPU memory before it starts shows up here."));
+  if (name == null) {
+    node.hidden = !rows.length;
+    return;
+  }
   renderSummary();
   const st = nodes.get(name);
   if (st) renderStokerDeck(node, st);
@@ -1555,9 +1560,16 @@ function connectEvents(setLive, handlers, delay = 1000) {
 window.addEventListener("pagehide", () => { clearTimeout(retry); stream?.close(); });
 window.addEventListener("pageshow", (e) => { if (e.persisted) location.reload(); });
 
-async function boot() {
+// What the broker is and allows, read once. While it does not answer (it is restarting) this is tried again: the event
+// stream reconnects by itself, but says none of this, and the controls stay hidden until it is known.
+async function readBroker() {
   try {
-    const [h, known] = await Promise.all([fetch(api("health")).then((r) => r.json()), fetch(api("nodes")).then((r) => r.json())]);
+    const read = async (path) => {
+      const r = await fetch(api(path));
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      return r.json();
+    };
+    const [h, known] = await Promise.all([read("health"), read("nodes")]);
     order.push(...known.map((n) => n.name).filter((n) => !order.includes(n)));
     const admission = h.mode === "admission" ? "enforce" : "observe";
     $("#version").textContent = `v${h.version}`;
@@ -1578,8 +1590,13 @@ async function boot() {
     mode.title = admission === "enforce" ? "admission enforced: leases queue, spill and evict" : "observe-only: every lease is granted, and whether it would have fit is recorded";
     $("#mode-note").textContent = mode.title;
   } catch (e) {
-    $("#placeholder")?.replaceChildren(`Could not reach the broker: ${e}`);
+    $("#placeholder")?.replaceChildren(`Could not reach the broker, trying again: ${e.message ?? e}`);
+    setTimeout(readBroker, 5000);
   }
+}
+
+async function boot() {
+  await readBroker();
   loadRegistry();
   const live = $("#live");
   const setLive = (state, text) => { live.dataset.state = state; live.lastElementChild.textContent = text; };
@@ -1589,15 +1606,15 @@ async function boot() {
       // The stream resends every active lease on connect; drop what we had so leases that ended meanwhile go.
       const had = new Set([...leases.values()].map((l) => l.node));
       leases.clear();
-      for (const name of had) if (name) renderLeases(name);
+      for (const name of had) renderLeases(name);
     },
     lease: (e) => {
       const l = JSON.parse(e.data);
       const was = leases.get(l.lease_id);
       if (l.state === "queued" || l.state === "granted") leases.set(l.lease_id, l);
       else leases.delete(l.lease_id);
-      if (was?.node && was.node !== l.node) renderLeases(was.node);
-      if (l.node) renderLeases(l.node);
+      if (was && was.node !== l.node) renderLeases(was.node);
+      renderLeases(l.node);
     },
     node: (e) => {
       const state = JSON.parse(e.data);
