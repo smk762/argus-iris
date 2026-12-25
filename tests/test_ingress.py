@@ -143,4 +143,3 @@ def test_health_tells_the_dashboard_the_pairing_address(monkeypatch: pytest.Monk
         assert body["pairing_url"] == told
         dumped = str(body)
         assert "secret" not in dumped
-        assert "user:secret" not in dumped

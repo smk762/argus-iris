@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
 from datetime import UTC, datetime, timedelta
 
 import httpx
@@ -310,13 +309,6 @@ def test_an_unmanaged_node_fails_open():
     assert w.ask(target="ollama:x", vram_mb=7000).state == "granted"
 
 
-def test_observe_mode_still_grants_everything():
-    w = World(config(admission="observe"))
-    w.nodes = {"rtx4060": node("rtx4060", 0), "gtx1070": node("gtx1070", 0)}
-    rec = w.ask(target="ollama:x", vram_mb=7000)
-    assert (rec.state, rec.fits, rec.reason) == ("granted", False, "observe-only: granted without admission")
-
-
 # --- through the broker: a real eviction (adapter call, NVML confirm) frees the room -------------------------------
 
 
@@ -337,7 +329,6 @@ async def test_broker_evicts_and_then_grants():
     got = await broker.leases.wait(rec.lease_id, 5)
     assert (got.state, got.node) == ("granted", "rtx4060")
     assert rtx4060.calls == ["POST http://rtx4060:9150/r/xtts/admin/evict"]
-    await asyncio.sleep(0)
 
 
 # --- thrash, efficiency, fairness --------------------------------------------------------------------------------

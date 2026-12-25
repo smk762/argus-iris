@@ -159,7 +159,7 @@ def test_an_open_ended_step_runs_to_the_end_of_the_field(field: int, data: st.Da
 
 
 @given(expr=comparable_crons, now=local_times(), duration_s=durations)
-# The windows of test_policy.py's DST test: an hour's window opened 1h45m ago by elapsed time (45 minutes by the wall
+# Clock changes: an hour's window opened 1h45m ago by elapsed time (45 minutes by the wall
 # clock), and one opened 45 minutes ago across the spring change.
 @example(
     expr="30 0 * * *",

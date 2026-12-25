@@ -112,7 +112,6 @@ async function refresh() {
 
 form.addEventListener("submit", async (e) => {
   e.preventDefault();
-  if (!target.value) return;
   if (!hasToken("caller") && !(await askToken("caller"))) return; // the token dialog was cancelled
   const [service, model] = JSON.parse(target.value);
   runBtn.disabled = true;

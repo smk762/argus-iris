@@ -367,7 +367,6 @@ async def run_bench(
     state = next((s for s in node.services if s.id == req.service), None)
     if state is None or not state.up:
         raise BenchError(f"{req.service} is not answering on {node_name}: warm it first")
-    # Only a model the broker already lists: it reads this service, so calling it is nothing new, and nothing is pulled.
     if req.model not in (state.available or []):
         raise BenchError(f"{req.service} has not pulled {req.model}: the benchmark downloads nothing")
     resident = next((r for r in node.residents if r.service == req.service and r.model == req.model), None)

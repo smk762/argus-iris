@@ -257,8 +257,6 @@ class Directory:
         return bool(sid) and (c.id == sid or (len(sid) < 64 and c.id.startswith(sid)))
 
     def _due(self, e: DirectoryEntry) -> bool:
-        if not (e.url and e.running):
-            return False
         h = self._health.get(self._key(e))
         return h is None or (self._clock() - h.checked_at).total_seconds() >= self.config.directory_health_s
 

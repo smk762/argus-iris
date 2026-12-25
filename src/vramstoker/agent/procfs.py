@@ -53,7 +53,6 @@ def cgroup_v2_path(cgroup_text: str) -> str | None:
     for line in cgroup_text.splitlines():
         if line.startswith("0::"):
             path = line[3:].strip()
-            # Reject blank explicitly. ``path and ...`` would also drop ``""``, but only because it is falsy.
             if path == "" or _has_parent_step(path):
                 return None
             return path

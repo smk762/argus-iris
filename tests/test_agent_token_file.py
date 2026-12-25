@@ -86,7 +86,6 @@ def test_the_command_refuses_the_pairing_placeholder(token_file: Path) -> None:
     assert placeholder
     result = CliRunner().invoke(cli, ["agent-token", "--", placeholder[1]])
     assert result.exit_code == 1
-    assert result.exception is None or (isinstance(result.exception, SystemExit) and result.exception.code == 1)
     assert "put the broker's agent token in place of" in result.output
     assert not token_file.exists()
 

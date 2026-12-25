@@ -157,7 +157,6 @@ class Advertiser:
             await self.stop()
             if not isinstance(exc, Exception):
                 raise
-            # advertising is a convenience: the broker runs without it
             log.warning("zeroconf_not_advertised", reason=f"{type(exc).__name__}: {exc}")
             return
         log.info(

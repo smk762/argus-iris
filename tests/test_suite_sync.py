@@ -8,8 +8,7 @@ the pair as ``8120 (agent 9110)``. A "Need it? Use it" row belongs to vramstoker
 none; ``DECLARED_OWNED_NEEDS`` is that list.
 
 argus-cortex's wheel packages ``src/argus_cortex`` only, and this repo does not vendor SUITE.md
-(a test must not read a sibling checkout). The text is taken from the installed distribution when
-a wheel bundles the file, and otherwise fetched from ``dev``. A fetch that cannot connect skips.
+(a test must not read a sibling checkout). The text is fetched from ``dev``; a fetch that cannot connect skips.
 """
 
 from __future__ import annotations
@@ -18,7 +17,6 @@ import ast
 import re
 import urllib.error
 import urllib.request
-from importlib.metadata import PackageNotFoundError, distribution
 from pathlib import Path
 
 import pytest
@@ -185,25 +183,7 @@ def _declared_ports() -> tuple[int, int]:
     return broker, agent_port
 
 
-def _bundled_suite() -> str | None:
-    """SUITE.md from the installed argus-cortex distribution, when the wheel contains it."""
-    try:
-        dist = distribution("argus-cortex")
-    except PackageNotFoundError:
-        return None
-    for entry in dist.files or []:
-        if Path(entry.as_posix()).name != "SUITE.md":
-            continue
-        path = Path(str(dist.locate_file(entry)))
-        if path.is_file():
-            return path.read_text(encoding="utf-8")
-    return None
-
-
 def _suite_text() -> str:
-    bundled = _bundled_suite()
-    if bundled is not None:
-        return bundled
     request = urllib.request.Request(CORTEX_SUITE_URL, headers={"User-Agent": "vramstoker-suite-check"})
     try:
         with urllib.request.urlopen(request, timeout=15) as response:

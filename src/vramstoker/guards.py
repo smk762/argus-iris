@@ -56,10 +56,6 @@ def host_allowed(header: str | None, extra: frozenset[str]) -> bool:
     return any(e.startswith("*.") and name.endswith(e[1:]) for e in extra)
 
 
-class _TooLarge(Exception):
-    pass
-
-
 class RequestGuard:
     """Pure ASGI, so ``/events`` still streams."""
 

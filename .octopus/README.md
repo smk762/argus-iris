@@ -23,9 +23,6 @@ Why it was done, what was tested against production and what it cost:
 | [`../scripts/deploy/`](../scripts/deploy/) | What each deployment step does; they need no Octopus | This repo |
 | `runbooks/` | What each runbook does | This repo |
 
-The scripts read environment variables only, so each one runs the same by hand as in a step. Each step's inline
-script exports the variables and calls one of them (see [Steps](#steps)).
-
 ## Setup, in order
 
 1. **Instance.** Create an Octopus Cloud instance. Skip the signup's *Add New Project*: Terraform creates the project

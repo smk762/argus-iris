@@ -10,7 +10,6 @@ import { readFileSync } from "node:fs";
 
 const spec = JSON.parse(readFileSync(0, "utf8"));
 
-const camel = (s) => s.replace(/-(\w)/g, (_, c) => c.toUpperCase());
 const dashed = (s) => s.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`);
 
 const VOID = new Set(["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"]);
@@ -263,12 +262,6 @@ class Element extends Node {
     this.dataset = new Proxy({}, {
       get: (_, key) => (typeof key === "string" ? this.getAttribute(`data-${dashed(key)}`) ?? undefined : undefined),
       set: (_, key, value) => (this.setAttribute(`data-${dashed(key)}`, value), true),
-      ownKeys: () => [...this.attributes.keys()].filter((k) => k.startsWith("data-")).map((k) => camel(k.slice(5))),
-      getOwnPropertyDescriptor: (_, key) => {
-        if (typeof key !== "string") return undefined;
-        const value = this.getAttribute(`data-${dashed(key)}`);
-        return value === null ? undefined : { value, enumerable: true, configurable: true, writable: true };
-      },
     });
   }
 
@@ -298,7 +291,6 @@ class Element extends Node {
   cloneNode(deep) {
     const copy = new Element(this.localName);
     copy.attributes = new Map(this.attributes);
-    copy._value = this._value;
     if (deep) {
       copy.append(...this.cloneKids());
       copy.content?.append(this.content.cloneNode(true));
@@ -317,19 +309,13 @@ class Element extends Node {
   set innerHTML(html) { (this.content ?? this).replaceChildren(...parseHTML(html === null ? "" : String(html))); }
 
   click() {
-    let stopped = false;
-    let reachedDocument = false;
     const event = {
       target: this,
       preventDefault() {},
-      stopPropagation() { stopped = true; },
     };
     for (let current = this; current; current = current.parentNode) {
-      if (current === document) reachedDocument = true;
       current.dispatch("click", event);
-      if (stopped) return;
     }
-    if (!reachedDocument) document.dispatch("click", event);
   }
   showModal() { this.open = true; }
   close(value) {

@@ -395,8 +395,6 @@ finish() {
     if [ "$bind" = 0.0.0.0 ]; then
         [ -n "$address" ] || address=$(lan_address)
         shown=${address:-THIS-MACHINE}
-    elif [ "$bind" != 127.0.0.1 ]; then
-        shown=$bind
     fi
     public=http://$shown:$port
 

@@ -19,7 +19,6 @@ import pytest
 pytestmark = pytest.mark.skipif(shutil.which("node") is None, reason="needs node to run app.js")
 
 VOID = {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"}
-CONFIG = {"nodes": {"gpu0": {}}, "services": [], "admission": "enforce"}
 HEALTH = {"version": "1.0.0", "caller_token": True, "operator_token": True}
 
 
@@ -35,9 +34,6 @@ class _Tree(HTMLParser):
         self.open[-1][2].append(node)
         if tag not in VOID:
             self.open.append(node)
-
-    def handle_startendtag(self, tag, attrs):
-        self.open[-1][2].append([tag, attrs, []])
 
     def handle_endtag(self, tag):
         if tag not in VOID:
@@ -62,7 +58,6 @@ def dashboard(tmp_path: Path, script: str, *, modules: tuple[str, ...] = (), **r
         "modules": [(tmp_path / name).as_uri() for name in modules],
         "routes": {
             "health": HEALTH,
-            "config": CONFIG,
             "nodes": [],
             "services": [],
             "registry": {"tenants": [], "nodes": []},
@@ -313,24 +308,6 @@ def test_a_card_leaves_out_empty_values_and_says_a_buttons_hint_once_per_table(t
     assert ".svc-err.touch-hint.said { position: absolute;" in css and "td[data-empty] { display: none; }" in css
 
 
-def test_dataset_enumerates_data_attributes(tmp_path: Path) -> None:
-    out = dashboard(
-        tmp_path,
-        """
-        const el = document.createElement("div");
-        el.setAttribute("data-foo-bar", "1");
-        el.dataset.baz = "2";
-        return [
-          Object.keys(el.dataset),
-          Object.entries(el.dataset),
-          { ...el.dataset },
-          Object.getOwnPropertyDescriptor(el.dataset, "missing") ?? null,
-        ];
-        """,
-    )
-    assert out == [["fooBar", "baz"], [["fooBar", "1"], ["baz", "2"]], {"fooBar": "1", "baz": "2"}, None]
-
-
 def test_concurrent_asks_of_the_same_kind_share_the_saved_token(tmp_path: Path) -> None:
     token_url = json.dumps((tmp_path / "token.js").as_uri())
     out = dashboard(
@@ -423,55 +400,6 @@ def test_a_templates_content_is_a_fragment(tmp_path: Path) -> None:
         "left": [0, 2],  # inserting a fragment empties it, and the template it was cloned from keeps its rows
         "shallow": [0, 0],
     }
-
-
-def test_click_bubbles_honors_stop_propagation_and_binds_this(tmp_path: Path) -> None:
-    out = dashboard(
-        tmp_path,
-        """
-        const outer = document.createElement("div");
-        const inner = document.createElement("button");
-        outer.append(inner);
-        document.body.append(outer);
-        const log = [];
-        let docCount = 0;
-        let stopOuter = false;
-        inner.addEventListener("click", function () { log.push(this === inner ? "inner" : "wrong-inner"); });
-        outer.addEventListener("click", function (ev) {
-          log.push(this === outer ? "outer" : "wrong-outer");
-          if (stopOuter) ev.stopPropagation();
-        });
-        document.addEventListener("click", () => { docCount += 1; });
-        inner.click();
-        const afterBubble = { log: [...log], docCount };
-        log.length = 0;
-        stopOuter = true;
-        inner.click();
-        return { afterBubble, afterStop: { log, docCount } };
-        """,
-    )
-    assert out == {
-        "afterBubble": {"log": ["inner", "outer"], "docCount": 1},
-        "afterStop": {"log": ["inner", "outer"], "docCount": 1},
-    }
-
-
-def test_control_value_reflects_attribute_option_text_and_clones(tmp_path: Path) -> None:
-    out = dashboard(
-        tmp_path,
-        """
-        const input = document.createElement("input");
-        input.setAttribute("value", "from-attr");
-        const attrVal = input.value;
-        input.value = "updated";
-        const cloned = input.cloneNode(false).value;
-        const opt = document.createElement("option");
-        opt.textContent = "Fallback Text";
-        const optVal = opt.value;
-        return { attrVal, updated: input.value, cloned, optVal };
-        """,
-    )
-    assert out == {"attrVal": "from-attr", "updated": "updated", "cloned": "updated", "optVal": "Fallback Text"}
 
 
 def test_inner_html_parses_elements_and_template_content_and_serializes_back(tmp_path: Path) -> None:

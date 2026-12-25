@@ -32,7 +32,6 @@ trap cleanup EXIT
 run() {
   local mode="$1" ready url status=0
   ready="$(mktemp)"
-  rm -f "$ready"
   "$python" serve.py --mode "$mode" --ready-file "$ready" >"$here/out/$mode.server.log" 2>&1 &
   server=$!
   for _ in $(seq 1 150); do [[ -s "$ready" ]] && break; sleep 0.1; done

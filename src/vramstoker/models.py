@@ -210,7 +210,3 @@ class NodeState(BaseModel):
     ledger: NodeLedger | None = None
     residents: list[Resident] = Field(default_factory=list)
     services: list[ServiceState] = Field(default_factory=list)
-
-
-# The service directory's wire models (PeerLookup, DirectoryEntry, EntryHealth) are not here either: they are
-# argus-cortex's ``service`` module (#50), so the broker and cortex's ``peers`` client share one definition.

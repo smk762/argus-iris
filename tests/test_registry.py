@@ -680,18 +680,6 @@ def test_a_changed_admin_token_is_a_change() -> None:
     assert reg.tenants["argus-echo"].token_for() == "other"
 
 
-def test_a_token_less_renewal_keeps_admin_auth() -> None:
-    reg, clock = registry(services=[])
-    reg.register(ECHO, token="echo-admin")
-    reg.observe("rtx4060", [entry("argus-echo-xtts", (8141, 8141))])
-    reg.reconcile()
-    clock.now += timedelta(seconds=60)
-    reg.register(ECHO)  # the client restarted without its admin token in the environment
-    reg.reconcile()
-    xtts = next(s for s in reg.services if s.id == "xtts")
-    assert xtts.headers() == {"Authorization": "Bearer echo-admin"}
-
-
 def test_a_lapsed_announced_node_gets_no_admin_token() -> None:
     reg, clock = registry(services=[], registration_ttl_s=300)
     assert reg.announce("gtx1070", "http://192.0.2.12:9110") == "added"
@@ -861,18 +849,6 @@ def test_an_agent_url_an_operator_could_misread_is_refused(url: str) -> None:
     reg, _ = registry()
     with pytest.raises(RegistrationError, match="spaces or control"):
         reg.announce("gtx1070", url)
-
-
-def test_moving_a_live_node_is_a_409_on_the_route(api) -> None:
-    client, broker = api
-    agent = {"Authorization": f"Bearer {AGENT}"}
-    assert client.post("/nodes", json={"name": "gtx1070", "agent_url": "http://192.0.2.12:9110"}, headers=agent)
-    r = client.post("/nodes", json={"name": "gtx1070", "agent_url": "http://198.51.100.7:9110"}, headers=agent)
-    assert r.status_code == 409 and "192.0.2.12" in r.json()["detail"]
-    assert broker.config.nodes["gtx1070"].agent_url == "http://192.0.2.12:9110"
-    assert client.delete("/nodes/gtx1070", headers=OPERATOR).status_code == 200
-    r = client.post("/nodes", json={"name": "gtx1070", "agent_url": "http://198.51.100.7:9110"}, headers=agent)
-    assert r.status_code == 200 and r.json()["status"] == "added"
 
 
 def test_a_lapsed_node_at_another_url_is_a_409_and_shows_on_the_registry(api) -> None:

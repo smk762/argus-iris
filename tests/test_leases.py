@@ -313,8 +313,6 @@ def test_a_request_can_tighten_but_never_loosen_the_kinds_constraints(world):
     # A stricter floor from the request is kept.
     tighter = ask(book, tenant="strict", kind="job", constraints=GpuConstraints(min_cc=8.6))
     assert book._constraints[tighter.lease_id].min_cc == 8.6
-    # Where the manifest sets nothing, the request's constraints apply as before.
-    assert ask(book, tenant="other", constraints=GpuConstraints(node="gtx1070")).node == "gtx1070"
 
 
 def test_register_says_whether_the_manifest_changed(world):

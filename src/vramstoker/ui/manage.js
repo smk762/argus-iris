@@ -422,4 +422,3 @@ onTokenChange(({ broker }) => {
 }, "operator");
 // Load when the tab is shown: app.js toggles the panel's hidden attribute.
 new MutationObserver(() => { if (!panel.hidden) load(); }).observe(panel, { attributes: true, attributeFilter: ["hidden"] });
-if (!panel.hidden) load();

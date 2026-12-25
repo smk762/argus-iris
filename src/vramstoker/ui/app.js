@@ -1541,7 +1541,6 @@ async function boot() {
       nodes.set(state.name, state);
       renderNode(state);
       renderAgents();
-      renderSummary();
       // A service appearing or going on a node is a registry change: re-read it soon.
       const ids = (s) => s?.services.map((x) => x.id).join() ?? "";
       if (ids(was) !== ids(state)) scheduleRegistry();

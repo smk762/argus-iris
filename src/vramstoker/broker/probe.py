@@ -153,8 +153,6 @@ async def _read_capped(resp: httpx.Response, limit: int) -> bytes:
     buf = bytearray()
     async for chunk in resp.aiter_raw():
         take = limit - len(buf)
-        if take <= 0:
-            break
         buf += chunk[:take]
         if len(buf) >= limit:
             break
