@@ -16,6 +16,7 @@ from __future__ import annotations
 import httpx
 import structlog
 from argus_cortex.gpu_wire import ResidentHealth
+from argus_cortex.wire import VersionError
 from pydantic import ValidationError
 
 from vramstoker.broker.adapters.base import ServiceReading, unreachable
@@ -42,6 +43,9 @@ def parse_health(body: object) -> ServiceReading:
     except ValidationError as exc:
         _parse_legacy(body, reading)
         reading.detail["off_contract"] = _why(exc)
+    except VersionError as exc:  # a newer contract: the service is up, so read what is still recognisable
+        _parse_legacy(body, reading)
+        reading.detail["off_contract"] = str(exc)[:300]
     else:
         reading.busy = health.busy
         reading.idle_s = health.idle_s
@@ -66,6 +70,8 @@ def _parse_legacy(body: dict, reading: ServiceReading) -> None:
     idle = fields.get("idle_s")
     usable = isinstance(idle, int | float) and not isinstance(idle, bool) and idle >= 0
     reading.idle_s = None if reading.busy or not usable else float(idle)
+    if not isinstance(fields.get("model_state"), str):  # residency looks it up in a set: a list or object would raise
+        fields.pop("model_state", None)
     reading.detail = {k: fields[k] for k in ("loaded", "model_state") if k in fields}
 
 
