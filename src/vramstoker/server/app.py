@@ -22,6 +22,7 @@ from collections.abc import AsyncIterator, Awaitable, Callable, Iterable
 from pathlib import Path
 from typing import Literal
 
+import httpx
 import structlog
 from argus_cortex.auth import check_bearer
 from argus_cortex.gpu_wire import (
@@ -46,6 +47,8 @@ from pydantic import BaseModel, Field, ValidationError
 
 import vramstoker
 from vramstoker import guards
+from vramstoker.bench import BenchHost, BenchRequest, BenchView, run_bench
+from vramstoker.bench import targets as bench_targets
 from vramstoker.broker.actions import ActionError, EvictMode, EvictResult, WarmResult, evict_resident, warm_service
 from vramstoker.broker.advertise import Advertisement, Advertiser, is_loopback
 from vramstoker.broker.caller_token import NoAgentToken, ensure_caller_token, pairing_token
@@ -337,6 +340,7 @@ def create_app(
     ensure_caller_token(config)  # only with VRAMSTOKER_GENERATE_CALLER_TOKEN=1 and no token set (ADR-0014)
     registry = CollectorRegistry(auto_describe=False)
     registry.register(_BrokerCollector(broker))
+    bench = BenchHost()
 
     @contextlib.asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
@@ -350,6 +354,7 @@ def create_app(
         finally:
             if advertiser:
                 await advertiser.stop()
+            await bench.aclose()  # before the broker's client closes: a run still has a lease to release
             if task:
                 task.cancel()
                 with contextlib.suppress(asyncio.CancelledError):
@@ -513,6 +518,43 @@ def create_app(
             return await evict_resident(broker, resident_id, mode=mode, reason="manual")
         except ActionError as exc:
             raise HTTPException(exc.status, str(exc)) from exc
+
+    # --- benchmark (#318, ADR-0032): a caller like any other, which the broker hosts when asked ------------------
+
+    def bench_view() -> BenchView:
+        found = bench_targets(list(broker.nodes.values()), broker.registry.describe_services())
+        return BenchView(targets=found, current=bench.current, reports=list(bench.reports))
+
+    @app.get("/bench", response_model=BenchView)
+    async def show_bench() -> BenchView:
+        """What can be benchmarked, the run in progress or last ended, and the last reports (in memory only)."""
+        return bench_view()
+
+    @app.post("/bench", response_model=BenchView, status_code=202)
+    async def start_bench(req: BenchRequest, authorization: str | None = Header(default=None)) -> BenchView:
+        """Start a benchmark of one pulled Ollama model. It takes a lease through the routes below, so it waits its
+        turn; ``GET /bench`` shows how far it is. One at a time: 409 while another runs."""
+        check_caller(authorization)
+        refuse_report_only()
+        if bench.running:
+            raise HTTPException(409, "a benchmark is already running")
+        svc = next((s for s in config.services if s.id == req.service), None)
+        if svc is None:
+            raise HTTPException(404, f"no service {req.service!r}")
+
+        async def run(on_stage: Callable[[str], None]):  # noqa: ANN202
+            # The broker's own routes, called as a client would: the same lease, heartbeat and release, and the
+            # caller token checked like anyone's. From loopback, which is where this process is (ADR-0028).
+            link = httpx.AsyncClient(
+                transport=httpx.ASGITransport(app=app),
+                base_url="http://127.0.0.1",
+                headers={"Authorization": f"Bearer {_env_token(config.caller_token_env)}"},
+            )
+            async with link:
+                return await run_bench(link, broker.client, req, service_headers=svc.headers(), on_stage=on_stage)
+
+        bench.start(req, run)
+        return bench_view()
 
     # --- leases (DESIGN.md "API (v1)"). Busy is never a 4xx: cortex's client raises on any 4xx but 404. ----------
 

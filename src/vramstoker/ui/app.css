@@ -162,8 +162,12 @@ a.sum:hover { border-color: var(--dh-highlight); }
 .empty.first-run .btn { display: flex; align-items: center; inline-size: fit-content; margin-block-start: .75rem; text-decoration: none; }
 
 /* A broker without a caller token refuses every write: no buttons that can only fail (the notice says why). Forgetting
-   or approving a node takes the operator token instead. */
+   or approving a node takes the operator token instead. The benchmark form is in the page from the start, so it
+   waits for the broker to say what it allows (data-booted). */
 body[data-writes="off"] td.actions .btn:not([data-needs="operator"]),
+body:not([data-booted]) #bench-form,
+body[data-writes="off"] #bench-form,
+body[data-report-only] #bench-form,
 body:not([data-operator="on"]) td.actions .btn[data-needs="operator"],
 body[data-report-only] .btn[data-act] { display: none; }
 .notice {

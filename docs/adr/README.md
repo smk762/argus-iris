@@ -19,7 +19,7 @@ accepted ADR is never edited: a change of mind is a new ADR that supersedes it, 
 `superseded-by` change.
 
 The project was called argus-iris until [ADR-0033](0033-rename-to-vramstoker-and-keep-reading-the-old-names.md).
-Records 0001 to 0031 say `iris`, `IRIS_*` and `src/argus_iris/` where the tree now says `vramstoker`, `VRAMSTOKER_*`
+Records 0001 to 0032 say `iris`, `IRIS_*` and `src/argus_iris/` where the tree now says `vramstoker`, `VRAMSTOKER_*`
 and `src/vramstoker/`; they are left as accepted.
 
 The records below were backfilled from `CLAUDE.md`, `DESIGN.md` and merged PRs (#83), and accepted by smk762.
@@ -57,6 +57,7 @@ The records below were backfilled from `CLAUDE.md`, `DESIGN.md` and merged PRs (
 | [0029](0029-the-agent-reads-its-token-from-a-file.md) | The agent reads its token from a file, never its container environment | accepted | 2026-12-22 |
 | [0030](0030-a-policy-window-never-raises-a-lease-above-its-class-ceiling.md) | A policy window sets a lease's class, never above the ceiling its manifest or `unregistered_priority_ceiling` gives | accepted | 2026-12-22 |
 | [0031](0031-put-a-vllm-or-sglang-to-sleep-only-where-asked-and-wake-it-for-a-lease.md) | A vLLM or SGLang is put to sleep only with `evict_by: sleep`, and woken before a lease on it is reported granted | accepted | 2026-12-22 |
+| [0032](0032-a-benchmark-is-a-caller-that-takes-a-lease.md) | A benchmark is a caller that takes a lease, and the broker hosts one only when asked | accepted | 2026-12-25 |
 | [0033](0033-rename-to-vramstoker-and-keep-reading-the-old-names.md) | The project is vramstoker; the names it had as argus-iris are still read | accepted | 2026-12-25 |
 
 `0000-template.md` is cortex's template, not a decision; its link to ADR-0001 points at cortex's record.

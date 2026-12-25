@@ -224,7 +224,19 @@ class World:
                 elif req.get("model") and req["model"] not in self.models:
                     self.models.append(req["model"])
                     self.vram["ollama"] += 3000
+                if req.get("stream"):  # the Benchmark tab's workload: one token, then the timings
+                    done = {"response": "", "done": True, "eval_count": 256, "eval_duration": 4_000_000_000}
+                    lines = [{"response": "A", "done": False}, done]
+                    return httpx.Response(200, content="\n".join(json.dumps(x) for x in lines) + "\n")
                 return httpx.Response(200, json={"done": True})
+            if path == "/api/tags":  # what is pulled: the loaded models and one that is not
+                pulled = [*self.models, "gemma3:4b"]
+                details = {"parameter_size": "8.0B", "quantization_level": "Q4_K_M"}
+                return httpx.Response(
+                    200, json={"models": [{"name": m, "size": 3000 * MIB, "details": details} for m in pulled]}
+                )
+            if path == "/api/version":
+                return httpx.Response(200, json={"version": "0.9.1"})
             return httpx.Response(200, json={})
         if url.startswith("http://rtx3090:8188/"):
             if path == "/queue":

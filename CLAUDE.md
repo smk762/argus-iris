@@ -41,6 +41,8 @@ evicts). Step 4's residency policy (`policy.py`, `residency.py`) is report-only 
   `registry.py` (self-registration), `directory.py` (service directory), `caller_token.py` (a standalone broker's
   generated caller and operator tokens, ADR-0014, and the agent token made for a pairing command, ADR-0019), `probe.py` (can the broker reach an address, and what to try;
   ADR-0015), `advertise.py` (zeroconf, `VRAMSTOKER_ZEROCONF`, the `[zeroconf]` extra; ADR-0018). Operator-added services and nodes live in `registry.py` (ADR-0015).
+- `bench.py` — the benchmark (`vramstoker bench`, `POST /bench`, the dashboard's Benchmark tab; ADR-0032). It is a
+  lease client and must stay one: no service call that a granted lease does not cover.
 - `token_file.py` (a file holding one token, mode 600: the broker's generated ones and the agent's, ADR-0029), `guards.py` (Host check, body cap; ADR-0023) and `agent_read.py` (the derived `/snapshot` token; ADR-0024), shared by broker and agent.
 - `legacy.py` — every name the project had as argus-iris that is still read (ADR-0033): `IRIS_*` variables, the
   `argus-iris` command, the old label, metric names and zeroconf type. **A new setting gets no old name.** `/health`'s
@@ -54,7 +56,7 @@ evicts). Step 4's residency policy (`policy.py`, `residency.py`) is report-only 
   `sync-shared.mjs --check` only if its sha256 matches `DH_SHARED_CHECKER_SHA256` in ci.yml, so a re-sync updates
   that too. CI job `brand` checks `brand/` the same way (`.brand.json`, `make brand`, `make brand-sync CORTEX=…`).
   Colours come from `--dh-*` tokens only.
-- `cli.py` — `vramstoker` (`serve`, `agent`, `check`, `token`, `agent-token`, `version`).
+- `cli.py` — `vramstoker` (`serve`, `agent`, `bench`, `check`, `token`, `agent-token`, `version`).
 - `scripts/deploy/` — render config, deploy broker or agent, verify. Plain env only, so they run by hand.
 - `.octopus/` — Octopus Deploy (#65), optional: vramstoker must never need it. Its steps call `scripts/deploy/` (the step's
   inline prelude exports the variables), `runbooks/` (plain env too), `terraform/` (the Octopus space), `project/`

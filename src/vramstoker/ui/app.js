@@ -310,6 +310,7 @@ function renderNode(state) {
     if (held) tiles.push(tile("Residents", gb(held), "read through adapters"));
   }
   if (state.gpu?.util_pct != null) tiles.push(tile("GPU util", `${state.gpu.util_pct}%`));
+  if (state.gpu?.power_w != null) tiles.push(tile("Power", `${Math.round(state.gpu.power_w)} W`));
   if (state.host) tiles.push(tile("Host RAM free", gb(state.host.available_mb), `of ${gb(state.host.total_mb)}`));
   $(".tiles", node).replaceChildren(...tiles);
 
@@ -960,6 +961,7 @@ async function boot() {
     $("#report-note").hidden = !h.report_only;
     $("#report-note").textContent = `report-only: ${$("#report-only").title}`;
     document.body.toggleAttribute("data-report-only", Boolean(h.report_only)); // warm and evict answer 403: no buttons
+    document.body.toggleAttribute("data-booted", true); // what the broker allows is known: static write controls may show
     // No node in the config: the first one comes from an agent announcing itself, which may never happen. Say how.
     if (!order.length) showNoNodes();
     const mode = $("#mode");

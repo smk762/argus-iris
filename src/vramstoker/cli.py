@@ -1,5 +1,7 @@
 """``vramstoker``: run the broker or a node agent.
 
+``bench`` measures a model through a running broker, as a lease client (ADR-0032).
+
 ``serve`` calls ``argus_cortex.settings.apply()`` for the token names the config gives, and no others; the agent never
 reads the suite file. The command is also installed as ``argus-iris``, its name before the rename (ADR-0033).
 """
@@ -140,6 +142,79 @@ def token(
         )
         raise typer.Exit(1)
     typer.echo(value)
+
+
+@app.command()
+def bench(
+    service: str = typer.Argument(None, help="An Ollama service id. Leave out to list what can be benchmarked."),
+    model: str = typer.Argument(None, help="A model that service has pulled."),
+    broker: str = typer.Option("http://127.0.0.1:8120", "--broker", envvar="ARGUS_GPU_BROKER_URL"),
+    config: Path = typer.Option(None, "--config", "-c", envvar="VRAMSTOKER_CONFIG", help="Broker YAML config."),
+    as_json: bool = typer.Option(False, "--json", help="Print the report as JSON."),
+) -> None:
+    """Time a fixed text workload on one Ollama model: tokens per second, time to first token, VRAM and power.
+
+    It takes a lease from the broker like any other caller, so it waits its turn, and it downloads nothing. The caller
+    token comes from ARGUS_GPU_BROKER_TOKEN (or the name the config gives), else the one the broker generated (as ``vramstoker token`` prints). Run it
+    where the service's address in ``GET /services`` can be reached: ``docker compose exec broker vramstoker bench``.
+    """
+    import asyncio  # noqa: PLC0415
+
+    try:
+        import httpx  # noqa: PLC0415
+    except ModuleNotFoundError:
+        typer.echo("bench needs the server extra: pip install 'vramstoker[server]'", err=True)
+        raise typer.Exit(1) from None
+    from vramstoker.bench import BenchError, BenchRequest, BenchView, run_bench, summary  # noqa: PLC0415
+
+    async def listed(link: httpx.AsyncClient) -> None:
+        view = BenchView.model_validate((await link.get("/bench")).raise_for_status().json())
+        if not view.targets:
+            typer.echo("nothing to benchmark: no Ollama service that is up has a pulled model", err=True)
+            raise typer.Exit(1)
+        for t in view.targets:
+            typer.echo(f"{t.service} {t.model}  ({t.node}{', loaded' if t.loaded else ''})")
+
+    async def main() -> None:
+        token = _caller_token(config)
+        headers = {"Authorization": f"Bearer {token}"} if token else {}
+        async with httpx.AsyncClient(base_url=broker.rstrip("/"), headers=headers) as link, httpx.AsyncClient() as svc:
+            if not service or not model:
+                return await listed(link)
+            report = await run_bench(
+                link, svc, BenchRequest(service=service, model=model), on_stage=lambda s: typer.echo(s, err=True)
+            )
+        typer.echo(report.model_dump_json(indent=2) if as_json else "\n".join(summary(report)))
+
+    try:
+        asyncio.run(main())
+    except BenchError as exc:
+        typer.echo(f"benchmark failed: {exc}", err=True)
+        raise typer.Exit(1) from None
+    except httpx.HTTPError as exc:
+        typer.echo(f"the broker at {broker} did not answer: {exc}", err=True)
+        raise typer.Exit(1) from None
+
+
+def _caller_token(config: Path | None) -> str | None:
+    """The caller token: the environment's, by the name the config gives, else the one the broker generated (ADR-0014)
+    when this runs where the broker's state directory is."""
+    import os  # noqa: PLC0415
+
+    from vramstoker.token_file import TokenFileRefused, read_token  # noqa: PLC0415
+
+    name = "ARGUS_GPU_BROKER_TOKEN"
+    try:
+        from vramstoker.broker.caller_token import token_path  # noqa: PLC0415
+        from vramstoker.broker.config import load_config  # noqa: PLC0415
+
+        cfg = load_config(config)
+        name = cfg.caller_token_env
+        path = token_path(cfg)
+        generated = read_token(path) if path is not None else None
+    except (TokenFileRefused, OSError, ValueError, RuntimeError):  # no config here: the environment's token only
+        generated = None
+    return os.environ.get(name, "").strip() or generated
 
 
 @app.command()

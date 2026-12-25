@@ -1,4 +1,4 @@
-"""NVML sampling: card memory and utilisation, per-process VRAM and SM utilisation.
+"""NVML sampling: card memory, utilisation and power draw, per-process VRAM and SM utilisation.
 
 Synchronous (pynvml is); the agent calls :meth:`NvmlSampler.sample` from a worker thread.
 """
@@ -83,6 +83,10 @@ class NvmlSampler:
                 cc, bf16 = f"{major}.{minor}", major >= 8
             except nv.NVMLError:
                 cc, bf16 = None, None
+            try:
+                power_w = round(int(nv.nvmlDeviceGetPowerUsage(handle)) / 1000, 1)  # NVML reports milliwatts
+            except nv.NVMLError:
+                power_w = None  # the card or driver has no power sensor: unknown, never 0
             out.gpus.append(
                 GpuInfo(
                     index=idx,
@@ -94,6 +98,7 @@ class NvmlSampler:
                     util_pct=util,
                     compute_capability=cc,
                     bf16=bf16,
+                    power_w=power_w,
                 )
             )
             # Compute (CUDA) and graphics (the desktop's Xorg) both hold VRAM; a process can be in both lists.

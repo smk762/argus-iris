@@ -15,6 +15,7 @@
   <script type="module" src="app.js"></script>
   <script type="module" src="manage.js"></script>
   <script type="module" src="pair.js"></script>
+  <script type="module" src="bench.js"></script>
 </head>
 <body>
   <header class="bar">
@@ -56,6 +57,7 @@
       <button type="button" role="tab" id="tab-gpus" aria-selected="true">GPUs <span class="count" id="count-gpus"></span></button>
       <button type="button" role="tab" id="tab-services" aria-selected="false" tabindex="-1">Services <span class="count" id="count-services"></span></button>
       <button type="button" role="tab" id="tab-suite" aria-selected="false" tabindex="-1">Suite <span class="count" id="count-suite"></span></button>
+      <button type="button" role="tab" id="tab-bench" aria-selected="false" tabindex="-1">Benchmark</button>
       <button type="button" role="tab" id="tab-connect" aria-selected="false" tabindex="-1">Connect</button>
       <button type="button" role="tab" id="tab-manage" aria-selected="false" tabindex="-1">Manage</button>
     </div>
@@ -116,6 +118,54 @@
             <tbody><tr><td colspan="6" class="none">loading…</td></tr></tbody>
           </table>
         </div>
+      </div>
+    </section>
+
+    <section role="tabpanel" id="panel-bench" aria-labelledby="tab-bench" hidden>
+      <div class="stack bench">
+        <p class="lede">Time a fixed text workload on a model you have already pulled: tokens per second, time to first
+          token, VRAM and power. The benchmark takes a lease like any other job, so it waits its turn and makes way for
+          higher-priority work. It downloads nothing, and the report stays on this broker.</p>
+        <article class="card">
+          <h2>Test my system</h2>
+          <form class="manage-form" id="bench-form">
+            <div class="field">
+              <label for="bench-target">Model</label>
+              <span class="hint" id="bench-target-hint">Ollama models for now. A model that is not loaded is loaded
+                first, which can push an idle one out; one that is loaded runs with the context it already has.</span>
+              <select id="bench-target" name="target" required aria-describedby="bench-target-hint"></select>
+            </div>
+            <button type="submit" class="btn" id="bench-run" data-act="bench">Run the benchmark</button>
+          </form>
+          <p class="meta" id="bench-none" hidden>Nothing to benchmark yet: no Ollama service that is up has a pulled
+            model. Add one on the <a href="#connect">Connect</a> tab, or pull a model.</p>
+          <p class="result" id="bench-status" role="status"></p>
+        </article>
+        <article class="card" id="bench-report" hidden>
+          <h2 id="bench-report-title"></h2>
+          <p class="meta" id="bench-report-meta"></p>
+          <div class="tiles" id="bench-tiles"></div>
+          <ul class="meta" id="bench-notes"></ul>
+          <details>
+            <summary>The whole report</summary>
+            <div class="snippet">
+              <pre tabindex="0"><code id="bench-json"></code></pre>
+              <span class="copy"><button type="button" class="btn ghost copy-button" data-copy="bench-json" aria-label="Copy the benchmark report">Copy</button><span class="copy-tip" role="status"></span></span>
+            </div>
+          </details>
+        </article>
+        <article class="card" id="bench-history" hidden>
+          <h2 id="cap-bench-history">Earlier runs</h2>
+          <p class="meta">Kept until the broker restarts.</p>
+          <div class="table-wrap" tabindex="0" role="region" aria-labelledby="cap-bench-history">
+            <table>
+              <thead><tr><th scope="col">Model</th><th scope="col">GPU</th><th scope="col" class="num">Tokens/s</th>
+                <th scope="col" class="num">First token</th><th scope="col" class="num">Model VRAM</th>
+                <th scope="col" class="num">Power</th><th scope="col" class="num">Tokens/Wh</th><th scope="col">When</th></tr></thead>
+              <tbody id="bench-rows"></tbody>
+            </table>
+          </div>
+        </article>
       </div>
     </section>
 

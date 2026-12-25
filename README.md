@@ -54,6 +54,9 @@ It runs **standalone**: one machine, one GPU, no other software needed. It is al
 - **Fails open.** If the broker is down, the client falls back to its local lease and work continues.
 - **Is adopted gradually.** Admission starts in `observe`, and each residency rule only reports until it says
   `enforce: true`.
+- **Measures your setup.** The dashboard's Benchmark tab (or `vramstoker bench`) times a fixed text workload on an
+  Ollama model you have pulled: tokens per second, time to first token, VRAM and power. It takes a lease, so it waits
+  its turn, and it downloads nothing.
 - **Finds services itself.** Services register with a URL and a token; the node agents' container inventory says where
   they run. A caller can never name a host for the broker to contact.
 

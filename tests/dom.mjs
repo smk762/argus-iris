@@ -2,8 +2,8 @@
 // and token.js use, and throws on a selector it cannot read, so a test never passes on a query that matched nothing by
 // accident. It does no layout and no CSS: what a person sees is Bombadil's and a browser's job (tests/bombadil/).
 //
-// stdin: {page, app, routes, session, script}. `page` is index.html as a tree (parsed by the test), `app` the file URL
-// of app.js, `routes` maps a path to its JSON body, and `script` is the body of an async function run after boot. Its
+// stdin: {page, app, modules, routes, session, script}. `page` is index.html as a tree (parsed by the test), `app` the file URL
+// of app.js, `modules` the other page modules to load after it, `routes` maps a path to its JSON body, and `script` is the body of an async function run after boot. Its
 // return value is printed as JSON.
 
 import { readFileSync } from "node:fs";
@@ -361,6 +361,8 @@ Object.defineProperty(Element.prototype, "value", {
   get() {
     if (this._value !== undefined) return this._value;
     if (this.hasAttribute("value")) return this.getAttribute("value");
+    // A select nobody set shows its first option, as in a browser.
+    if (this.localName === "select") return this.children.find((c) => c.localName === "option")?.value ?? "";
     return this.localName === "option" ? this.textContent : "";
   },
   set(v) { this._value = String(v); },
@@ -402,6 +404,8 @@ class EventSource extends Node {
 Object.assign(globalThis, {
   document,
   EventSource,
+  // Never fires: a test shows a tab's content by calling what the tab's module does at load.
+  MutationObserver: class { observe() {} },
   window: new Node(),
   location: new URL("http://vramstoker.test/ui/"),
   sessionStorage: {
@@ -434,6 +438,7 @@ const emit = async (name, data) => {
 const rows = (selector) => document.querySelector(selector).rows.map((tr) => tr.cells.map((td) => td.textContent));
 
 await import(spec.app);
+for (const module of spec.modules ?? []) await import(module);
 await settle();
 const run = new (Object.getPrototypeOf(async () => {}).constructor)("document", "emit", "settle", "rows", "requests", spec.script);
 process.stdout.write(JSON.stringify(await run(document, emit, settle, rows, requests)));
