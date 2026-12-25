@@ -16,12 +16,18 @@ import yaml
 from argus_cortex.settings import parse_env
 
 ROOT = Path(__file__).resolve().parent.parent
-TOKENS = ("ARGUS_GPU_BROKER_TOKEN", "IRIS_OPERATOR_TOKEN", "IRIS_AGENT_TOKEN", "ARGUS_ADMIN_TOKEN", "RAG_CHAT_API_KEY")
+TOKENS = (
+    "ARGUS_GPU_BROKER_TOKEN",
+    "VRAMSTOKER_OPERATOR_TOKEN",
+    "VRAMSTOKER_AGENT_TOKEN",
+    "ARGUS_ADMIN_TOKEN",
+    "RAG_CHAT_API_KEY",
+)
 SECRET_WORDS = ("TOKEN", "KEY", "SECRET", "PASSWORD")
 
 
 def _broker() -> dict:
-    return yaml.safe_load((ROOT / "deploy" / "broker.compose.yaml").read_text())["services"]["argus-iris"]
+    return yaml.safe_load((ROOT / "deploy" / "broker.compose.yaml").read_text())["services"]["vramstoker"]
 
 
 def _mounts(spec: dict) -> list[tuple[str, str]]:
@@ -48,15 +54,15 @@ def test_no_secret_is_passed_through_the_broker_environment() -> None:
     env = _broker()["environment"]
     leaked = [name for name in env if any(word in name.upper() for word in SECRET_WORDS)]
     assert not leaked, f"broker.compose.yaml puts {leaked} in the container environment (docker inspect shows it)"
-    # IRIS_ALLOWED_HOSTS is a list of DNS names, not a secret: that exact expression, under that name, and no other.
+    # VRAMSTOKER_ALLOWED_HOSTS is a list of DNS names, not a secret: that exact expression, under that name, and no other.
     interpolated = {k: v for k, v in env.items() if "${" in str(v)}
-    if interpolated.get("IRIS_ALLOWED_HOSTS") == "${IRIS_ALLOWED_HOSTS:-}":
-        del interpolated["IRIS_ALLOWED_HOSTS"]
+    if interpolated.get("VRAMSTOKER_ALLOWED_HOSTS") == "${VRAMSTOKER_ALLOWED_HOSTS:-}":
+        del interpolated["VRAMSTOKER_ALLOWED_HOSTS"]
     assert not interpolated, "the broker environment interpolates host variables"
 
 
 # Variables whose names look secret but hold a switch: their value must be one, never a token.
-SWITCHES = {"IRIS_GENERATE_CALLER_TOKEN": {"0", "1"}}
+SWITCHES = {"VRAMSTOKER_GENERATE_CALLER_TOKEN": {"0", "1"}}
 
 
 def _environment(spec: dict) -> dict[str, str]:
@@ -75,7 +81,9 @@ def _leaked(spec: dict) -> list[str]:
 
 
 def test_the_secret_check_reads_a_list_form_environment() -> None:
-    spec = {"environment": ["ARGUS_API_TOKEN=abc", "IRIS_GENERATE_CALLER_TOKEN=1", "HF_TOKEN", "IRIS_PORT=8120"]}
+    spec = {
+        "environment": ["ARGUS_API_TOKEN=abc", "VRAMSTOKER_GENERATE_CALLER_TOKEN=1", "HF_TOKEN", "VRAMSTOKER_PORT=8120"]
+    }
     assert _leaked(spec) == ["ARGUS_API_TOKEN", "HF_TOKEN"]
 
 
@@ -88,12 +96,12 @@ def test_the_standalone_broker_passes_no_secret_either() -> None:
 
 
 def test_the_standalone_broker_generates_its_tokens_in_its_state_volume() -> None:
-    """ADR-0014: no broker.env on a standalone install, so the broker makes its tokens in the iris-state volume."""
+    """ADR-0014: no broker.env on a standalone install, so the broker makes its tokens in the vramstoker-state volume."""
     broker = yaml.safe_load((ROOT / "deploy" / "standalone" / "compose.yaml").read_text())["services"]["broker"]
     env = broker["environment"]
-    assert env["IRIS_GENERATE_CALLER_TOKEN"] == "1"
+    assert env["VRAMSTOKER_GENERATE_CALLER_TOKEN"] == "1"
     assert env["ARGUS_ENV_FILE"] == "off"
-    assert f"iris-state:{env['IRIS_STATE_DIR']}" in broker["volumes"]
+    assert f"vramstoker-state:{env['VRAMSTOKER_STATE_DIR']}" in broker["volumes"]
 
 
 def test_the_broker_mounts_only_its_own_secrets_file() -> None:
@@ -121,19 +129,28 @@ def deploy(tmp_path: Path):
     root.mkdir()
     log = tmp_path / "docker.log"
     stub = bin_dir / "docker"
-    stub.write_text(f'#!/usr/bin/env bash\n{{ echo "ARGS $*"; env; }} >>"{log}"\n')
+    stub.write_text(
+        f'#!/usr/bin/env bash\n{{ echo "ARGS $*"; env | grep -v ^STUB_; }} >>"{log}"\n'
+        # No container or volume exists unless a test says so: STUB_OLD names the argus-iris broker's state volume.
+        'case "$*" in\n'
+        '  "inspect --type container argus-iris --format"*) echo "$STUB_OLD" ;;\n'
+        '  "inspect --type container argus-iris") [ -n "${STUB_OLD:-}" ] ;;\n'
+        "  inspect*) exit 1 ;;\n"
+        '  "volume inspect"*) [ -n "${STUB_NEW_VOLUME:-}" ] ;;\n'
+        "esac\n"
+    )
     stub.chmod(0o755)
 
     def run(**tokens: str) -> str:
-        for name in ("iris.yaml", "policy.yaml"):
+        for name in ("vramstoker.yaml", "policy.yaml"):
             (root / f"{name}.next").write_text(f"# {name}\n")
         log.write_text("")
         env = {
             "PATH": f"{bin_dir}:{os.environ['PATH']}",
-            "IRIS_ENV": "production",
-            "IRIS_TAG": "0.0.0",
-            "IRIS_DEPLOY_ROOT": str(root),
-            "IRIS_SECRETS_GID": str(GID),
+            "VRAMSTOKER_ENV": "production",
+            "VRAMSTOKER_TAG": "0.0.0",
+            "VRAMSTOKER_DEPLOY_ROOT": str(root),
+            "VRAMSTOKER_SECRETS_GID": str(GID),
             "REPO_DIR": str(ROOT),
             **tokens,
         }
@@ -145,16 +162,16 @@ def deploy(tmp_path: Path):
 
 def test_deploy_writes_the_tokens_to_a_group_readable_file_not_compose(deploy) -> None:
     run, env_file = deploy
-    calls = run(ARGUS_GPU_BROKER_TOKEN="caller-secret", IRIS_AGENT_TOKEN="agent-secret")
+    calls = run(ARGUS_GPU_BROKER_TOKEN="caller-secret", VRAMSTOKER_AGENT_TOKEN="agent-secret")
 
-    assert env_file.read_text() == "ARGUS_GPU_BROKER_TOKEN=caller-secret\nIRIS_AGENT_TOKEN=agent-secret\n"
+    assert env_file.read_text() == "ARGUS_GPU_BROKER_TOKEN=caller-secret\nVRAMSTOKER_AGENT_TOKEN=agent-secret\n"
     st = env_file.stat()
     assert stat.S_IMODE(st.st_mode) == 0o640
     assert st.st_gid == GID
     assert stat.S_IMODE(env_file.parent.stat().st_mode) == 0o750
     assert not list(env_file.parent.glob(".broker.env.*")), "a temporary file was left behind"
     # compose gets the directory, never a token: the Octopus step exports them, deploy-broker.sh must not pass them on.
-    assert f"IRIS_SECRETS_DIR={env_file.parent}" in calls
+    assert f"VRAMSTOKER_SECRETS_DIR={env_file.parent}" in calls
     assert "caller-secret" not in calls and "agent-secret" not in calls
 
 
@@ -170,9 +187,9 @@ def test_a_changed_token_recreates_the_broker_and_an_unchanged_one_does_not(depl
 
 def test_deploy_writes_the_operator_token_too(deploy) -> None:
     run, env_file = deploy
-    calls = run(ARGUS_GPU_BROKER_TOKEN="caller-secret", IRIS_OPERATOR_TOKEN="operator-secret")
+    calls = run(ARGUS_GPU_BROKER_TOKEN="caller-secret", VRAMSTOKER_OPERATOR_TOKEN="operator-secret")
 
-    assert env_file.read_text() == "ARGUS_GPU_BROKER_TOKEN=caller-secret\nIRIS_OPERATOR_TOKEN=operator-secret\n"
+    assert env_file.read_text() == "ARGUS_GPU_BROKER_TOKEN=caller-secret\nVRAMSTOKER_OPERATOR_TOKEN=operator-secret\n"
     assert "operator-secret" not in calls
 
 
@@ -189,49 +206,82 @@ def test_a_deploy_given_no_token_leaves_broker_env_alone(deploy) -> None:
 def test_a_deploy_given_some_tokens_keeps_the_others(deploy) -> None:
     """A step that exports one token must not take the others from the broker, nor a line someone added by hand."""
     run, env_file = deploy
-    run(ARGUS_GPU_BROKER_TOKEN="caller", IRIS_OPERATOR_TOKEN="operator", IRIS_AGENT_TOKEN="agent")
+    run(ARGUS_GPU_BROKER_TOKEN="caller", VRAMSTOKER_OPERATOR_TOKEN="operator", VRAMSTOKER_AGENT_TOKEN="agent")
     env_file.write_text(env_file.read_text() + "# the workshop's ComfyUI\nCOMFY_TOKEN=comfy\n")
 
-    calls = run(IRIS_AGENT_TOKEN="agent-2")
-    kept = "ARGUS_GPU_BROKER_TOKEN=caller\nIRIS_OPERATOR_TOKEN=operator\n# the workshop's ComfyUI\nCOMFY_TOKEN=comfy\n"
-    assert env_file.read_text() == kept + "IRIS_AGENT_TOKEN=agent-2\n"
+    calls = run(VRAMSTOKER_AGENT_TOKEN="agent-2")
+    kept = "ARGUS_GPU_BROKER_TOKEN=caller\nVRAMSTOKER_OPERATOR_TOKEN=operator\n# the workshop's ComfyUI\nCOMFY_TOKEN=comfy\n"
+    assert env_file.read_text() == kept + "VRAMSTOKER_AGENT_TOKEN=agent-2\n"
     assert stat.S_IMODE(env_file.stat().st_mode) == 0o640
     assert "--force-recreate" in calls
     assert not any(secret in calls for secret in ("agent-2", "operator", "caller", "comfy"))
     # The same run again changes nothing, so the broker is not restarted.
-    assert "--force-recreate" not in run(IRIS_AGENT_TOKEN="agent-2")
+    assert "--force-recreate" not in run(VRAMSTOKER_AGENT_TOKEN="agent-2")
 
 
 def test_a_rotated_token_replaces_a_line_written_by_hand(deploy) -> None:
     """The broker takes the last line that sets a name, spaces and all: the old token must not outlive the new one."""
     run, env_file = deploy
-    run(IRIS_AGENT_TOKEN="old")
-    env_file.write_text("IRIS_AGENT_TOKEN = old\n  export  IRIS_AGENT_TOKEN=older\n IRIS_OPERATOR_TOKEN = operator\n")
+    run(VRAMSTOKER_AGENT_TOKEN="old")
+    env_file.write_text(
+        "VRAMSTOKER_AGENT_TOKEN = old\n  export  VRAMSTOKER_AGENT_TOKEN=older\n VRAMSTOKER_OPERATOR_TOKEN = operator\n"
+    )
 
-    run(IRIS_AGENT_TOKEN="new")
-    assert parse_env(env_file.read_text()) == ({"IRIS_AGENT_TOKEN": "new", "IRIS_OPERATOR_TOKEN": "operator"}, [])
+    run(VRAMSTOKER_AGENT_TOKEN="new")
+    assert parse_env(env_file.read_text()) == (
+        {"VRAMSTOKER_AGENT_TOKEN": "new", "VRAMSTOKER_OPERATOR_TOKEN": "operator"},
+        [],
+    )
     assert "old" not in env_file.read_text()
 
 
 @pytest.mark.parametrize(
-    "line", ["\u00a0IRIS_AGENT_TOKEN=old", "export\u00a0IRIS_AGENT_TOKEN=old", "\x1cIRIS_AGENT_TOKEN=old"]
+    "line",
+    ["\u00a0VRAMSTOKER_AGENT_TOKEN=old", "export\u00a0VRAMSTOKER_AGENT_TOKEN=old", "\x1cVRAMSTOKER_AGENT_TOKEN=old"],
 )
 def test_a_rotated_token_outlives_a_line_the_pattern_misses(deploy, line: str) -> None:
     """A line the script cannot recognise stays in the file, but before the new token, so the new one is what counts."""
     run, env_file = deploy
-    run(IRIS_AGENT_TOKEN="old")
+    run(VRAMSTOKER_AGENT_TOKEN="old")
     env_file.write_text(line + "\n")
 
-    run(IRIS_AGENT_TOKEN="new")
-    assert parse_env(env_file.read_text())[0].get("IRIS_AGENT_TOKEN") == "new"
+    run(VRAMSTOKER_AGENT_TOKEN="new")
+    assert parse_env(env_file.read_text())[0].get("VRAMSTOKER_AGENT_TOKEN") == "new"
 
 
 def test_a_bom_on_the_first_line_stays_on_the_first_line(deploy) -> None:
     """A file saved with a BOM: its first token keeps its place, where the parser reads it, when another is rotated."""
     run, env_file = deploy
-    run(IRIS_AGENT_TOKEN="agent")
-    env_file.write_text("\ufeffARGUS_GPU_BROKER_TOKEN=caller\nIRIS_AGENT_TOKEN=agent\n")
+    run(VRAMSTOKER_AGENT_TOKEN="agent")
+    env_file.write_text("\ufeffARGUS_GPU_BROKER_TOKEN=caller\nVRAMSTOKER_AGENT_TOKEN=agent\n")
 
-    run(IRIS_AGENT_TOKEN="agent-2")
+    run(VRAMSTOKER_AGENT_TOKEN="agent-2")
     text = env_file.read_bytes().decode("utf-8-sig")  # as argus_cortex.settings reads it
-    assert parse_env(text)[0] == {"ARGUS_GPU_BROKER_TOKEN": "caller", "IRIS_AGENT_TOKEN": "agent-2"}
+    assert parse_env(text)[0] == {"ARGUS_GPU_BROKER_TOKEN": "caller", "VRAMSTOKER_AGENT_TOKEN": "agent-2"}
+
+
+def test_a_broker_deployed_as_argus_iris_keeps_its_state(deploy) -> None:
+    """Another container name, project and volume (ADR-0033): the state is copied, then the old container removed."""
+    run, _ = deploy
+    lines = [line for line in run(STUB_OLD="argus-iris_iris-state").splitlines() if line.startswith("ARGS ")]
+    created = next(i for i, line in enumerate(lines) if line.startswith("ARGS volume create"))
+    copied = next(i for i, line in enumerate(lines) if " cp -a /from/. /to/" in line)
+    removed = lines.index("ARGS rm -f argus-iris")
+    up = next(i for i, line in enumerate(lines) if " up -d" in line)
+    assert created < copied < removed < up
+    assert lines[created].endswith(" vramstoker_vramstoker-state")
+    assert "-v argus-iris_iris-state:/from:ro -v vramstoker_vramstoker-state:/to" in lines[copied]
+    assert "--network none" in lines[copied]
+    assert not [line for line in lines if "volume rm" in line]  # the old volume stays
+
+
+def test_a_retried_deploy_does_not_copy_over_the_new_state(deploy) -> None:
+    run, _ = deploy
+    calls = run(STUB_OLD="argus-iris_iris-state", STUB_NEW_VOLUME="1")
+    assert "cp -a" not in calls and "volume create" not in calls and "ARGS rm -f argus-iris" in calls
+
+
+def test_a_host_never_deployed_as_argus_iris_removes_and_copies_nothing(deploy) -> None:
+    run, _ = deploy
+    calls = run()
+    assert "ARGS rm" not in calls and "cp -a" not in calls and "volume create" not in calls

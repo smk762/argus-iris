@@ -11,10 +11,10 @@ from pydantic import ValidationError
 from test_evict import CONFIG, SINGGUARD
 from test_evict import World as Rtx4060
 
-from argus_iris.broker.config import BrokerConfig
-from argus_iris.broker.policy import Cron, Policy, ResidentRule, load_policy, parse_duration
-from argus_iris.broker.state import Broker
-from argus_iris.models import Resident, ResidentSource
+from vramstoker.broker.config import BrokerConfig
+from vramstoker.broker.policy import Cron, Policy, ResidentRule, load_policy, parse_duration
+from vramstoker.broker.state import Broker
+from vramstoker.models import Resident, ResidentSource
 
 # --- the file ----------------------------------------------------------------------------------------------------
 
@@ -131,20 +131,20 @@ def test_first_matching_rule_wins_and_ollama_matches_only_ollama():
 
 
 def test_no_policy_file_is_an_empty_policy(monkeypatch, tmp_path):
-    monkeypatch.delenv("IRIS_POLICY", raising=False)
+    monkeypatch.delenv("VRAMSTOKER_POLICY", raising=False)
     assert load_policy() == Policy()
     f = tmp_path / "policy.yaml"
     f.write_text("residents:\n  - match: {node: rtx4060}\n    idle_kill: 5m\n")
-    monkeypatch.setenv("IRIS_POLICY", str(f))
+    monkeypatch.setenv("VRAMSTOKER_POLICY", str(f))
     assert load_policy().residents[0].idle_kill == 300
 
 
 def test_report_only_unenforces_every_rule(monkeypatch, tmp_path):
     f = tmp_path / "policy.yaml"
     f.write_text("residents:\n  - match: {node: rtx4060}\n    idle_kill: 5m\n    enforce: true\n")
-    monkeypatch.delenv("IRIS_REPORT_ONLY", raising=False)
+    monkeypatch.delenv("VRAMSTOKER_REPORT_ONLY", raising=False)
     assert load_policy(f).residents[0].enforce
-    monkeypatch.setenv("IRIS_REPORT_ONLY", "true")
+    monkeypatch.setenv("VRAMSTOKER_REPORT_ONLY", "true")
     rule = load_policy(f).residents[0]
     assert not rule.enforce and rule.idle_kill == 300  # still reported: the dashboard shows what it would do
 
@@ -236,7 +236,7 @@ async def test_ollama_keep_alive_is_extended_until_idle_kill():
 
 
 async def test_unloaded_but_holding_a_context_is_restarted(monkeypatch):
-    monkeypatch.setenv("IRIS_AGENT_TOKEN", "agent-tok")
+    monkeypatch.setenv("VRAMSTOKER_AGENT_TOKEN", "agent-tok")
     rtx4060, broker = await make(
         [{"match": {"resident": "rtx4060/whisper"}, "idle_kill": "30s", "restart_residual_mb": 64, "enforce": True}]
     )
@@ -252,7 +252,7 @@ async def test_unloaded_but_holding_a_context_is_restarted(monkeypatch):
 
 
 async def test_a_failed_load_holding_memory_is_restarted(monkeypatch):
-    monkeypatch.setenv("IRIS_AGENT_TOKEN", "agent-tok")
+    monkeypatch.setenv("VRAMSTOKER_AGENT_TOKEN", "agent-tok")
     rtx4060, broker = await make(
         [{"match": {"resident": "rtx4060/whisper"}, "idle_kill": "30s", "restart_residual_mb": 64, "enforce": True}]
     )
@@ -310,7 +310,7 @@ async def test_an_evicted_resident_is_not_evicted_again_until_it_loads_again():
     assert rtx4060.calls == ['POST http://rtx3090:8188/free {"unload_models":true,"free_memory":true}']
     assert broker.residuals["rtx3090/comfyui"] == 400
     v = view(broker, "rtx3090/comfyui")
-    assert (v.next, v.note) == (None, "unloaded (400 MB left)")  # ComfyUI says nothing; iris remembers
+    assert (v.next, v.note) == (None, "unloaded (400 MB left)")  # ComfyUI says nothing; vramstoker remembers
     comfy = next(r for r in broker.residents() if r.id == "rtx3090/comfyui")
     assert broker.residency.protected(comfy)  # nor does admission plan it
     rtx4060.vram["imagegen_comfyui"] = 5000  # a job loaded a checkpoint
@@ -399,7 +399,7 @@ COMFY_RAM = {
 
 
 async def test_idle_container_over_its_host_ram_limit_is_restarted(monkeypatch):
-    monkeypatch.setenv("IRIS_AGENT_TOKEN", "agent-tok")
+    monkeypatch.setenv("VRAMSTOKER_AGENT_TOKEN", "agent-tok")
     rtx4060, broker = await make([COMFY_RAM])
     rtx4060.anon["imagegen_comfyui"] = 9000
     await broker.poll_once()
@@ -419,7 +419,7 @@ async def test_idle_container_over_its_host_ram_limit_is_restarted(monkeypatch):
 
 async def test_a_job_that_arrived_since_the_poll_calls_the_restart_off(monkeypatch):
     """ComfyUI takes work with no lease, so the queue is read again just before the restart."""
-    monkeypatch.setenv("IRIS_AGENT_TOKEN", "agent-tok")
+    monkeypatch.setenv("VRAMSTOKER_AGENT_TOKEN", "agent-tok")
     rtx4060, broker = await make([COMFY_RAM])
     rtx4060.anon["imagegen_comfyui"] = 14000
     await broker.poll_once()
@@ -490,7 +490,7 @@ def test_a_policy_with_crons_serialises_for_get_policy():
 
 
 async def test_restart_guard_checks_other_services_sharing_the_same_container(monkeypatch):
-    monkeypatch.setenv("IRIS_AGENT_TOKEN", "agent-tok")
+    monkeypatch.setenv("VRAMSTOKER_AGENT_TOKEN", "agent-tok")
     shared_cfg = {
         "nodes": {"rtx4060": {"agent_url": "http://rtx4060:9110"}},
         "services": [
@@ -517,7 +517,7 @@ async def test_restart_guard_checks_other_services_sharing_the_same_container(mo
         if method == "POST":
             state["calls"].append(f"POST {url}")
         if url.endswith(":9110/snapshot"):
-            from argus_iris.models import GpuInfo, GpuProcess, NodeSnapshot
+            from vramstoker.models import GpuInfo, GpuProcess, NodeSnapshot
 
             t0 = datetime(2026, 11, 16, tzinfo=UTC)
             snap = NodeSnapshot(

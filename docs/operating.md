@@ -1,4 +1,4 @@
-# Operating argus-iris
+# Operating vramstoker
 
 What runs where, and on which GPUs and workloads: [compatibility.md](compatibility.md). Something wrong: [Troubleshooting](#troubleshooting).
 
@@ -12,8 +12,8 @@ section.
 
 ```bash
 docker compose up -d              # broker + this host's agent
-docker compose up -d iris-agent   # agent only (other GPU hosts)
-docker compose build              # ghcr.io/smk762/argus-iris:${IRIS_TAG} from this checkout (set IRIS_TAG=local)
+docker compose up -d vramstoker-agent   # agent only (other GPU hosts)
+docker compose build              # ghcr.io/smk762/vramstoker:${VRAMSTOKER_TAG} from this checkout (set VRAMSTOKER_TAG=local)
 ```
 
 [compose.yaml](../compose.yaml) includes [deploy/broker.compose.yaml](../deploy/broker.compose.yaml) and
@@ -22,24 +22,24 @@ docker compose build              # ghcr.io/smk762/argus-iris:${IRIS_TAG} from t
 On each GPU host (see [deploy/agent.compose.yaml](../deploy/agent.compose.yaml)):
 
 ```bash
-IRIS_AGENT_NODE=rtx3090 IRIS_AGENT_TOKEN=... IRIS_AGENT_CONTAINERS=comfyui argus-iris agent   # :9110
+VRAMSTOKER_AGENT_NODE=rtx3090 VRAMSTOKER_AGENT_TOKEN=... VRAMSTOKER_AGENT_CONTAINERS=comfyui vramstoker agent   # :9110
 ```
 
-It listens on localhost unless `IRIS_AGENT_HOST` is set (the broker: `IRIS_HOST`; compose: `HOST_IP`).
+It listens on localhost unless `VRAMSTOKER_AGENT_HOST` is set (the broker: `VRAMSTOKER_HOST`; compose: `HOST_IP`).
 The agent needs `pid: host`, `cgroup: host`, NVML, the Docker socket and `/sys/fs/cgroup` read-only. Container actions are disabled
-unless the agent has a token, and apply only to containers in `IRIS_AGENT_CONTAINERS`. The token is `IRIS_AGENT_TOKEN`, or
-better, in a file that `IRIS_AGENT_TOKEN_FILE` names; the compose file reads only the file ([The agent's token](#the-agents-token)).
+unless the agent has a token, and apply only to containers in `VRAMSTOKER_AGENT_CONTAINERS`. The token is `VRAMSTOKER_AGENT_TOKEN`, or
+better, in a file that `VRAMSTOKER_AGENT_TOKEN_FILE` names; the compose file reads only the file ([The agent's token](#the-agents-token)).
 
-The broker, on one host (see [deploy/iris.example.yaml](../deploy/iris.example.yaml)):
+The broker, on one host (see [deploy/vramstoker.example.yaml](../deploy/vramstoker.example.yaml)):
 
 ```bash
-argus-iris serve --config iris.yaml   # :8120 — /nodes, /residents, /leases, /tenants, /events, /metrics, /health
+vramstoker serve --config vramstoker.yaml   # :8120 — /nodes, /residents, /leases, /tenants, /events, /metrics, /health
 ```
 
 Check a config and policy without starting anything (the deployment pipeline runs this in the release's image):
 
 ```bash
-argus-iris check -c iris.yaml --policy policy.yaml --previous-config live/iris.yaml --previous-policy live/policy.yaml
+vramstoker check -c vramstoker.yaml --policy policy.yaml --previous-config live/vramstoker.yaml --previous-policy live/policy.yaml
 ```
 
 It prints the admission mode, the nodes and the enforced rules as JSON, and exits 1 when a new file does not load.
@@ -48,45 +48,45 @@ the new config or policy as the broker reads them (a comment or a default spelle
 admission mode and each enforced rule that is new or changed. A deployed file this release no longer reads cannot be
 compared, so that needs approval too.
 
-`IRIS_REPORT_ONLY=1` makes a broker report and never act: every policy rule is unenforced and admission is `observe`,
+`VRAMSTOKER_REPORT_ONLY=1` makes a broker report and never act: every policy rule is unenforced and admission is `observe`,
 whatever the files say, the manual warm and evict routes answer 403, and `/health` shows `report_only: true`. A staging broker beside production needs it, because
 enforced rules act through the services' own APIs (Ollama `keep_alive`, argus-http evict and warm), not through the
 agent token. [deploy/broker.staging.compose.yaml](../deploy/broker.staging.compose.yaml) runs one on `:8121`.
 
-`IRIS_INGRESS=1` is for a broker served through a proxy that authenticates the user and adds the bearer tokens
+`VRAMSTOKER_INGRESS=1` is for a broker served through a proxy that authenticates the user and adds the bearer tokens
 itself, which is what the Home Assistant add-on does (ADR-0017). A browser write whose origin is the host it was sent
 to then passes the write guard under any host name, and the dashboard asks for no token. It grants nothing: every
 write route still needs its token, so the proxy must add it. Leave it unset everywhere else. It is safe only while the
-proxy is the one way to reach the broker's port: unless `IRIS_ALLOWED_HOSTS` is set, the broker then answers any `Host`
-name, so a web page that rebinds its own DNS name to a directly reachable port can read iris (ADR-0023), and its writes
+proxy is the one way to reach the broker's port: unless `VRAMSTOKER_ALLOWED_HOSTS` is set, the broker then answers any `Host`
+name, so a web page that rebinds its own DNS name to a directly reachable port can read vramstoker (ADR-0023), and its writes
 pass the guard and are stopped only by the token. Bind the broker to loopback or an interface only the proxy reaches,
-or list the names you use in `IRIS_ALLOWED_HOSTS`. A token typed into the dashboard is kept in the tab's session
+or list the names you use in `VRAMSTOKER_ALLOWED_HOSTS`. A token typed into the dashboard is kept in the tab's session
 storage, which any script on the dashboard's origin can read. The dashboard works under
 a path prefix either way; point the proxy at `/ui/`, with the trailing slash.
 
-`IRIS_PAIRING_URL` is the address other machines use for this broker, which the Connect tab puts in its command in
+`VRAMSTOKER_PAIRING_URL` is the address other machines use for this broker, which the Connect tab puts in its command in
 place of the browser's guess. Set it to `none` while there is no such address (the port is not published), and the tab
 says so instead of showing a command. The Home Assistant add-on sets it. `/health` repeats that address with any
 userinfo removed, because the route needs no token.
 
-`IRIS_ZEROCONF=1` advertises the broker on the LAN over zeroconf (mDNS), as `_argus-iris._tcp` at its port, so a
+`VRAMSTOKER_ZEROCONF=1` advertises the broker on the LAN over zeroconf (mDNS), as `_vramstoker._tcp` at its port, so a
 client such as the Home Assistant integration can offer it without a typed URL (ADR-0018). It is off by default, and
 does nothing while the broker listens on a loopback address. The TXT records are the package `version`, the
-`read_surface_version` and the instance `name`: never a token. The name is the host name unless `IRIS_ZEROCONF_NAME`
+`read_surface_version` and the instance `name`: never a token. The name is the host name unless `VRAMSTOKER_ZEROCONF_NAME`
 is set. Listening on `0.0.0.0`, the broker advertises the one address its default route uses, not every Docker
 bridge; listen on a specific address to advertise that one instead. In a container it needs the host's network
 (`network_mode: host`, as the standalone compose file has): on a bridge network the multicast never leaves Docker.
-It needs the `zeroconf` package, which the image has and `pip install 'argus-iris[zeroconf]'` adds. Without it, or
+It needs the `zeroconf` package, which the image has and `pip install 'vramstoker[zeroconf]'` adds. Without it, or
 when advertising fails, the broker logs `zeroconf_not_advertised` with the reason and runs as before.
 
 ### Upgrading from 0.2.x
 
 0.3.0 moved the image from root to uid 8120 (group `argus`). Upgrading a broker from 0.2.x, in this order:
 
-1. **Make the config readable by group 8120.** The broker must be able to read `iris.yaml` and `policy.yaml`:
+1. **Make the config readable by group 8120.** The broker must be able to read `vramstoker.yaml` and `policy.yaml`:
    `chgrp 8120` them and keep mode 640. If you deploy with the scripts in `scripts/deploy/`, use 0.5.0 or later,
    which does this itself; earlier render steps wrote `root:root` and failed with
-   `Permission denied: '/cfg/iris.yaml.next'`.
+   `Permission denied: '/cfg/vramstoker.yaml.next'`.
 2. **Stop the old broker, then chown its state volume, then start the new one.** Changing the volume while 0.2.x still
    runs does not hold: it rewrites `registrations.json` as root, mode 600, at its next registration. The new broker
    then logs `registrations_unreadable`, starts with no registrations, and moves the unreadable file aside to
@@ -96,8 +96,8 @@ when advertising fails, the broker logs `zeroconf_not_advertised` with the reaso
    on the broker host, then start the new broker straight after.
 
    ```bash
-   docker stop argus-iris    # the broker's container (`container_name` in deploy/broker.compose.yaml)
-   docker run --rm -v argus-iris_iris-state:/s busybox chown -R 8120:8120 /s
+   docker stop vramstoker    # the broker's container (`container_name` in deploy/broker.compose.yaml)
+   docker run --rm -v vramstoker_vramstoker-state:/s busybox chown -R 8120:8120 /s
    ```
 
 ### Deploying a fleet by hand
@@ -106,9 +106,9 @@ A fleet needs no deploy tool. The scripts in [scripts/deploy/](../scripts/deploy
 so they run the same from a shell as from Octopus. On the broker host, from a checkout of the release you deploy:
 
 ```bash
-export IRIS_ENV=production IRIS_TAG=0.7.0 HOST_IP=<the LAN address services bind to>
-# Writes {iris,policy}.yaml.next in the deploy directory (IRIS_DEPLOY_ROOT) and checks them with the release's own image.
-IRIS_CONFIG_BODY="$(cat iris.yaml)" IRIS_POLICY_BODY="$(cat policy.yaml)" sudo -E scripts/deploy/render-config.sh
+export VRAMSTOKER_ENV=production VRAMSTOKER_TAG=0.7.0 HOST_IP=<the LAN address services bind to>
+# Writes {vramstoker,policy}.yaml.next in the deploy directory (VRAMSTOKER_DEPLOY_ROOT) and checks them with the release's own image.
+VRAMSTOKER_CONFIG_BODY="$(cat vramstoker.yaml)" VRAMSTOKER_POLICY_BODY="$(cat policy.yaml)" sudo -E scripts/deploy/render-config.sh
 # Swaps the files in and restarts the broker only when something changed.
 sudo -E scripts/deploy/deploy-broker.sh
 ```
@@ -119,13 +119,13 @@ sudo -E scripts/deploy/deploy-broker.sh
 given stay in that file as they are: to remove one, delete its line and restart the broker. On each GPU host:
 
 ```bash
-export IRIS_TAG=0.7.0 IRIS_AGENT_NODE=<node name in iris.yaml> HOST_IP=<LAN address> IRIS_BROKER_URL=http://<broker>:8120
-export IRIS_AGENT_TOKEN=<agent token>   # the first deploy of 0.7.0 or later, and to change it
+export VRAMSTOKER_TAG=0.7.0 VRAMSTOKER_AGENT_NODE=<node name in vramstoker.yaml> HOST_IP=<LAN address> VRAMSTOKER_BROKER_URL=http://<broker>:8120
+export VRAMSTOKER_AGENT_TOKEN=<agent token>   # the first deploy of 0.7.0 or later, and to change it
 sudo -E scripts/deploy/deploy-agent.sh
 ```
 
-It writes the token to [its file](#the-agents-token), replaces the running agent and waits until it reports that version. `IRIS_ENV=staging` runs the report-only
-broker on `:8121` instead; with `IRIS_AGENT_TOKEN` exported, the script gives it the read-only token it needs.
+It writes the token to [its file](#the-agents-token), replaces the running agent and waits until it reports that version. `VRAMSTOKER_ENV=staging` runs the report-only
+broker on `:8121` instead; with `VRAMSTOKER_AGENT_TOKEN` exported, the script gives it the read-only token it needs.
 
 ### Octopus Deploy (optional)
 
@@ -137,7 +137,7 @@ The [write-up](https://dragonhound.dev/updates/2026-11-28-iris-octopus-deploy/) 
 
 A service needs two settings: `ARGUS_GPU_BROKER_URL=http://<broker>:8120` and `ARGUS_GPU_BROKER_TOKEN`. With
 argus-cortex 0.20 or later and a plain `http://` broker that is not loopback, it needs a third,
-`ARGUS_PLAIN_HTTP_KEY_HOSTS=<broker>:8120` (in the suite file, comma-separated), or iris served over https: otherwise
+`ARGUS_PLAIN_HTTP_KEY_HOSTS=<broker>:8120` (in the suite file, comma-separated), or vramstoker served over https: otherwise
 the client never sends its token, never registers, and runs every lease on its local fallback, with only a warning in
 its own log to say so. The dashboard's Connect tab adds the line when it is needed. With argus-cortex 0.15 the client takes the broker coordinator from the URL alone, finds `gpu-tenant.yaml`, registers it at
 startup (`POST /tenants`) and renews it every five minutes. Older clients register with their first lease and also need
@@ -147,68 +147,68 @@ published port (the resident's `port` picks one when it publishes several). The 
 resident with `admin_auth` is called with the admin token the client sent (`X-Argus-Admin-Token`, from its
 `ARGUS_ADMIN_TOKEN`), and only that: an operator's `token_env` never goes to a registered host. When a tenant registers
 a manifest with different residents, tokens sent with the earlier one go only to the containers that sent them (and not
-to one on the host's network), until each registers again. `iris.yaml` entries win:
+to one on the host's network), until each registers again. `vramstoker.yaml` entries win:
 a resident whose container a configured service already reads is left to it. `GET /services` lists every service with
 its origin, and `GET /registry` shows each tenant's residents and where they landed or why not (the dashboard's
 Services view).
 
 Removal needs nothing either. A client signs off on shutdown (`DELETE /tenants/{tenant}`), which only lapses the
-registration: its services stay while their containers exist, because iris may be the one that stopped them, and go
+registration: its services stay while their containers exist, because vramstoker may be the one that stopped them, and go
 once an agent reports the container removed. `?purge=true` (the dashboard's Forget) drops it at once. Registrations,
-with their tokens, persist in `$IRIS_STATE_DIR/registrations.json` (mode 0600; the compose file mounts a volume).
+with their tokens, persist in `$VRAMSTOKER_STATE_DIR/registrations.json` (mode 0600; the compose file mounts a volume).
 
-For iris to start or restart a registered container, the host's agent must allow it: on `IRIS_AGENT_CONTAINERS`, or,
-where the agent sets `IRIS_AGENT_MANAGE_LABEL=1`, labelled `argus.iris.manage: "true"` in the service's own compose file.
+For vramstoker to start or restart a registered container, the host's agent must allow it: on `VRAMSTOKER_AGENT_CONTAINERS`, or,
+where the agent sets `VRAMSTOKER_AGENT_MANAGE_LABEL=1`, labelled `vramstoker.manage: "true"` in the service's own compose file.
 Neither the broker nor a manifest can widen that.
 
-A new GPU host runs `iris-agent` with `IRIS_AGENT_NODE`, `IRIS_BROKER_URL` and the [agent token](#the-agents-token). It announces itself
+A new GPU host runs `vramstoker-agent` with `VRAMSTOKER_AGENT_NODE`, `VRAMSTOKER_BROKER_URL` and the [agent token](#the-agents-token). It announces itself
 every minute (`POST /nodes`, authenticated with the agent token) and becomes a node at the address it called from
-(`IRIS_AGENT_URL` overrides that). Configured nodes win on name; `DELETE /nodes/{name}` forgets an announced one. An announced node keeps its address,
-lapsed or not: if a host's address changes (a re-IP, a new DHCP lease, often without `IRIS_AGENT_URL`), its
+(`VRAMSTOKER_AGENT_URL` overrides that). Configured nodes win on name; `DELETE /nodes/{name}` forgets an announced one. An announced node keeps its address,
+lapsed or not: if a host's address changes (a re-IP, a new DHCP lease, often without `VRAMSTOKER_AGENT_URL`), its
 announcements get a 409 and the node stays lapsed until it is forgotten (ADR-0012). `/registry` shows the last refused
 announcement on the node (`refused`: its URL, when, how many since), until the node is forgotten; the dashboard shows it on the node's row under **Services** > **Nodes**
 and marks the tab. Forgetting needs the operator token
-(`IRIS_OPERATOR_TOKEN`, ADR-0020); without one, stop the broker and remove the node from `registrations.json`.
+(`VRAMSTOKER_OPERATOR_TOKEN`, ADR-0020); without one, stop the broker and remove the node from `registrations.json`.
 
 **Approve a new node before its services need an admin token** ([ADR-0021](adr/0021-an-operator-approves-an-announced-node-before-it-gets-admin-tokens.md)). An
-announced node is polled and takes leases at once, but iris withholds tenants' admin tokens from it, so warm and evict
+announced node is polled and takes leases at once, but vramstoker withholds tenants' admin tokens from it, so warm and evict
 fail on services with `admin_auth`. Check its address under **Services** on the dashboard and press **Approve**, or:
 
 ```bash
-curl -X POST -H "Authorization: Bearer $IRIS_OPERATOR_TOKEN" -H "Content-Type: application/json" \
+curl -X POST -H "Authorization: Bearer $VRAMSTOKER_OPERATOR_TOKEN" -H "Content-Type: application/json" \
   -d '{"agent_url": "http://192.0.2.12:9110"}' http://rtx3090:8120/operator/nodes/gtx1070/approve
 ```
 
-A forgotten node needs approving again if it comes back. Nodes in `iris.yaml` or added from Manage need no approval, and
-neither do nodes announced before the broker had approvals. Without an operator token, list the node in `iris.yaml`.
-Approvals are kept in `$IRIS_STATE_DIR/registrations.json`: a broker run without a state directory forgets them when it
-restarts, so put its nodes in `iris.yaml`. After a rollback to 0.4.0 and back, nodes nobody approved count as approved
+A forgotten node needs approving again if it comes back. Nodes in `vramstoker.yaml` or added from Manage need no approval, and
+neither do nodes announced before the broker had approvals. Without an operator token, list the node in `vramstoker.yaml`.
+Approvals are kept in `$VRAMSTOKER_STATE_DIR/registrations.json`: a broker run without a state directory forgets them when it
+restarts, so put its nodes in `vramstoker.yaml`. After a rollback to 0.4.0 and back, nodes nobody approved count as approved
 again (0.4.0 does not keep the mark): check the list.
 
-`register_services: false` or `register_nodes: false` in `iris.yaml` turns either off.
+`register_services: false` or `register_nodes: false` in `vramstoker.yaml` turns either off.
 
 ### Pairing a GPU machine
 
 The dashboard's **Connect** tab has a command, two lines to paste together, under **Add a GPU host** ([ADR-0019](adr/0019-the-operator-pairs-an-agent-with-one-command.md)).
-Run it on the GPU machine. Its first line saves the agent token in a Docker volume, `iris-agent-token`, and its second
+Run it on the GPU machine. Its first line saves the agent token in a Docker volume, `vramstoker-agent-token`, and its second
 starts the agent in Docker with this broker's address and a node name, reads the token from that volume,
 publishes port 9110 on the machine's LAN address only (type it in; Docker's published ports bypass ufw), and the node appears on the GPUs tab within a minute. If it will run services with an admin token, then press **Approve**
 for it under **Services**.
 
 - **The agent token** goes into the command only when you press the button for it, which needs the operator token. A
-  broker that generates its tokens (`IRIS_GENERATE_CALLER_TOKEN=1`) makes the agent token at that moment and keeps it in
-  `<state_dir>/agent-token`, mode 600. An agent token you set yourself (`IRIS_AGENT_TOKEN`) is never shown: paste it in.
+  broker that generates its tokens (`VRAMSTOKER_GENERATE_CALLER_TOKEN=1`) makes the agent token at that moment and keeps it in
+  `<state_dir>/agent-token`, mode 600. An agent token you set yourself (`VRAMSTOKER_AGENT_TOKEN`) is never shown: paste it in.
 - **The broker must be reachable from the GPU machine.** A standalone broker listens on `127.0.0.1`. Put
-  `IRIS_BIND=<this machine's LAN address>` in the `.env` file beside `compose.yaml` and run `docker compose up -d`; the
+  `VRAMSTOKER_BIND=<this machine's LAN address>` in the `.env` file beside `compose.yaml` and run `docker compose up -d`; the
   dashboard is then at that address, no longer at `localhost`, so point anything on this machine that uses
   `127.0.0.1:8120` there too, and give each service among them `ARGUS_PLAIN_HTTP_KEY_HOSTS=<that address>:8120`, or it
-  stops using the broker ([why](#adding-a-service-or-a-gpu-host)). `IRIS_BIND=0.0.0.0` keeps `localhost` working but
+  stops using the broker ([why](#adding-a-service-or-a-gpu-host)). `VRAMSTOKER_BIND=0.0.0.0` keeps `localhost` working but
   listens on every interface, a VPN's included. Either opens the
   broker (8120) to your network, not the local agent, which stays on `127.0.0.1`. Anyone there can read the broker,
   with no token; changing anything still needs one. To narrow that, allow port 8120 only from the GPU machine's
   address in this machine's firewall. The Home Assistant
   add-on's port 8120 is closed until you set it under the add-on's **Configuration → Network**. Opening it makes the
-  port directly reachable with `IRIS_INGRESS=1` set: anyone who can reach it can read the broker, and it does not check
+  port directly reachable with `VRAMSTOKER_INGRESS=1` set: anyone who can reach it can read the broker, and it does not check
   the `Host` name ([Run](#run)). The add-on has no setting that narrows this, so open the port only on a network you
   trust, and close it if you stop using it.
 - **The GPU machine's port 9110 must be reachable from the broker.** The broker polls the agent there.
@@ -220,30 +220,30 @@ for it under **Services**.
   to each agent's port 9110 over plain HTTP whenever it starts, stops or restarts a container, so between machines on
   a network you do not trust, use a VPN such as WireGuard as well.
 
-If the node does not show up, run `docker logs iris-agent` on the GPU machine. The agent tries again every minute:
+If the node does not show up, run `docker logs vramstoker-agent` on the GPU machine. The agent tries again every minute:
 
 | It says | Do this |
 |---|---|
-| `agent_token_file_missing`, `agent_token_file_refused` | It has no usable token. Run the command's first line again, then `docker restart iris-agent`. |
+| `agent_token_file_missing`, `agent_token_file_refused` | It has no usable token. Run the command's first line again, then `docker restart vramstoker-agent`. |
 | `announce_failed` | It cannot reach the broker: check the address, the broker's bind and the firewall. |
 | `announce_refused`, 401 | The token is not this broker's agent token. Copy the command again. |
-| `announce_refused`, 403 | The broker has no agent token. Press the button on the Connect tab, or set `IRIS_AGENT_TOKEN`. |
+| `announce_refused`, 403 | The broker has no agent token. Press the button on the Connect tab, or set `VRAMSTOKER_AGENT_TOKEN`. |
 | `announce_refused`, 409 | Another agent holds that node name. Use another name, or forget the old node (ADR-0012). |
 | Nothing, but the node is unreachable | The broker cannot open port 9110 on the GPU machine. |
 
-To run the command again, remove the old container first: `docker rm -f iris-agent`. To take the token off the machine
-as well, `docker volume rm iris-agent-token`.
+To run the command again, remove the old container first: `docker rm -f vramstoker-agent`. To take the token off the machine
+as well, `docker volume rm vramstoker-agent-token`.
 
 ### Adding services and nodes without editing the config
 
 The dashboard's **Manage** tab, or the `/operator` routes, add, change and remove services and nodes at run time ([ADR-0015](adr/0015-operators-edit-services-and-nodes-with-their-own-token.md)).
-They need the operator token, `IRIS_OPERATOR_TOKEN`, which callers never hold, and are closed (403) while it is unset.
-Put it in the broker's token file like the others, or let a standalone broker generate it (`argus-iris token
+They need the operator token, `VRAMSTOKER_OPERATOR_TOKEN`, which callers never hold, and are closed (403) while it is unset.
+Put it in the broker's token file like the others, or let a standalone broker generate it (`vramstoker token
 --operator`). What they add is kept in the state directory with the registrations and survives a restart. The config
 file still wins: an id or node name it holds cannot be taken, and `GET /config` shows only the file.
 
 ```bash
-OP="Authorization: Bearer $IRIS_OPERATOR_TOKEN"
+OP="Authorization: Bearer $VRAMSTOKER_OPERATOR_TOKEN"
 # Can the broker reach it? Steps, and what to try for the one that failed (firewall rules per OS, loopback binds…)
 curl -s -H "$OP" -H 'Content-Type: application/json' -d '{"url": "http://192.0.2.20:11434/api/tags"}' \
   http://localhost:8120/operator/probe
@@ -261,8 +261,8 @@ removed only once no operator service uses it.
 
 ### Approving a tenant's services
 
-A service a tenant registered gets no request from iris until an operator has seen where it is, which paths it uses
-and which lease targets it claims (ADR-0025, ADR-0026). Until then it shows as awaiting approval, and iris places no lease on it: the caller is granted one with no
+A service a tenant registered gets no request from vramstoker until an operator has seen where it is, which paths it uses
+and which lease targets it claims (ADR-0025, ADR-0026). Until then it shows as awaiting approval, and vramstoker places no lease on it: the caller is granted one with no
 address and uses its own. On the **Services** tab, check the address, container, paths and lease targets under the tenant and press
 **Approve**. Without the dashboard:
 
@@ -284,20 +284,20 @@ approval.
 ### Service directory
 
 Any container whose compose file labels it `argus.peer: <name>` (the name callers ask for: `nudenet`, `singguard`,
-`lens`) is listed in iris's service directory, GPU or not. iris finds it in the node agents' inventories and reaches it
+`lens`) is listed in vramstoker's service directory, GPU or not. vramstoker finds it in the node agents' inventories and reaches it
 at the agent's host and the published port. The rules match registered residents: the optional `argus.port` label picks
 one when a container publishes several. A port published only on loopback is used when the node has
 `same_machine: true` and its `agent_url` is that same loopback address (`localhost` covers `127.0.0.1` and `::1`);
 otherwise it is reported and not served. Set `same_machine` only for an agent that runs on the broker's own machine,
 never for one reached through a tunnel: a loopback `agent_url` alone does not say which machine answers. The
-one-machine `iris.yaml` sets it. Such a service is for callers on that machine: `/directory/{peer}` and
+one-machine `vramstoker.yaml` sets it. Such a service is for callers on that machine: `/directory/{peer}` and
 `/directory/sd` give it only to callers on loopback, and a lease asked for from anywhere else is granted without a
 node or a `base_url`, with the reason. Publish on the LAN a service that callers elsewhere use. Health comes from
 `argus.health` (default `/health`) every 30 s. A body that validates as argus-cortex's `ServiceHealth` is read through
 that model (`health.contract` is true); anything else is read field by field and is up or down by its HTTP status.
 `health.capabilities` is always a list of the names that are on, whether the service sent a list or a map of name to
 boolean (`service_version` 1.1, argus-cortex 0.16.1).
-`peers:` in `iris.yaml` adds URLs for peers outside the agents' view; configured peers come first.
+`peers:` in `vramstoker.yaml` adds URLs for peers outside the agents' view; configured peers come first.
 
 The entries and the lookup reply are argus-cortex's wire models (`argus_cortex.service.DirectoryEntry`, `EntryHealth`,
 `PeerLookup`; `directory_version` 1.0, `service-directory-schema.json`), the ones cortex's `peers` client reads. A peer
@@ -319,8 +319,8 @@ anything else, or with a health path that is not a path, is left out of the dire
 
 The dashboard's **Suite** view (`/ui/#suite`) lists them, with any failing checks at the top.
 
-iris is in its own directory: its compose files label the broker `argus.peer: iris` and each host's agent
-`argus.peer: iris-agent`.
+vramstoker is in its own directory: its compose files label the broker `argus.peer: vramstoker` and each host's agent
+`argus.peer: vramstoker-agent`.
 
 ### Health
 
@@ -333,19 +333,19 @@ answers 200. `GET /health?checks=0` skips the checks.
 
 ### Tokens
 
-`argus-iris serve` reads the tokens its config names (`caller_token_env`, `agent_token_env`, each service's
+`vramstoker serve` reads the tokens its config names (`caller_token_env`, `agent_token_env`, each service's
 `token_env`) from an env file (`argus_cortex.settings`) when the environment leaves them unset or blank. The
 environment wins, nothing else is taken from the file, and only the names are printed. `ARGUS_ENV_FILE` names the file
 (`off` disables it); unset, it is the suite file (`~/.config/argus/suite.env`, or `/etc/argus/suite.env`). The agent
 reads neither ([The agent's token](#the-agents-token)).
 
 In a container the broker reads a file of its own, never the suite file ([ADR-0011](adr/0011-the-broker-reads-its-tokens-from-a-broker-only-file.md)):
-`deploy/broker.compose.yaml` mounts `${IRIS_SECRETS_DIR:-/etc/argus/iris}` read-only at `/etc/argus/iris`, sets
-`ARGUS_ENV_FILE=/etc/argus/iris/broker.env`, adds group 8120 and passes no token in its environment. On the host:
+`deploy/broker.compose.yaml` mounts `${VRAMSTOKER_SECRETS_DIR:-/etc/vramstoker/secrets}` read-only at `/etc/vramstoker/secrets`, sets
+`ARGUS_ENV_FILE=/etc/vramstoker/secrets/broker.env`, adds group 8120 and passes no token in its environment. On the host:
 
 ```bash
-sudo install -d -m 0750 -g 8120 /etc/argus/iris
-sudo install -m 0640 -g 8120 /dev/null /etc/argus/iris/broker.env   # then add NAME=value lines as root
+sudo install -d -m 0750 -g 8120 /etc/vramstoker/secrets
+sudo install -m 0640 -g 8120 /dev/null /etc/vramstoker/secrets/broker.env   # then add NAME=value lines as root
 ```
 
 The file must be root-owned, group `argus` (gid 8120), mode 640, or the broker ignores it (and logs why). The broker
@@ -354,32 +354,32 @@ every token route closed. `deploy-broker.sh` can write it for you ([Deploying a 
 broker reads no file.
 
 A standalone broker can make its caller token itself ([ADR-0014](adr/0014-a-standalone-broker-generates-its-own-caller-token.md)).
-With `IRIS_GENERATE_CALLER_TOKEN=1`, no caller token set, and a state directory, it writes a random token to
+With `VRAMSTOKER_GENERATE_CALLER_TOKEN=1`, no caller token set, and a state directory, it writes a random token to
 `<state_dir>/caller-token` (mode 600) on its first start and reads it back on later ones. Print it with
-`argus-iris token` (in compose: `docker compose exec broker argus-iris token`), then enter it in the dashboard and give
+`vramstoker token` (in compose: `docker compose exec broker vramstoker token`), then enter it in the dashboard and give
 it to callers as `ARGUS_GPU_BROKER_TOKEN`. A token that is set always wins and nothing is written. To rotate it, delete
 the file and restart. `/health` says whether the broker has a caller token (`caller_token`), never what it is.
 
 ### The agent's token
 
-Every agent holds the same token, the broker's `IRIS_AGENT_TOKEN`. In a container the agent reads it from a file, so
+Every agent holds the same token, the broker's `VRAMSTOKER_AGENT_TOKEN`. In a container the agent reads it from a file, so
 `docker inspect` does not show it ([ADR-0029](adr/0029-the-agent-reads-its-token-from-a-file.md)). `deploy/agent.compose.yaml` mounts
-`${IRIS_AGENT_SECRETS_DIR:-/etc/argus/iris-agent}` read-only and reads the file `token` there. On each GPU host:
+`${VRAMSTOKER_AGENT_SECRETS_DIR:-/etc/vramstoker-agent}` read-only and reads the file `token` there. On each GPU host:
 
 ```bash
-sudo install -d -m 0700 /etc/argus/iris-agent
-sudo install -m 0600 /dev/null /etc/argus/iris-agent/token   # then put the token in it as root, and nothing else
-docker compose up -d --force-recreate iris-agent
+sudo install -d -m 0700 /etc/vramstoker-agent
+sudo install -m 0600 /dev/null /etc/vramstoker-agent/token   # then put the token in it as root, and nothing else
+docker compose up -d --force-recreate vramstoker-agent
 ```
 
 The file must belong to root and be closed to everyone else (mode 600), or the agent refuses it and logs
 `agent_token_file_refused`. `deploy-agent.sh` writes it for you. Releases up to 0.6.0 do not read it, so set
-`IRIS_TAG` to a later one. `GET :9110/health` shows `actions_enabled: true` once the
-agent has a token. An `IRIS_AGENT_TOKEN` line left in `deploy/.env` does nothing now: move its value to the file and
+`VRAMSTOKER_TAG` to a later one. `GET :9110/health` shows `actions_enabled: true` once the
+agent has a token. An `VRAMSTOKER_AGENT_TOKEN` line left in `deploy/.env` does nothing now: move its value to the file and
 delete the line.
 
-An agent you run without a container takes `IRIS_AGENT_TOKEN`, which wins, or `IRIS_AGENT_TOKEN_FILE`, a file of the same
-kind owned by the user it runs as. `argus-iris agent-token --file PATH` writes one from standard input.
+An agent you run without a container takes `VRAMSTOKER_AGENT_TOKEN`, which wins, or `VRAMSTOKER_AGENT_TOKEN_FILE`, a file of the same
+kind owned by the user it runs as. `vramstoker agent-token --file PATH` writes one from standard input.
 
 ### Leases
 
@@ -392,13 +392,13 @@ token; with it unset on the broker they answer 403, and cortex's client raises i
 minutes' finished leases).
 
 One manual action exists: bring a service back up. If its health check fails, the node's agent starts its container
-(it must be on that agent's `IRIS_AGENT_CONTAINERS`), and iris waits for it to answer:
+(it must be on that agent's `VRAMSTOKER_AGENT_CONTAINERS`), and vramstoker waits for it to answer:
 
 ```bash
 curl -X POST -H "Authorization: Bearer $ARGUS_GPU_BROKER_TOKEN" http://rtx3090:8120/services/comfyui/warm
 ```
 
-It needs `ARGUS_GPU_BROKER_TOKEN` (callers) and `IRIS_AGENT_TOKEN` (matching the agents') set on the broker.
+It needs `ARGUS_GPU_BROKER_TOKEN` (callers) and `VRAMSTOKER_AGENT_TOKEN` (matching the agents') set on the broker.
 
 The other manual action frees a resident's VRAM through its adapter: Ollama gets `keep_alive: 0` for that model,
 ComfyUI `POST /free`, a llama.cpp router `POST /models/unload` for each model it runs, an argus-http service its
@@ -406,7 +406,7 @@ ComfyUI `POST /free`, a llama.cpp router `POST /models/unload` for each model it
 vLLM, SGLang or single-model llama.cpp server has its container stopped, only with `evict_by: stop` (else 422). A vLLM
 or SGLang with `evict_by: sleep` is put to sleep instead, and a warm or a lease wakes it
 ([compatibility.md](compatibility.md#sleep-and-wake-evict_by-sleep)). A busy
-resident is refused with 409; iris then waits until the agent sees the memory come back (`evict_confirm_s`, 30 s) and
+resident is refused with 409; vramstoker then waits until the agent sees the memory come back (`evict_confirm_s`, 30 s) and
 reports what the resident still holds (a CUDA context, say, which only a restart frees):
 
 ```bash
@@ -420,11 +420,11 @@ residents, unattributed, held-back and admissible memory, plus residents with id
 and the node's leases (marked "over" where admission would have refused them). A service is flagged when what the node
 can never free (pins, unmanaged processes, unloaded residues) leaves less room than it needs; `/health` lists those
 under `crowded_out`.
-It updates live from `/events`. **Services** (`/ui/#services`) lists every service with where it came from, how iris
+It updates live from `/events`. **Services** (`/ui/#services`) lists every service with where it came from, how vramstoker
 reaches it and whether its agent will start it, each registered tenant with where its residents landed (or why not),
 and every node, with Forget for registrations and announced nodes, and Approve for a new one. **Connect** (`/ui/#connect`) has the settings to copy
 for a new service, and the command that pairs a new GPU host. To warm, evict or forget a registration from the page,
-enter `ARGUS_GPU_BROKER_TOKEN` under "Broker token". Forgetting or approving a node asks for `IRIS_OPERATOR_TOKEN`. Each is kept in
+enter `ARGUS_GPU_BROKER_TOKEN` under "Broker token". Forgetting or approving a node asks for `VRAMSTOKER_OPERATOR_TOKEN`. Each is kept in
 that tab's session storage only.
 
 ### Benchmark
@@ -433,13 +433,13 @@ that tab's session storage only.
 tokens per second, time to first token, load time, the model's VRAM and the card's power draw. From a shell:
 
 ```bash
-docker compose exec broker argus-iris bench              # what can be benchmarked
-docker compose exec broker argus-iris bench ollama qwen3:8b   # add --json for the whole report
+docker compose exec broker vramstoker bench              # what can be benchmarked
+docker compose exec broker vramstoker bench ollama qwen3:8b   # add --json for the whole report
 ```
 
 What it does to a running fleet:
 
-- It takes a `batch`, preemptible lease as tenant `iris-bench` (ADR-0032), so with `admission: enforce` it queues
+- It takes a `batch`, preemptible lease as tenant `vramstoker-bench` (ADR-0032), so with `admission: enforce` it queues
   behind other work for up to 5 minutes and stops between runs when a higher class needs the GPU. With
   `admission: observe` every lease is granted, so it runs beside whatever else is on the card and both slow down.
 - A model that is not loaded is loaded with a 4096-token context, which on an enforcing broker can evict an idle
@@ -491,7 +491,7 @@ curl -s localhost:9110/health    # an agent: "nvml_error" and "docker_error" say
 **`docker_error` on the agent** (`docker unreachable: [Errno 2] No such file or directory`). The agent cannot open the
 Docker socket. GPU sampling still works, but GPU processes appear by PID instead of by container, and container
 actions fail. The compose files mount `/var/run/docker.sock`. A native agent needs a user in the `docker` group. For
-Podman, set `IRIS_AGENT_DOCKER_SOCKET` to Podman's socket ([compatibility.md](compatibility.md#docker-podman-and-processes-outside-containers)).
+Podman, set `VRAMSTOKER_AGENT_DOCKER_SOCKET` to Podman's socket ([compatibility.md](compatibility.md#docker-podman-and-processes-outside-containers)).
 
 **A service shows `down`.** The broker cannot reach its `base_url`.
 
@@ -508,14 +508,14 @@ match processes to containers. Both compose files set them.
 `ARGUS_GPU_BROKER_TOKEN` ([ADR-0013](adr/0013-close-every-write-route-while-the-caller-token-is-unset.md)). Reads and the dashboard still work. Put the token in `broker.env`
 ([Tokens](#tokens)) and restart the broker. A 401 means the caller sent a different token, or none.
 
-**The broker ignores `broker.env`.** Its log says why, as `suite settings file /etc/argus/iris/broker.env: not read:
+**The broker ignores `broker.env`.** Its log says why, as `suite settings file /etc/vramstoker/secrets/broker.env: not read:
 ...`, naming the cause (wrong owner, too-open mode, not found). The file must be root-owned, group 8120, mode 640, in
-the directory `IRIS_SECRETS_DIR` mounts.
+the directory `VRAMSTOKER_SECRETS_DIR` mounts.
 
-**`registrations_not_saved` in the broker's log.** The `iris-state` volume is not writable. A volume created before
+**`registrations_not_saved` in the broker's log.** The `vramstoker-state` volume is not writable. A volume created before
 the image ran as uid 8120 is root-owned. Fix it once with
-`docker run --rm -v argus-iris_iris-state:/s busybox chown -R 8120:8120 /s` (the volume's name is
-`<compose project>_iris-state`). Until then, registrations live in memory and clients re-register within
+`docker run --rm -v vramstoker_vramstoker-state:/s busybox chown -R 8120:8120 /s` (the volume's name is
+`<compose project>_vramstoker-state`). Until then, registrations live in memory and clients re-register within
 `registration_ttl_s`.
 
 **`registrations_unreadable` in the broker's log.** The broker could not read `registrations.json` at start, usually
@@ -532,4 +532,4 @@ dashboard.
 
 **The dashboard says `observe-only` and nothing is ever queued or evicted.** That is the default. `admission: observe`
 grants everything and records whether it would have fit. A policy rule acts only with `enforce: true`.
-`IRIS_REPORT_ONLY=1` forces both off. See [DESIGN.md](../DESIGN.md) before switching to `enforce`.
+`VRAMSTOKER_REPORT_ONLY=1` forces both off. See [DESIGN.md](../DESIGN.md) before switching to `enforce`.

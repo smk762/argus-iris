@@ -746,7 +746,7 @@
       "type": "object"
     },
     "NodeLedger": {
-      "description": "Observe-only accounting: where the card's memory is, by what iris can see.",
+      "description": "Observe-only accounting: where the card's memory is, by what vramstoker can see.",
       "properties": {
         "admissible_mb": {
           "title": "Admissible Mb",
@@ -1016,7 +1016,7 @@
       "type": "object"
     },
     "Resident": {
-      "description": "A model or process holding VRAM on a node, as iris sees it.",
+      "description": "A model or process holding VRAM on a node, as vramstoker sees it.",
       "properties": {
         "busy": {
           "default": false,
@@ -1242,7 +1242,7 @@
     },
     "ServiceEntry": {
       "additionalProperties": true,
-      "description": "One row of ``GET /services``: a service iris reads, as configured. Whether it is up now, and what it holds, is\non its node (``NodeState.services``, ``NodeState.residents``). A row carries more of the service's configuration\nthan this; only these fields are promised.",
+      "description": "One row of ``GET /services``: a service vramstoker reads, as configured. Whether it is up now, and what it holds, is\non its node (``NodeState.services``, ``NodeState.residents``). A row carries more of the service's configuration\nthan this; only these fields are promised.",
       "properties": {
         "adapter": {
           "description": "comfyui, ollama, llama-cpp, vllm, sglang, argus-http or external; a later minor may add one.",
@@ -1437,5 +1437,5 @@
       "type": "object"
     }
   },
-  "title": "Argus iris read surface"
+  "title": "vramstoker read surface"
 }

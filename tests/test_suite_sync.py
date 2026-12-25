@@ -1,10 +1,10 @@
-"""Iris's Kind, Port and suite ownership stay aligned with argus-cortex's SUITE.md.
+"""Vramstoker's Kind, Port and suite ownership stay aligned with argus-cortex's SUITE.md.
 
 Kind is `.copier-answers.yml`'s `has_server` flag: true is a `service`. The broker port is the default
-on `argus-iris serve`, the agent port the default on `argus-iris agent`, and the compose files,
+on `vramstoker serve`, the agent port the default on `vramstoker agent`, and the compose files,
 announcement default and `EXPOSE` that publish those ports name the same numbers. SUITE.md writes
-the pair as ``8120 (agent 9110)``. A "Need it? Use it" row belongs to iris when its Use cell names
-``**iris**`` or ``**argus-iris**``. Leases and the resident contract are cortex's rows, so iris owns
+the pair as ``8120 (agent 9110)``. A "Need it? Use it" row belongs to vramstoker when its Use cell names
+``**vramstoker**``, or one of the names SUITE.md used before the rename (``**iris**``, ``**argus-iris**``). Leases and the resident contract are cortex's rows, so vramstoker owns
 none; ``DECLARED_OWNED_NEEDS`` is that list.
 
 argus-cortex's wheel packages ``src/argus_cortex`` only, and this repo does not vendor SUITE.md
@@ -27,11 +27,13 @@ import yaml
 ROOT = Path(__file__).resolve().parent.parent
 CORTEX_SUITE_URL = "https://raw.githubusercontent.com/smk762/argus-cortex/dev/SUITE.md"
 
-# Need cells of the "Need it? Use it" rows whose Use cell names iris. Empty: callers are sent to
-# argus_cortex.gpu and argus_cortex.admin_evict, not to iris.
+# Need cells of the "Need it? Use it" rows whose Use cell names vramstoker. Empty: callers are sent to
+# argus_cortex.gpu and argus_cortex.admin_evict, not to vramstoker.
 DECLARED_OWNED_NEEDS: tuple[str, ...] = ()
 
-_OWNER = re.compile(r"\*\*(iris|argus-iris)\*\*")
+# SUITE.md called this repo argus-iris until the rename (ADR-0033): its row and Use cells are read under either name.
+SUITE_NAMES = ("vramstoker", "argus-iris")
+_OWNER = re.compile(r"\*\*(vramstoker|iris|argus-iris)\*\*")
 _SEPARATOR = re.compile(r"\s*\|(?:\s*:?-+:?\s*\|)+\s*")
 _ENV_DEFAULT = re.compile(r"\$\{[A-Z0-9_]+:-(\d+)\}")
 
@@ -156,16 +158,16 @@ def _declared_kind() -> str:
 
 
 def _declared_ports() -> tuple[int, int]:
-    cli = Path("src/argus_iris/cli.py")
-    agent = Path("src/argus_iris/agent/app.py")
-    server = Path("src/argus_iris/server/app.py")
+    cli = Path("src/vramstoker/cli.py")
+    agent = Path("src/vramstoker/agent/app.py")
+    server = Path("src/vramstoker/server/app.py")
     broker_compose = "deploy/broker.compose.yaml"
     agent_compose = "deploy/agent.compose.yaml"
     staging = "deploy/broker.staging.compose.yaml"
     standalone = "deploy/standalone/compose.yaml"
-    broker_spec = _compose(broker_compose)["argus-iris"]
-    agent_spec = _compose(agent_compose)["iris-agent"]
-    staging_spec = _compose(staging)["argus-iris-staging"]
+    broker_spec = _compose(broker_compose)["vramstoker"]
+    agent_spec = _compose(agent_compose)["vramstoker-agent"]
+    staging_spec = _compose(staging)["vramstoker-staging"]
     standalone_services = _compose(standalone)
     broker = _agreed(
         "broker port",
@@ -174,7 +176,7 @@ def _declared_ports() -> tuple[int, int]:
             f"{broker_compose} argus.port": _label_port(broker_spec, broker_compose),
             f"{broker_compose} container": _container_port(broker_spec, broker_compose),
             f"{staging} container": _container_port(staging_spec, staging),
-            f"{standalone} IRIS_PORT": _env_default(standalone_services["broker"], "IRIS_PORT", standalone),
+            f"{standalone} VRAMSTOKER_PORT": _env_default(standalone_services["broker"], "VRAMSTOKER_PORT", standalone),
         },
     )
     agent_port = _agreed(
@@ -186,7 +188,9 @@ def _declared_ports() -> tuple[int, int]:
             "NodeAnnouncement.port": _class_attr(server, "NodeAnnouncement", "port"),
             f"{agent_compose} argus.port": _label_port(agent_spec, agent_compose),
             f"{agent_compose} container": _container_port(agent_spec, agent_compose),
-            f"{standalone} IRIS_AGENT_PORT": _env_default(standalone_services["agent"], "IRIS_AGENT_PORT", standalone),
+            f"{standalone} VRAMSTOKER_AGENT_PORT": _env_default(
+                standalone_services["agent"], "VRAMSTOKER_AGENT_PORT", standalone
+            ),
         },
     )
     exposed = set()
@@ -219,7 +223,7 @@ def _suite_text() -> str:
     bundled = _bundled_suite()
     if bundled is not None:
         return bundled
-    request = urllib.request.Request(CORTEX_SUITE_URL, headers={"User-Agent": "argus-iris-suite-check"})
+    request = urllib.request.Request(CORTEX_SUITE_URL, headers={"User-Agent": "vramstoker-suite-check"})
     try:
         with urllib.request.urlopen(request, timeout=15) as response:
             body = response.read()
@@ -255,11 +259,11 @@ def _cells(line: str) -> list[str]:
     return [" ".join(cell.split()) for cell in line.strip().strip("|").split("|")]
 
 
-def _iris_row(text: str) -> tuple[str, str]:
+def _vramstoker_row(text: str) -> tuple[str, str]:
     matched = [
-        cells for line in _table_rows("Repos", text) if (cells := _cells(line)) and cells[0].strip("*") == "argus-iris"
+        cells for line in _table_rows("Repos", text) if (cells := _cells(line)) and cells[0].strip("*") in SUITE_NAMES
     ]
-    assert len(matched) == 1, f"SUITE.md argus-iris rows: {matched}"
+    assert len(matched) == 1, f"SUITE.md vramstoker rows: {matched}"
     assert len(matched[0]) >= 3, matched[0]
     return matched[0][1], matched[0][2]
 
@@ -280,7 +284,7 @@ def test_kind_port_and_ownership_match_cortex_suite() -> None:
     broker, agent = _declared_ports()
     port = f"{broker} (agent {agent})"
     text = _suite_text()
-    suite_kind, suite_port = _iris_row(text)
+    suite_kind, suite_port = _vramstoker_row(text)
     assert suite_kind == kind, (
         f"Kind {kind!r} and SUITE.md {suite_kind!r} differ. Update argus-cortex's SUITE.md in the same release."
     )
@@ -289,6 +293,6 @@ def test_kind_port_and_ownership_match_cortex_suite() -> None:
     )
     owned = _owned_needs(text)
     assert owned == list(DECLARED_OWNED_NEEDS), (
-        f"Need it? Use it rows naming iris are {owned}; this repo declares {list(DECLARED_OWNED_NEEDS)}. "
+        f"Need it? Use it rows naming vramstoker are {owned}; this repo declares {list(DECLARED_OWNED_NEEDS)}. "
         "Update argus-cortex's SUITE.md in the same release."
     )

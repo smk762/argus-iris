@@ -407,7 +407,7 @@ Object.assign(globalThis, {
   // Never fires: a test shows a tab's content by calling what the tab's module does at load.
   MutationObserver: class { observe() {} },
   window: new Node(),
-  location: new URL("http://iris.test/ui/"),
+  location: new URL("http://vramstoker.test/ui/"),
   sessionStorage: {
     getItem: (k) => session.get(k) ?? null,
     setItem: (k, v) => session.set(k, String(v)),

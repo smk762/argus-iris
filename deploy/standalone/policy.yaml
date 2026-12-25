@@ -1,5 +1,5 @@
-# argus-iris residency policy for one machine. Report-only: no rule says `enforce: true`, so the dashboard shows what
-# iris would unload and when, and nothing is touched. The full reference is ../policy.example.yaml.
+# vramstoker residency policy for one machine. Report-only: no rule says `enforce: true`, so the dashboard shows what
+# vramstoker would unload and when, and nothing is touched. The full reference is ../policy.example.yaml.
 timezone: UTC
 
 residents:                                  # first matching rule wins; fnmatch patterns

@@ -11,10 +11,10 @@ import pytest
 from fastapi.testclient import TestClient
 from typer.testing import CliRunner
 
-from argus_iris.broker.caller_token import GENERATE_ENV, TOKEN_FILE, ensure_caller_token
-from argus_iris.broker.config import BrokerConfig
-from argus_iris.cli import app as cli
-from argus_iris.server.app import create_app
+from vramstoker.broker.caller_token import GENERATE_ENV, TOKEN_FILE, ensure_caller_token
+from vramstoker.broker.config import BrokerConfig
+from vramstoker.cli import app as cli
+from vramstoker.server.app import create_app
 
 NAME = "ARGUS_GPU_BROKER_TOKEN"
 CONFIG = {"nodes": {"gpu0": {"agent_url": "http://127.0.0.1:9110"}}}
@@ -26,7 +26,7 @@ def standalone(tmp_path, monkeypatch):
     """A standalone broker's environment: generation on, a state directory, and no token set. setenv (not delenv)
     so the token the broker puts in the environment is removed again after the test."""
     monkeypatch.setenv(GENERATE_ENV, "1")
-    monkeypatch.setenv("IRIS_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("VRAMSTOKER_STATE_DIR", str(tmp_path))
     monkeypatch.setenv(NAME, "")
     return tmp_path / TOKEN_FILE
 
@@ -69,7 +69,7 @@ def test_without_the_opt_in_nothing_is_generated_and_the_routes_stay_closed(stan
 
 
 def test_without_a_state_directory_nothing_is_generated(standalone, monkeypatch):
-    monkeypatch.delenv("IRIS_STATE_DIR")
+    monkeypatch.delenv("VRAMSTOKER_STATE_DIR")
     assert ensure_caller_token(config()) is None
     assert os.environ[NAME] == ""
 
@@ -96,11 +96,11 @@ def test_a_symlinked_token_file_is_refused(standalone, tmp_path):
 
 
 def test_the_cli_prints_the_generated_token_and_says_when_there_is_none(standalone, monkeypatch, tmp_path):
-    cfg = tmp_path / "iris.yaml"
+    cfg = tmp_path / "vramstoker.yaml"
     cfg.write_text("nodes:\n  gpu0:\n    agent_url: http://127.0.0.1:9110\n")
     runner = CliRunner()
     missing = runner.invoke(cli, ["token", "--config", str(cfg)])
-    assert missing.exit_code == 1 and "IRIS_GENERATE_CALLER_TOKEN=1" in missing.output
+    assert missing.exit_code == 1 and "VRAMSTOKER_GENERATE_CALLER_TOKEN=1" in missing.output
 
     ensure_caller_token(config())
     shown = runner.invoke(cli, ["token", "--config", str(cfg)])
@@ -121,7 +121,7 @@ def test_a_fifo_where_the_token_file_goes_is_refused_without_blocking(tmp_path):
     # A subprocess: a blocking open would hang the test run, not fail it.
     code = (
         "import pathlib, sys\n"
-        "from argus_iris.broker.caller_token import TokenFileRefused, read_token\n"
+        "from vramstoker.broker.caller_token import TokenFileRefused, read_token\n"
         "try:\n"
         "    read_token(pathlib.Path(sys.argv[1]))\n"
         "except TokenFileRefused as exc:\n"
@@ -134,11 +134,11 @@ def test_a_fifo_where_the_token_file_goes_is_refused_without_blocking(tmp_path):
 
 
 def test_token_checks_strip_whitespace_consistently(monkeypatch, tmp_path):
-    monkeypatch.setenv("IRIS_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("VRAMSTOKER_STATE_DIR", str(tmp_path))
     monkeypatch.delenv(GENERATE_ENV, raising=False)
     monkeypatch.setenv(NAME, "caller-tok\n")
-    monkeypatch.setenv("IRIS_OPERATOR_TOKEN", " op-tok \n")
-    monkeypatch.setenv("IRIS_AGENT_TOKEN", "agent-tok\n")
+    monkeypatch.setenv("VRAMSTOKER_OPERATOR_TOKEN", " op-tok \n")
+    monkeypatch.setenv("VRAMSTOKER_AGENT_TOKEN", "agent-tok\n")
 
     client = TestClient(create_app(config(), poll=False))
     health = client.get("/health").json()
@@ -156,8 +156,8 @@ def test_token_checks_strip_whitespace_consistently(monkeypatch, tmp_path):
     )
 
     monkeypatch.setenv(NAME, "   \n")
-    monkeypatch.setenv("IRIS_OPERATOR_TOKEN", "\t ")
-    monkeypatch.setenv("IRIS_AGENT_TOKEN", " \n")
+    monkeypatch.setenv("VRAMSTOKER_OPERATOR_TOKEN", "\t ")
+    monkeypatch.setenv("VRAMSTOKER_AGENT_TOKEN", " \n")
     health_blank = client.get("/health").json()
     assert health_blank["caller_token"] is False
     assert health_blank["operator_token"] is False
@@ -176,11 +176,11 @@ def test_token_checks_strip_whitespace_consistently(monkeypatch, tmp_path):
 async def test_agent_token_reads_strip_whitespace_consistently(monkeypatch):
     import httpx
 
-    from argus_iris import agent_read
-    from argus_iris.agent.app import AgentSettings
-    from argus_iris.broker.actions import ActionError, container_action
-    from argus_iris.broker.config import ServiceConfig
-    from argus_iris.broker.state import Broker
+    from vramstoker import agent_read
+    from vramstoker.agent.app import AgentSettings
+    from vramstoker.broker.actions import ActionError, container_action
+    from vramstoker.broker.config import ServiceConfig
+    from vramstoker.broker.state import Broker
 
     seen_auth: list[str] = []
 
@@ -192,13 +192,13 @@ async def test_agent_token_reads_strip_whitespace_consistently(monkeypatch):
     broker = Broker(config(), client=httpx.AsyncClient(transport=httpx.MockTransport(handler)))
 
     monkeypatch.delenv(agent_read.READ_TOKEN_ENV, raising=False)
-    monkeypatch.setenv("IRIS_AGENT_TOKEN", "agent-tok\n")
+    monkeypatch.setenv("VRAMSTOKER_AGENT_TOKEN", "agent-tok\n")
     assert broker._read_headers("gpu0") == {"Authorization": f"Bearer {agent_read.read_token('agent-tok')}"}
     assert AgentSettings.from_env().token == "agent-tok"
     await container_action(broker, svc, "restart")
     assert seen_auth == ["Bearer agent-tok"]
 
-    monkeypatch.setenv("IRIS_AGENT_TOKEN", " \n")
+    monkeypatch.setenv("VRAMSTOKER_AGENT_TOKEN", " \n")
     assert broker._read_headers("gpu0") == {}
     assert AgentSettings.from_env().token is None
     with pytest.raises(ActionError) as exc:
@@ -207,7 +207,7 @@ async def test_agent_token_reads_strip_whitespace_consistently(monkeypatch):
 
 
 def test_oversized_token_file_is_refused(standalone):
-    from argus_iris.broker.caller_token import TokenFileRefused, read_token
+    from vramstoker.broker.caller_token import TokenFileRefused, read_token
 
     standalone.write_bytes(b"a" * 4097)
     standalone.chmod(0o600)
@@ -216,7 +216,7 @@ def test_oversized_token_file_is_refused(standalone):
 
 
 def test_create_leaves_no_partial_file_on_write_failure(tmp_path, monkeypatch):
-    from argus_iris.broker import caller_token
+    from vramstoker.broker import caller_token
 
     target = tmp_path / "caller-token"
     real_fdopen = os.fdopen

@@ -50,7 +50,7 @@ class _Tree(HTMLParser):
 def dashboard(tmp_path: Path, script: str, *, modules: tuple[str, ...] = (), **routes: object) -> object:
     """Boot the dashboard against *routes* and return what *script* (the body of an async function) returns.
     *modules* are the page's other modules to load after app.js (``bench.js``)."""
-    ui = resources.files("argus_iris") / "ui"
+    ui = resources.files("vramstoker") / "ui"
     for name in ("app.js", "token.js", *modules):
         (tmp_path / name).write_text((ui / name).read_text(encoding="utf-8"), encoding="utf-8")
     (tmp_path / "package.json").write_text('{"type": "module"}', encoding="utf-8")
@@ -68,7 +68,7 @@ def dashboard(tmp_path: Path, script: str, *, modules: tuple[str, ...] = (), **r
             "registry": {"tenants": [], "nodes": []},
         }
         | routes,
-        "session": {"iris-broker-token": "c", "iris-operator-token": "o"},
+        "session": {"vramstoker-broker-token": "c", "vramstoker-operator-token": "o"},
         "script": script,
     }
     done = subprocess.run(
@@ -205,11 +205,11 @@ def test_what_a_tooltip_says_is_also_a_line_for_touch_screens(tmp_path: Path) ->
     )
     assert out == [
         "restart once idle 60s",
-        "busy: iris never interrupts work",
+        "busy: vramstoker never interrupts work",
         "running / pending",
         "starts comfyui if it is down, then calls /system_stats",
     ]
-    css = (resources.files("argus_iris") / "ui" / "app.css").read_text(encoding="utf-8")
+    css = (resources.files("vramstoker") / "ui" / "app.css").read_text(encoding="utf-8")
     assert "@media (hover: none), (pointer: coarse) {\n  .svc-err.touch-hint { display: block;" in css
 
 
@@ -232,10 +232,10 @@ def test_the_other_tooltips_are_also_lines_for_touch_screens(tmp_path: Path) -> 
     )
     hints, mode, report, report_hidden = out
     assert "tenant argus-echo: its own leases count this memory as theirs" in hints
-    assert any("iris cannot evict" in h for h in hints)
+    assert any("vramstoker cannot evict" in h for h in hints)
     assert "fits · 2.0 GB admissible at grant" in hints, "the caller is already printed under the tenant"
     assert mode == "admission enforced: leases queue, spill and evict"
-    assert report.startswith("report-only: IRIS_REPORT_ONLY is set") and not report_hidden
+    assert report.startswith("report-only: VRAMSTOKER_REPORT_ONLY is set") and not report_hidden
 
 
 def test_what_is_loaded_reads_busy_or_idle_and_an_unreachable_agent_is_not_an_empty_gpu(tmp_path: Path) -> None:
@@ -309,7 +309,7 @@ def test_a_card_leaves_out_empty_values_and_says_a_buttons_hint_once_per_table(t
         """,
     )
     assert out == [["Model", "Idle"] * 2, ["svc-err touch-hint", "svc-err touch-hint said"]]
-    css = (resources.files("argus_iris") / "ui" / "app.css").read_text(encoding="utf-8")
+    css = (resources.files("vramstoker") / "ui" / "app.css").read_text(encoding="utf-8")
     assert ".svc-err.touch-hint.said { position: absolute;" in css and "td[data-empty] { display: none; }" in css
 
 
@@ -521,7 +521,7 @@ def test_inner_html_parses_elements_and_template_content_and_serializes_back(tmp
         };
         """,
     )
-    assert out["codes"] == ["ARGUS_GPU_BROKER_TOKEN", "argus-iris token"]
+    assert out["codes"] == ["ARGUS_GPU_BROKER_TOKEN", "vramstoker token"]
     assert "<code>" not in out["helpText"]
     assert "ARGUS_GPU_BROKER_TOKEN" in out["helpText"]
     assert "<code>ARGUS_GPU_BROKER_TOKEN</code>" in out["helpHtml"]

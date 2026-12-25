@@ -2,9 +2,9 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 
-from argus_iris.agent.nvml import RawProcess, Sample
-from argus_iris.agent.tracker import ProcessTracker
-from argus_iris.models import GpuInfo
+from vramstoker.agent.nvml import RawProcess, Sample
+from vramstoker.agent.tracker import ProcessTracker
+from vramstoker.models import GpuInfo
 
 WALL = datetime(2026, 11, 15, tzinfo=UTC)
 

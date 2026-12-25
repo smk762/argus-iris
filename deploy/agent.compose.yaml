@@ -1,10 +1,10 @@
-# iris-agent: one per GPU host. `docker compose -f deploy/agent.compose.yaml up -d`
+# vramstoker-agent: one per GPU host. `docker compose -f deploy/agent.compose.yaml up -d`
 services:
-  iris-agent:
-    image: ghcr.io/smk762/argus-iris:${IRIS_TAG:-latest}
+  vramstoker-agent:
+    image: ghcr.io/smk762/vramstoker:${VRAMSTOKER_TAG:-latest}
     build: ..                     # `docker compose build`: the repo root (hatch-vcs needs its .git)
-    container_name: iris-agent
-    command: ["argus-iris", "agent"]
+    container_name: vramstoker-agent
+    command: ["vramstoker", "agent"]
     # The image runs as uid 8120; the agent needs the Docker socket, whose group differs from host to host. Holding the
     # socket makes it root-equivalent anyway (CLAUDE.md), so it runs as root rather than asking each host for a gid.
     user: root
@@ -16,8 +16,8 @@ services:
     security_opt: ["no-new-privileges:true"]
     # Listed in the broker's service directory under its own name, with the health it serves (argus-cortex#212).
     labels:
-      argus.peer: iris-agent
-      argus.service: argus-iris
+      argus.peer: vramstoker-agent
+      argus.service: vramstoker
       argus.health: /health
       argus.port: "9110"
     runtime: nvidia
@@ -29,32 +29,32 @@ services:
       - "${HOST_IP:-127.0.0.1}:9110:9110"
     # Its own network: when compose.yaml runs the broker alongside, the broker still reaches it at the host's LAN
     # address like every other node's agent (Docker does not hairpin a published port back into the same bridge).
-    networks: [iris-agent]
+    networks: [vramstoker-agent]
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock   # container inspect + allow-listed start/stop/restart
       - /sys/fs/cgroup:/sys/fs/cgroup:ro            # per-container anonymous memory
       # The agent token (ADR-0029): one file, `token`, owned by root, mode 600, in a directory of its own. Never in
       # `environment:`, where `docker inspect` would show it. The directory is mounted, not the file, so a replaced
       # file is the one read at the next start, and a host without it still starts, with container actions off.
-      - ${IRIS_AGENT_SECRETS_DIR:-/etc/argus/iris-agent}:/etc/argus/iris-agent:ro
+      - ${VRAMSTOKER_AGENT_SECRETS_DIR:-/etc/vramstoker-agent}:/etc/vramstoker-agent:ro
     environment:
-      # DNS names iris also answers to, besides IP addresses, localhost and private names (SECURITY.md).
-      IRIS_ALLOWED_HOSTS: ${IRIS_ALLOWED_HOSTS:-}
+      # DNS names vramstoker also answers to, besides IP addresses, localhost and private names (SECURITY.md).
+      VRAMSTOKER_ALLOWED_HOSTS: ${VRAMSTOKER_ALLOWED_HOSTS:-}
       NVIDIA_VISIBLE_DEVICES: all
       NVIDIA_DRIVER_CAPABILITIES: utility,compute
-      ARGUS_PEER: iris-agent      # the argus.peer label above, repeated for /health
-      IRIS_AGENT_NODE: ${IRIS_AGENT_NODE:?a short name for this host's GPU}
-      IRIS_AGENT_POLL_S: ${IRIS_AGENT_POLL_S:-5}
+      ARGUS_PEER: vramstoker-agent      # the argus.peer label above, repeated for /health
+      VRAMSTOKER_AGENT_NODE: ${VRAMSTOKER_AGENT_NODE:?a short name for this host's GPU}
+      VRAMSTOKER_AGENT_POLL_S: ${VRAMSTOKER_AGENT_POLL_S:-5}
       # Where the broker→agent token is. No file there disables container actions entirely.
-      IRIS_AGENT_TOKEN_FILE: /etc/argus/iris-agent/token
+      VRAMSTOKER_AGENT_TOKEN_FILE: /etc/vramstoker-agent/token
       # The only containers the broker may start/stop/restart on this host, e.g. comfyui.
-      IRIS_AGENT_CONTAINERS: ${IRIS_AGENT_CONTAINERS:-}
-      # Also containers labelled argus.iris.manage=true (in their own compose file on this host). Off unless set to 1.
-      IRIS_AGENT_MANAGE_LABEL: ${IRIS_AGENT_MANAGE_LABEL:-}
+      VRAMSTOKER_AGENT_CONTAINERS: ${VRAMSTOKER_AGENT_CONTAINERS:-}
+      # Also containers labelled vramstoker.manage=true (in their own compose file on this host). Off unless set to 1.
+      VRAMSTOKER_AGENT_MANAGE_LABEL: ${VRAMSTOKER_AGENT_MANAGE_LABEL:-}
       # Announce this node to the broker, so a new GPU host needs no broker config. Needs the agent token (the
-      # broker checks it). IRIS_AGENT_URL only when the broker cannot reach this agent at the address it calls from.
-      IRIS_BROKER_URL: ${IRIS_BROKER_URL:-}
-      IRIS_AGENT_URL: ${IRIS_AGENT_URL:-}
+      # broker checks it). VRAMSTOKER_AGENT_URL only when the broker cannot reach this agent at the address it calls from.
+      VRAMSTOKER_BROKER_URL: ${VRAMSTOKER_BROKER_URL:-}
+      VRAMSTOKER_AGENT_URL: ${VRAMSTOKER_AGENT_URL:-}
 
 networks:
-  iris-agent: {}
+  vramstoker-agent: {}

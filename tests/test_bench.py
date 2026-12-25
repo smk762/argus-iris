@@ -12,15 +12,15 @@ import pytest
 from fastapi.testclient import TestClient
 from typer.testing import CliRunner
 
-from argus_iris import bench
-from argus_iris.bench import BenchRequest, run_bench, targets
-from argus_iris.broker.config import BrokerConfig
-from argus_iris.broker.state import Broker
-from argus_iris.cli import app as cli
-from argus_iris.models import MIB, GpuInfo, NodeLedger, NodeState, Resident, ResidentSource, ServiceState
-from argus_iris.server.app import create_app
+from vramstoker import bench
+from vramstoker.bench import BenchRequest, run_bench, targets
+from vramstoker.broker.config import BrokerConfig
+from vramstoker.broker.state import Broker
+from vramstoker.cli import app as cli
+from vramstoker.models import MIB, GpuInfo, NodeLedger, NodeState, Resident, ResidentSource, ServiceState
+from vramstoker.server.app import create_app
 
-TOKEN = "IRIS_TEST_BENCH_CALLER"
+TOKEN = "VRAMSTOKER_TEST_BENCH_CALLER"
 MODEL = "qwen3:8b"
 CONFIG = {
     "caller_token_env": TOKEN,
@@ -233,7 +233,7 @@ async def test_asked_to_yield_it_stops_at_the_next_run_and_releases(monkeypatch)
         return httpx.Response(200, content=json.dumps(done) + "\n")
 
     async with (
-        httpx.AsyncClient(transport=httpx.MockTransport(broker), base_url="http://iris") as link,
+        httpx.AsyncClient(transport=httpx.MockTransport(broker), base_url="http://vramstoker") as link,
         httpx.AsyncClient(transport=httpx.MockTransport(ollama)) as service,
     ):
         report = await run_bench(link, service, BenchRequest(service="ollama", model=MODEL))
@@ -262,7 +262,7 @@ async def test_a_grant_on_another_service_gets_no_work_and_no_token() -> None:
         return httpx.Response(200, json={"models": [], "version": "0.9.1"})
 
     async with (
-        httpx.AsyncClient(transport=httpx.MockTransport(broker), base_url="http://iris") as link,
+        httpx.AsyncClient(transport=httpx.MockTransport(broker), base_url="http://vramstoker") as link,
         httpx.AsyncClient(transport=httpx.MockTransport(ollama)) as service,
     ):
         with pytest.raises(bench.BenchError, match="another service"):
@@ -282,9 +282,9 @@ def test_starting_a_benchmark_needs_the_caller_token_and_a_broker_that_acts(monk
         assert client.post("/bench", json=body).status_code == 401
         assert client.post("/bench", json=body, headers={"Authorization": "Bearer wrong"}).status_code == 401
         assert client.post("/bench", json={"service": "nope", "model": MODEL}, headers=AUTH).status_code == 404
-        monkeypatch.setenv("IRIS_REPORT_ONLY", "1")
+        monkeypatch.setenv("VRAMSTOKER_REPORT_ONLY", "1")
         assert client.post("/bench", json=body, headers=AUTH).status_code == 403
-        monkeypatch.delenv("IRIS_REPORT_ONLY")
+        monkeypatch.delenv("VRAMSTOKER_REPORT_ONLY")
         monkeypatch.delenv(TOKEN)
         assert client.post("/bench", json=body, headers=AUTH).status_code == 403
         # Reading what can be benchmarked changes nothing and needs no token.

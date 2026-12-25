@@ -14,10 +14,10 @@ from argus_cortex.gpu_wire import IN_PROCESS, PRIORITY_CLASSES, LeaseRelease, Le
 from hypothesis import example, given, settings
 from hypothesis import strategies as st
 
-from argus_iris.broker.config import BrokerConfig
-from argus_iris.broker.leases import AGING_S, Candidate, LeaseBook, LeaseRecord, _fit, _need, _own_credit
-from argus_iris.broker.policy import Policy
-from argus_iris.models import GpuInfo, NodeLedger, NodeState, Resident, ResidentSource
+from vramstoker.broker.config import BrokerConfig
+from vramstoker.broker.leases import AGING_S, Candidate, LeaseBook, LeaseRecord, _fit, _need, _own_credit
+from vramstoker.broker.policy import Policy
+from vramstoker.models import GpuInfo, NodeLedger, NodeState, Resident, ResidentSource
 
 NOW = datetime(2026, 11, 16, 12, tzinfo=UTC)
 NODE = "n1"

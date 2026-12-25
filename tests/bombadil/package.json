@@ -1,7 +1,7 @@
 {
-  "name": "iris-ui-properties",
+  "name": "vramstoker-ui-properties",
   "private": true,
-  "description": "Bombadil property tests for the iris dashboard (#110)",
+  "description": "Bombadil property tests for the vramstoker dashboard (#110)",
   "scripts": {
     "test": "./run.sh"
   },

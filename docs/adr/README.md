@@ -1,14 +1,14 @@
 # Architecture decision records
 
-argus-iris's own decisions, one per file, in the MADR format that
+argus-vramstoker's own decisions, one per file, in the MADR format that
 [cortex ADR-0001](https://github.com/smk762/argus-cortex/blob/dev/docs/adr/0001-record-architecture-decisions.md) sets
 out. Suite-wide decisions live in [argus-cortex's `docs/adr/`](https://github.com/smk762/argus-cortex/tree/dev/docs/adr);
-iris's records build on these:
+vramstoker's records build on these:
 
 - [cortex ADR-0002](https://github.com/smk762/argus-cortex/blob/dev/docs/adr/0002-share-code-through-cortex-and-talk-over-http.md):
   share code through argus-cortex; talk across repos over HTTP. The lease and tenant-manifest wire models are cortex's.
 - [cortex ADR-0004](https://github.com/smk762/argus-cortex/blob/dev/docs/adr/0004-share-the-gpu-through-one-lease-contract.md):
-  share the GPU through one lease contract. iris is the broker behind it.
+  share the GPU through one lease contract. vramstoker is the broker behind it.
 - [cortex ADR-0005](https://github.com/smk762/argus-cortex/blob/dev/docs/adr/0005-dev-is-the-default-branch-main-only-takes-releases.md):
   `dev` is the default branch; `main` only takes releases.
 - [cortex ADR-0009](https://github.com/smk762/argus-cortex/blob/dev/docs/adr/0009-containers-read-a-root-owned-group-readable-suite-file.md):
@@ -17,6 +17,10 @@ iris's records build on these:
 Start a new record from [`0000-template.md`](0000-template.md) with the next free number, and add it to this table. An
 accepted ADR is never edited: a change of mind is a new ADR that supersedes it, and only the old one's `status` and
 `superseded-by` change.
+
+The project was called argus-iris until [ADR-0033](0033-rename-to-vramstoker-and-keep-reading-the-old-names.md).
+Records 0001 to 0032 say `iris`, `IRIS_*` and `src/argus_iris/` where the tree now says `vramstoker`, `VRAMSTOKER_*`
+and `src/vramstoker/`; they are left as accepted.
 
 The records below were backfilled from `CLAUDE.md`, `DESIGN.md` and merged PRs (#83), and accepted by smk762.
 
@@ -54,5 +58,6 @@ The records below were backfilled from `CLAUDE.md`, `DESIGN.md` and merged PRs (
 | [0030](0030-a-policy-window-never-raises-a-lease-above-its-class-ceiling.md) | A policy window sets a lease's class, never above the ceiling its manifest or `unregistered_priority_ceiling` gives | accepted | 2026-12-22 |
 | [0031](0031-put-a-vllm-or-sglang-to-sleep-only-where-asked-and-wake-it-for-a-lease.md) | A vLLM or SGLang is put to sleep only with `evict_by: sleep`, and woken before a lease on it is reported granted | accepted | 2026-12-22 |
 | [0032](0032-a-benchmark-is-a-caller-that-takes-a-lease.md) | A benchmark is a caller that takes a lease, and the broker hosts one only when asked | accepted | 2026-12-25 |
+| [0033](0033-rename-to-vramstoker-and-keep-reading-the-old-names.md) | The project is vramstoker; the names it had as argus-iris are still read | accepted | 2026-12-25 |
 
 `0000-template.md` is cortex's template, not a decision; its link to ADR-0001 points at cortex's record.

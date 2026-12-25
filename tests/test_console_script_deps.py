@@ -13,9 +13,9 @@ ROOT = Path(__file__).parents[1]
 
 def test_console_script_dependencies_are_installed_by_default() -> None:
     project = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]
-    # A plain `pip install argus-iris` still installs this command. Its target imports typer
+    # A plain `pip install vramstoker` still installs this command. Its target imports typer
     # at load, and Typer renders help with rich; both have to be core dependencies, not only
     # the cli extra, or first use fails with ImportError.
-    assert project["scripts"]["argus-iris"] == "argus_iris.cli:app"
+    assert project["scripts"]["vramstoker"] == "vramstoker.cli:app"
     core = {canonicalize_name(Requirement(req).name) for req in project["dependencies"]}
     assert {"typer", "rich"} <= core

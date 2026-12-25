@@ -8,11 +8,11 @@ build/
 .ruff_cache/
 .hypothesis/
 # hatch-vcs writes this at build time (version derived from git tags)
-src/argus_iris/_version.py
+src/vramstoker/_version.py
 
 # Local secrets (see deploy/.env.example)
 .env
-deploy/iris.yaml
+deploy/vramstoker.yaml
 deploy/policy.yaml
 .env.*
 !.env.example

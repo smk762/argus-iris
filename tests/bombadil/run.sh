@@ -41,7 +41,7 @@ run() {
   echo "== $mode: $url ($time_limit)"
   # shellcheck disable=SC2086 # BOMBADIL_ARGS is a list of flags
   "$bombadil" browser test --headless --exit-on-violation --time-limit "$time_limit" \
-    --output-path "$here/out/$mode" --output-path-overwrite --cookie "iris-fixture=$mode" ${BOMBADIL_ARGS:-} \
+    --output-path "$here/out/$mode" --output-path-overwrite --cookie "vramstoker-fixture=$mode" ${BOMBADIL_ARGS:-} \
     "$url" dashboard.spec.ts || status=$?
   kill "$server" 2>/dev/null || true
   wait "$server" 2>/dev/null || true

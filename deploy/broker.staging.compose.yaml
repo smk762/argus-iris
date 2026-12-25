@@ -1,15 +1,15 @@
-# argus-iris staging broker (#65): a second broker beside production, on the same host and GPUs, that reports and never
+# vramstoker staging broker (#65): a second broker beside production, on the same host and GPUs, that reports and never
 # acts. Optional: a single broker needs none of this.
-#   IRIS_CONFIG_FILE=… IRIS_POLICY_FILE=… docker compose -p argus-iris-staging -f deploy/broker.staging.compose.yaml up -d
-# If your agents have IRIS_AGENT_TOKEN, set IRIS_AGENT_READ_TOKEN first (deploy/.env.example).
+#   VRAMSTOKER_CONFIG_FILE=… VRAMSTOKER_POLICY_FILE=… docker compose -p vramstoker-staging -f deploy/broker.staging.compose.yaml up -d
+# If your agents have VRAMSTOKER_AGENT_TOKEN, set VRAMSTOKER_AGENT_READ_TOKEN first (deploy/.env.example).
 #
 # What keeps it harmless, and why each is needed:
-# - IRIS_REPORT_ONLY=1: every policy rule unenforced and admission observe, whatever the files say. Enforced rules act
+# - VRAMSTOKER_REPORT_ONLY=1: every policy rule unenforced and admission observe, whatever the files say. Enforced rules act
 #   through the adapters (Ollama keep_alive, argus-http evict/warm), not the agent token.
-# - No token that can change anything: no IRIS_AGENT_TOKEN (no container start/stop), no ARGUS_GPU_BROKER_TOKEN (lease,
-#   tenant, warm and evict routes closed, ADR-0013), no service tokens. It gets IRIS_AGENT_READ_TOKEN only, which reads
+# - No token that can change anything: no VRAMSTOKER_AGENT_TOKEN (no container start/stop), no ARGUS_GPU_BROKER_TOKEN (lease,
+#   tenant, warm and evict routes closed, ADR-0013), no service tokens. It gets VRAMSTOKER_AGENT_READ_TOKEN only, which reads
 #   agents' /snapshot (ADR-0024).
-# - No argus.peer label: production's directory would otherwise list it as a second `iris`.
+# - No argus.peer label: production's directory would otherwise list it as a second `vramstoker`.
 # - Its own container name, port and state volume, so it never replaces or shares production's.
 # - Loopback only. Reads are open (no service tokens), so the port is 127.0.0.1 and does not follow HOST_IP.
 #   A LAN or 0.0.0.0 bind would publish the inventory, leases and config.
@@ -18,10 +18,10 @@
 # A deploy check that looks only at the version, report_only and the agents passes. Staging catches a bad image, config or
 # policy; it says nothing about whether the service adapters work.
 services:
-  argus-iris-staging:
-    image: ghcr.io/smk762/argus-iris:${IRIS_TAG:?the release being staged}
-    container_name: argus-iris-staging
-    command: ["argus-iris", "serve"]
+  vramstoker-staging:
+    image: ghcr.io/smk762/vramstoker:${VRAMSTOKER_TAG:?the release being staged}
+    container_name: vramstoker-staging
+    command: ["vramstoker", "serve"]
     restart: unless-stopped
     # The broker writes its state volume and nothing else, and needs no capability.
     read_only: true
@@ -29,20 +29,20 @@ services:
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     ports:
-      - "127.0.0.1:${IRIS_STAGING_PORT:-8121}:8120"
+      - "127.0.0.1:${VRAMSTOKER_STAGING_PORT:-8121}:8120"
     volumes:
-      - ${IRIS_CONFIG_FILE:?rendered broker config}:/etc/argus-iris/iris.yaml:ro
-      - ${IRIS_POLICY_FILE:?rendered policy}:/etc/argus-iris/policy.yaml:ro
-      - iris-staging-state:/var/lib/argus-iris
+      - ${VRAMSTOKER_CONFIG_FILE:?rendered broker config}:/etc/vramstoker/vramstoker.yaml:ro
+      - ${VRAMSTOKER_POLICY_FILE:?rendered policy}:/etc/vramstoker/policy.yaml:ro
+      - vramstoker-staging-state:/var/lib/vramstoker
     environment:
-      IRIS_CONFIG: /etc/argus-iris/iris.yaml
-      IRIS_POLICY: /etc/argus-iris/policy.yaml
-      IRIS_STATE_DIR: /var/lib/argus-iris
-      IRIS_REPORT_ONLY: "1"
-      IRIS_AGENT_READ_TOKEN: ${IRIS_AGENT_READ_TOKEN:-}
-      IRIS_ALLOWED_HOSTS: ${IRIS_ALLOWED_HOSTS:-}
-      ARGUS_PEER: iris-staging
+      VRAMSTOKER_CONFIG: /etc/vramstoker/vramstoker.yaml
+      VRAMSTOKER_POLICY: /etc/vramstoker/policy.yaml
+      VRAMSTOKER_STATE_DIR: /var/lib/vramstoker
+      VRAMSTOKER_REPORT_ONLY: "1"
+      VRAMSTOKER_AGENT_READ_TOKEN: ${VRAMSTOKER_AGENT_READ_TOKEN:-}
+      VRAMSTOKER_ALLOWED_HOSTS: ${VRAMSTOKER_ALLOWED_HOSTS:-}
+      ARGUS_PEER: vramstoker-staging
       ARGUS_ENV_FILE: "off"     # never the suite file: it holds production's tokens
 
 volumes:
-  iris-staging-state: {}
+  vramstoker-staging-state: {}

@@ -10,7 +10,7 @@ labelled peers fill the Suite tab, an operator has added a service, and leases a
 Modes, for the specs that need a broker in that state:
   full         caller and operator tokens set (CALLER_TOKEN, OPERATOR_TOKEN below; the spec signs in with them)
   locked       neither token set: every write is closed (ADR-0013)
-  report-only  tokens set and IRIS_REPORT_ONLY=1: warm and evict refused
+  report-only  tokens set and VRAMSTOKER_REPORT_ONLY=1: warm and evict refused
 
 The port is picked by the OS and bound before the URL is announced, as in argus-herald's fixture.
 """
@@ -115,7 +115,7 @@ class World:
         self.running = {"ollama", "comfyui", "whisper", "argus-echo-xtts", "immich-ml", "grafana"}
 
     def snapshot(self, node: str) -> dict:
-        from argus_iris.models import (
+        from vramstoker.models import (
             ContainerEntry,
             ContainerMemory,
             GpuInfo,
@@ -139,7 +139,7 @@ class World:
             for i, n in enumerate(names)
             if self.vram[n] and n in self.running
         ]
-        if node == "rtx4060":  # a host process: no container, nothing iris can evict
+        if node == "rtx4060":  # a host process: no container, nothing vramstoker can evict
             procs.append(GpuProcess(pid=4242, gpu=0, vram_mb=310, first_seen=NOW - timedelta(days=2), idle_s=9000))
         total = 24576 if node == "rtx3090" else 8188
         used = sum(p.vram_mb for p in procs) + 420  # CUDA contexts nobody accounts for
@@ -266,7 +266,7 @@ async def fake_probe(url: str, client: httpx.AsyncClient, *, timeout_s: float = 
     """The Manage tab's probe, without DNS or sockets: the world's hosts answer, anything else does not resolve."""
     from urllib.parse import urlsplit
 
-    from argus_iris.broker.probe import ProbeResult, Step
+    from vramstoker.broker.probe import ProbeResult, Step
 
     out = ProbeResult(url=url, ok=False, steps=[], in_container=False)
     try:
@@ -293,10 +293,10 @@ async def seed(app) -> None:  # noqa: ANN001
     routes a real client would call."""
     caller = {"Authorization": f"Bearer {CALLER_TOKEN}"}
     transport = httpx.ASGITransport(app=app)
-    async with httpx.AsyncClient(transport=transport, base_url="http://iris") as c:
+    async with httpx.AsyncClient(transport=transport, base_url="http://vramstoker") as c:
         token = os.environ.pop("ARGUS_GPU_BROKER_TOKEN", None)
-        op = os.environ.pop("IRIS_OPERATOR_TOKEN", None)
-        os.environ["ARGUS_GPU_BROKER_TOKEN"], os.environ["IRIS_OPERATOR_TOKEN"] = CALLER_TOKEN, OPERATOR_TOKEN
+        op = os.environ.pop("VRAMSTOKER_OPERATOR_TOKEN", None)
+        os.environ["ARGUS_GPU_BROKER_TOKEN"], os.environ["VRAMSTOKER_OPERATOR_TOKEN"] = CALLER_TOKEN, OPERATOR_TOKEN
         try:
             ok = [
                 await c.post("/tenants", json=TENANT, headers=caller),
@@ -369,18 +369,18 @@ async def seed(app) -> None:  # noqa: ANN001
             if refused.status_code != 409:
                 raise RuntimeError(f"seed: a second address for a held node -> {refused.status_code} {refused.text}")
         finally:
-            del os.environ["ARGUS_GPU_BROKER_TOKEN"], os.environ["IRIS_OPERATOR_TOKEN"]
+            del os.environ["ARGUS_GPU_BROKER_TOKEN"], os.environ["VRAMSTOKER_OPERATOR_TOKEN"]
             if token is not None:
                 os.environ["ARGUS_GPU_BROKER_TOKEN"] = token
             if op is not None:
-                os.environ["IRIS_OPERATOR_TOKEN"] = op
+                os.environ["VRAMSTOKER_OPERATOR_TOKEN"] = op
 
 
 async def heartbeat(app) -> None:  # noqa: ANN001
     """Keep the seeded leases alive for as long as Bombadil explores."""
     caller = {"Authorization": f"Bearer {CALLER_TOKEN}"}
     transport = httpx.ASGITransport(app=app)
-    async with httpx.AsyncClient(transport=transport, base_url="http://iris") as c:
+    async with httpx.AsyncClient(transport=transport, base_url="http://vramstoker") as c:
         while True:
             await asyncio.sleep(20)
             for rec in app.state.broker.leases.active():
@@ -408,26 +408,26 @@ async def main() -> int:
     parser.add_argument("--ready-file", help="Write the dashboard's URL here once listening")
     args = parser.parse_args()
 
-    root = Path(tempfile.mkdtemp(prefix="iris-bombadil-"))
+    root = Path(tempfile.mkdtemp(prefix="vramstoker-bombadil-"))
     try:
         # Only this process's environment: never a suite file, never a real token.
         for name in list(os.environ):
-            if name.startswith(("ARGUS_", "IRIS_")):
+            if name.startswith(("ARGUS_", "VRAMSTOKER_")):
                 del os.environ[name]
         os.environ["ARGUS_ENV_FILE"] = "off"
-        os.environ["IRIS_AGENT_TOKEN"] = AGENT_TOKEN
+        os.environ["VRAMSTOKER_AGENT_TOKEN"] = AGENT_TOKEN
         if args.mode != "locked":
             os.environ["ARGUS_GPU_BROKER_TOKEN"] = CALLER_TOKEN
-            os.environ["IRIS_OPERATOR_TOKEN"] = OPERATOR_TOKEN
+            os.environ["VRAMSTOKER_OPERATOR_TOKEN"] = OPERATOR_TOKEN
         if args.mode == "report-only":
-            os.environ["IRIS_REPORT_ONLY"] = "1"
+            os.environ["VRAMSTOKER_REPORT_ONLY"] = "1"
 
         import uvicorn
 
-        import argus_iris.server.app as server
-        from argus_iris.broker.config import BrokerConfig
-        from argus_iris.broker.policy import Policy
-        from argus_iris.broker.state import Broker
+        import vramstoker.server.app as server
+        from vramstoker.broker.config import BrokerConfig
+        from vramstoker.broker.policy import Policy
+        from vramstoker.broker.state import Broker
 
         server.probe = fake_probe
         world = World()

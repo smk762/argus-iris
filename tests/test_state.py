@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-from argus_iris.broker.adapters import ServiceReading
-from argus_iris.broker.adapters.base import ModelReading
-from argus_iris.broker.config import ServiceConfig
-from argus_iris.broker.state import _service_residents
+from vramstoker.broker.adapters import ServiceReading
+from vramstoker.broker.adapters.base import ModelReading
+from vramstoker.broker.config import ServiceConfig
+from vramstoker.broker.state import _service_residents
 
 
 def test_a_busy_ollama_marks_every_model_busy() -> None:
@@ -21,9 +21,9 @@ async def test_cancelled_eviction_task_does_not_call_evictions_done(monkeypatch)
     import asyncio
     from unittest.mock import MagicMock
 
-    from argus_iris.broker import actions
-    from argus_iris.broker.config import BrokerConfig
-    from argus_iris.broker.state import Broker
+    from vramstoker.broker import actions
+    from vramstoker.broker.config import BrokerConfig
+    from vramstoker.broker.state import Broker
 
     broker = Broker(BrokerConfig.model_validate({"nodes": {"rtx4060": {"agent_url": "http://192.0.2.1:9110"}}}))
     broker.leases.evictions_done = MagicMock()
@@ -48,9 +48,9 @@ async def test_unconfirmed_stop_eviction_is_still_recorded_in_stopped(monkeypatc
     import asyncio
     from unittest.mock import MagicMock
 
-    from argus_iris.broker import actions
-    from argus_iris.broker.config import BrokerConfig
-    from argus_iris.broker.state import Broker
+    from vramstoker.broker import actions
+    from vramstoker.broker.config import BrokerConfig
+    from vramstoker.broker.state import Broker
 
     broker = Broker(BrokerConfig.model_validate({"nodes": {"rtx4060": {"agent_url": "http://192.0.2.1:9110"}}}))
     broker.leases.evictions_done = MagicMock()

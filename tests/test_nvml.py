@@ -5,7 +5,7 @@ from __future__ import annotations
 import sys
 import types
 
-from argus_iris.agent.nvml import NvmlSampler
+from vramstoker.agent.nvml import NvmlSampler
 
 
 class _NVMLError(Exception):

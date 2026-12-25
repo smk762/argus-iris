@@ -1,4 +1,4 @@
-# argus-iris design
+# vramstoker design
 
 Written before the code (2026-11-15) and kept up to date since. What is built, and what is still a plan:
 
@@ -25,9 +25,9 @@ Three GPUs are shared by the Argus services and by software outside the suite. T
   that stops ComfyUI, MisoTTS's `MISO_KEEP_ALIVE_GPU`, agent-composer's per-request `keep_alive=15m`, lens's `ARGUS_IDLE_UNLOAD_S`.
 - The only OOM handling is lens's backoff retry.
 
-argus-iris is one broker that decides **whether** a GPU job may start now, **on which node**, and **what has to be
+vramstoker is one broker that decides **whether** a GPU job may start now, **on which node**, and **what has to be
 unloaded first**. It does not run the work. The work stays in ComfyUI, Ollama, a2f and in-process models; callers ask
-iris first and release when done.
+vramstoker first and release when done.
 
 ## Nodes
 
@@ -37,23 +37,23 @@ iris first and release when done.
 | rtx4060 | RTX 4060 | 8 GB | Ollama primary | Ollama, speech and embedding services |
 | gtx1070 | GTX 1070 Ti (sm_61, no bf16) | 8 GB | Ollama overflow | Ollama |
 
-Host clocks can be in different timezones. Iris stores and compares all times in UTC, and every
+Host clocks can be in different timezones. Vramstoker stores and compares all times in UTC, and every
 schedule window names its timezone explicitly.
 
 ## Why not Taskiq
 
-A task queue answers "which worker runs this task". Iris answers "may this run now, where, and what must be evicted
+A task queue answers "which worker runs this task". Vramstoker answers "may this run now, where, and what must be evicted
 first". ComfyUI and Ollama are not Taskiq workers, Taskiq's Redis brokers have no real priority, and its scheduler only
-submits on a cron. The admission logic would be written by hand either way, so iris keeps a small purpose-built
+submits on a cron. The admission logic would be written by hand either way, so vramstoker keeps a small purpose-built
 scheduler and uses `croniter` for windows. No Redis.
 
 ## Concepts
 
 - **Node**: one GPU on one host. Described by VRAM, compute capability, bf16 support, and the services that run on it.
-  Each has a reserved amount for things iris does not manage (for example rtx3090's desktop display).
+  Each has a reserved amount for things vramstoker does not manage (for example rtx3090's desktop display).
 - **Resident**: a model held in VRAM by a service: a ComfyUI checkpoint, an Ollama model, the a2f engine, a lens
   captioner. Read and evicted through an **adapter**.
-- **Tenant**: a service that uses a GPU. **Managed** tenants take leases; **observed** tenants do not, but iris sees
+- **Tenant**: a service that uses a GPU. **Managed** tenants take leases; **observed** tenants do not, but vramstoker sees
   their VRAM through the node agent and evicts them through adapters.
 - **Lease**: permission to use VRAM on a node for a while. Fields: tenant, kind, target, VRAM (MB), priority class,
   preemptible, TTL with heartbeat, optional `not_before` and `deadline`. A grant names the node and, for service
@@ -65,14 +65,14 @@ scheduler and uses `croniter` for windows. No Redis.
  callers (cortex BrokerCoordinator)            dashboard          Prometheus
         │  POST /leases, heartbeat, release          │ /events SSE       │ /metrics
         ▼                                            ▼                   ▼
- ┌──────────────────────────── argus-iris broker (:8120) ─────────────────────────┐
+ ┌──────────────────────────── vramstoker broker (:8120) ─────────────────────────┐
  │ registry (tenant manifests)   scheduler (classes, aging, affinity, backfill)    │
  │ ledger per node               policy (windows, keepalive, idle-kill)            │
  │ adapters: comfyui · ollama · llama-cpp · vllm · sglang · argus-http · external                  │
  │ history: SQLite (WAL) on a volume (planned)                                     │
  └──────────────┬──────────────────────────┬──────────────────────────┬────────────┘
                 │ GET /snapshot            │                          │
-        iris-agent @ rtx3090      iris-agent @ rtx4060        iris-agent @ gtx1070
+        vramstoker-agent @ rtx3090      vramstoker-agent @ rtx4060        vramstoker-agent @ gtx1070
         NVML + cgroup → service    NVML + cgroup → service    NVML + cgroup → service
         container start/stop       container start/stop       container start/stop
 ```
@@ -86,19 +86,19 @@ A resumed lease is granted without admission, because its work already holds the
 ledger like any other grant. If that puts the node over its total, `admission: enforce` admits nothing new there until
 enough is released.
 
-**Restart grace.** For one heartbeat interval after start-up iris does not know which leases are still running, so it
+**Restart grace.** For one heartbeat interval after start-up vramstoker does not know which leases are still running, so it
 admits only against NVML free memory (no ledger credit) until the interval has passed. Queued requests are lost on a
 restart; the client re-POSTs with the same `request_id`.
 
-**Fail-open is accepted.** When iris is down or unreachable, callers run uncoordinated: the cortex client falls back to
+**Fail-open is accepted.** When vramstoker is down or unreachable, callers run uncoordinated: the cortex client falls back to
 its local coordinator, which for a remote target like ComfyUI gates nothing. darkroom then behaves as it did before
-iris. A client that cannot reach a live iris runs outside the ledger; the NVML free-memory check is the only guard
+vramstoker. A client that cannot reach a live vramstoker runs outside the ledger; the NVML free-memory check is the only guard
 against that. The fail-open guarantee does not hold for auth failures: writes are refused with 403 when the broker has
 no caller token configured, and a caller with a wrong or missing token gets 401/403. Auth misconfiguration is
 explicitly a hard failure and accepted that it stops GPU jobs (raising `BrokerError` in the caller rather than
 falling open, ADR-0013).
 
-### Node agent (`iris-agent`)
+### Node agent (`vramstoker-agent`)
 
 Runs on every GPU host, in the same package behind an `[agent]` extra. It reads:
 
@@ -114,14 +114,14 @@ Runs on every GPU host, in the same package behind an `[agent]` extra. It reads:
 - Container actions the broker may ask for: `start`, `stop`, `restart`. Needed because an idle watcher may stop
   ComfyUI after an idle spell and nothing starts it again. Needs the Docker socket (spoken to directly over the Unix
   socket, no Docker SDK), so the agent is root-equivalent on its host:
-  - actions apply only to containers on the agent's own allowlist (`IRIS_AGENT_CONTAINERS`); a manifest POSTed to the
+  - actions apply only to containers on the agent's own allowlist (`VRAMSTOKER_AGENT_CONTAINERS`); a manifest POSTed to the
     broker can never widen it;
   - broker→agent calls carry a token separate from the callers' token;
   - publish the agent port on the monitoring network, or behind a loopback proxy. Not on the open LAN: reaching
     it is host access, and the agent is root-equivalent through the Docker socket;
   - Prometheus scrapes `/metrics` and `/health` only (the metric series). Those need no token. `/snapshot` is not a
     scrape target. Its container inventory and published ports stay behind the broker→agent token (the read token
-    derived from `IRIS_AGENT_TOKEN`, or that token). With no token set, they go only to a caller on the agent's own
+    derived from `VRAMSTOKER_AGENT_TOKEN`, or that token). With no token set, they go only to a caller on the agent's own
     machine that asks over loopback (ADR-0027).
 
 Units: every memory figure on the wire is MiB (NVML bytes / 2^20), named `*_mb` for continuity with existing code.
@@ -145,10 +145,10 @@ takes precedence over the agent's process-level idle time.
 
 **ComfyUI specifics.** `POST /free` unloads every model at once, and stock ComfyUI has no endpoint that lists what is
 loaded, so for eviction ComfyUI is a single resident. The affinity bonus comes from the checkpoint and LoRAs of the last
-job iris granted on it (callers pass them on the lease), not from ComfyUI itself. Warming means `start` through the agent and waiting for `/system_stats`, which is
+job vramstoker granted on it (callers pass them on the lease), not from ComfyUI itself. Warming means `start` through the agent and waiting for `/system_stats`, which is
 what fixes ComfyUI staying down after an idle stop.
 
-**Direct ComfyUI traffic is not gated.** Some clients submit to ComfyUI without a lease, so the comfyui adapter treats a non-empty `/queue` that iris did not grant as unannounced load: it counts ComfyUI's
+**Direct ComfyUI traffic is not gated.** Some clients submit to ComfyUI without a lease, so the comfyui adapter treats a non-empty `/queue` that vramstoker did not grant as unannounced load: it counts ComfyUI's
 measured VRAM in full and never evicts while the queue is busy.
 
 ## Admission and OOM avoidance
@@ -171,7 +171,7 @@ service's resident. So per node the ledger must satisfy:
 A lease whose model is already resident needs only `working_mb` of new room, which is what makes the affinity bonus
 pay off. `headroom` defaults to 512 MiB per node (CUDA context overhead is not in anyone's declared figures).
 
-NVML free memory is checked as well, to catch tenants iris does not know about. When a lease does not fit:
+NVML free memory is checked as well, to catch tenants vramstoker does not know about. When a lease does not fit:
 
 1. Build an eviction plan from residents that are idle, not pinned, not under an active lease, and lower priority than
    the request, least recently used first.
@@ -182,7 +182,7 @@ Unlike the current lease this is a reservation: two admitted leases can never ad
 
 **Learned footprints.** While a lease is active the agent samples the target process's peak VRAM. On a shared server
 (ComfyUI, Ollama) the agent sees the server, not the tenant, so a sample counts only when that lease was the sole
-active lease on the service and the service had no unannounced queue. Iris keeps a p95 per (tenant, kind) and uses it
+active lease on the service and the service had no unannounced queue. Vramstoker keeps a p95 per (tenant, kind) and uses it
 whenever it is larger than the declared figure. That replaces hand-kept tables such as lens's
 `gpu/capacity.py` and curator's `VRAM_MB`, and catches estimates that are wrong.
 
@@ -207,7 +207,7 @@ still goes after a `batch` one.
 
 **Preemption is cooperative.** A CUDA kernel cannot be stopped safely, so the heartbeat response carries
 `yield_requested: true` and the client releases at its next safe point: between atlas tiles, proof seeds, lens batches. A client
-that ignores it is not killed, but from the first `yield_requested` iris stops extending the lease: it ends at
+that ignores it is not killed, but from the first `yield_requested` vramstoker stops extending the lease: it ends at
 `yield_grace_s` (default 120 s) even if heartbeats keep arriving, and the memory is treated as free once NVML confirms
 it.
 
@@ -216,14 +216,14 @@ class on one node, lowest class first, then the youngest grant, and only as many
 footprints, counting what could be evicted once they are gone (shown as "yield + evict"). Where that would not free
 enough, nobody is asked; `realtime` and non-preemptible leases never are. The ask is withdrawn when the waiting request
 goes away or an eviction alone will make room for it; a grace already running carries over to another request that
-takes over the ask at once. It acts only with `admission: enforce` and `preempt_by_priority: true`; otherwise iris logs
+takes over the ask at once. It acts only with `admission: enforce` and `preempt_by_priority: true`; otherwise vramstoker logs
 whom it would ask.
 
 **Liveness.**
 
 - A retried `POST /leases` must not create a second lease. `LeaseRequest.request_id` carries a client-generated id,
   and the broker answers a repeated `(tenant, request_id)` with the lease it already made. It remembers this in memory,
-  so not across a restart. A client that gives up and falls back to its local lease leaves any grant iris made to be
+  so not across a restart. A client that gives up and falls back to its local lease leaves any grant vramstoker made to be
   reclaimed for want of a first heartbeat (below).
 - A queued request stays queued only while its client is polling it (`GET /leases/{id}?wait_s=`). One with no poll for
   about 2 × `wait_s` is dropped, not granted. `GET /leases/{id}` then returns that lease as `expired` while the broker
@@ -238,7 +238,7 @@ whom it would ask.
   job cannot hold the reservation (2026-11-18: a 17 GB proof-eval lease beat for 1h38m with ComfyUI idle, blocking
   an atlas bake). `lease_stall_reclaim` is off by default (ADR-0006). The reclaim
   itself stops no process, but it ends the lease's protection: the waiting lease may then unload the job's model, or
-  stop its container where `evict_by: stop` and an enforced rule allow it. Iris cannot tell a long CPU or I/O phase from
+  stop its container where `evict_by: stop` and an enforced rule allow it. Vramstoker cannot tell a long CPU or I/O phase from
   a stuck client, so before turning it on, have clients with such phases send a `progress` or `stage` that changes at
   least once every `lease_stall_s`, or release the lease for the phase.
 
@@ -255,11 +255,11 @@ whom it would ask.
   target can have a service on several nodes, and the grant's `base_url` says which one to call.
 - `in-process` with constraints: `min_vram_mb`, `bf16`, `min_cc`, or an explicit node for a process pinned to a host.
 
-**Room that never comes back** (#40). Each poll, iris sums what admission can never free on a node: pinned residents
+**Room that never comes back** (#40). Each poll, vramstoker sums what admission can never free on a node: pinned residents
 (a pin that dropped out and is due to be restored included), processes it has no adapter for and no tenant owns,
 externals it may not stop, and the context an unloaded, CPU-parked or failed service keeps. A service whose
 need (the larger of `warm_mb` and the most it has been seen holding; a resident over its `warm_mb` logs `resident_over_warm_mb` once) exceeds what is left beside that is `crowded_out`: on
-`/health` (`crowded_out`), the node's services (`need_mb`, `room_mb`), `iris_service_crowded_out`, the dashboard, and a
+`/health` (`crowded_out`), the node's services (`need_mb`, `room_mb`), `vramstoker_service_crowded_out`, the dashboard, and a
 `service_crowded_out` log naming the biggest holders. It is a report, not an action: the operator moves a pin, adds a
 node for the target (`serves`), or lets `restart_residual_mb` return a residue.
 
@@ -294,8 +294,8 @@ residents:                         # first matching rule wins
     idle_kill: 30m                 # replaces COMFYUI_IDLE_TIMEOUT_SECONDS
 ```
 
-- **keepalive**: a resident is pinned during its window. For Ollama, iris refreshes `keep_alive` before it expires.
-- **idle_kill**: time since the resident was last used, after which iris evicts it. That is its last lease, or, for
+- **keepalive**: a resident is pinned during its window. For Ollama, vramstoker refreshes `keep_alive` before it expires.
+- **idle_kill**: time since the resident was last used, after which vramstoker evicts it. That is its last lease, or, for
   residents no lease ever touches (observed tenants, direct ComfyUI traffic), the agent's idle time.
 - **windows**: a time range for a scheduled, unattended operation, such as ai-code-auditor's overnight runs or a forge
   training session. A window names the tenant (and optionally target or node) it is for and the class its jobs run at:
@@ -307,16 +307,16 @@ residents:                         # first matching rule wins
 
 Every repo that uses a GPU, inside the suite or not, commits `gpu-tenant.yaml`. The schema lives in argus-cortex
 (`gpu-tenant-schema.json`, generated and drift-tested like the taxonomy and provenance schemas). A service POSTs its
-manifest to iris on startup; iris also accepts manifests from its config directory for tenants that never call it.
+manifest to vramstoker on startup; vramstoker also accepts manifests from its config directory for tenants that never call it.
 
 **Self-registration** (2026-11-23). Adding or removing a GPU service needs only the broker URL and token on the
-service. A registered manifest's residents become services without an `iris.yaml` entry: the agents report every
+service. A registered manifest's residents become services without an `vramstoker.yaml` entry: the agents report every
 container on their hosts (`inventory` in the snapshot, with compose labels and published ports; the broker reads that
 with the broker→agent token, and it is not on an open `/snapshot`), and a resident lands on
 the node whose agent has its container, at that node's host and the container's published port (`port` disambiguates).
 The caller's host is never trusted, so a registration cannot point the broker, or a token, anywhere but a node. The
 admin token for `admin_auth` routes comes with the registration (`X-Argus-Admin-Token`) and goes only to that tenant's
-services. Iris sends a registered service nothing, that token included, until an operator approves its address (port
+services. Vramstoker sends a registered service nothing, that token included, until an operator approves its address (port
 included), container, paths and lease targets, and a change to any of them needs approving again (ADR-0025, ADR-0026).
 Registrations saved by 0.5.0 or earlier are the exception: they are approved as first placed.
 The caller token is shared and the container id (`X-Argus-Container-Id`) is the caller's word, so neither
@@ -328,14 +328,14 @@ caller using another tenant's name can disturb that tenant's services, but canno
 the caller's choosing. What stays open until tenants have a credential each: a caller can replace another tenant's
 kinds, take its services out of use until the tenant registers its own manifest again, or purge it, after which an
 operator has to approve it again. Configured entries win. A
-sign-off (`DELETE /tenants/{t}`, sent on every client shutdown) lapses the registration; its services stay while their containers exist, since iris may have stopped them, and go when the
+sign-off (`DELETE /tenants/{t}`, sent on every client shutdown) lapses the registration; its services stay while their containers exist, since vramstoker may have stopped them, and go when the
 container is removed. Agents announce themselves the same way (`POST /nodes`, with the agent token), so a new GPU host
 needs no broker config. An announcement cannot move a known node to another URL, lapsed or not (409): the node's
 services and their admin tokens would follow it, and the shared agent token does not say it is the same agent. An
 operator forgets it first (`DELETE /nodes/{name}`, operator token; ADR-0012, ADR-0020). Nor does that token vouch for a
 new node, whose inventory is its own word: its services get no admin token until an operator approves it (ADR-0021).
 Starting a registered container still needs that host's consent: its agent's allowlist, or the
-`argus.iris.manage` label where the agent opted in to it (`IRIS_AGENT_MANAGE_LABEL`).
+`vramstoker.manage` label where the agent opted in to it (`VRAMSTOKER_AGENT_MANAGE_LABEL`).
 
 ```yaml
 tenant: argus-darkroom
@@ -361,13 +361,13 @@ use a GPU.
 
 The lease and manifest models are `argus_cortex.gpu_wire` (`LeaseRequest`, `LeaseStatus`, `Heartbeat`,
 `HeartbeatReply`, `LeaseRelease` at `lease_version` 1.0; `TenantManifest` at `tenant_version` 1.0), with committed
-schemas `gpu-lease-schema.json` and `gpu-tenant-schema.json`. Iris imports them; it does not define its own. Writes go
+schemas `gpu-lease-schema.json` and `gpu-tenant-schema.json`. Vramstoker imports them; it does not define its own. Writes go
 through cortex's `WriteGuard` and need `Authorization: Bearer <ARGUS_GPU_BROKER_TOKEN>`; with that token unset on the
 broker they are refused with 403 (ADR-0013).
 
 | Method | Path | Purpose |
 |---|---|---|
-| `POST` | `/leases` | `LeaseRequest` → `LeaseStatus` (`queued` with `position` and `reason`, `granted`, or `refused`). Iris may hold the request up to `wait_s`. `resume=<id>` re-attaches running work after an iris restart: granted at once, same id. |
+| `POST` | `/leases` | `LeaseRequest` → `LeaseStatus` (`queued` with `position` and `reason`, `granted`, or `refused`). Vramstoker may hold the request up to `wait_s`. `resume=<id>` re-attaches running work after an vramstoker restart: granted at once, same id. |
 | `GET` | `/leases/{id}?wait_s=N` | `LeaseStatus`, long-polled until the state changes or N elapses. `404` when unknown; the client re-POSTs. |
 | `POST` | `/leases/{id}/heartbeat` | `Heartbeat` (`peak_vram_mb`) → `HeartbeatReply` (`state`, `yield_requested`, `ttl_s`, `reason`). `404` when unknown; the client re-attaches with `resume`. |
 | `POST` | `/leases/{id}/release` | `LeaseRelease` (`outcome` ok / failed / oom / cancelled, `peak_vram_mb`, `detail`). `cancelled` on a queued lease drops it from the queue. |
@@ -392,12 +392,12 @@ makes it fall back to its local lease; any other 4xx raises in the caller. So "b
 Auth misconfiguration is explicitly a hard failure: a caller with a wrong or missing token gets 401, and writes while
 the broker has no token configured are refused with 403 (ADR-0013). These raise `BrokerError` in the caller rather
 than falling open, stopping GPU jobs so security misconfigurations are noticed and not silently bypassed.
-`LeaseRequest.priority` and `.preemptible` are `None` unless the caller set them; iris fills them from the manifest's
+`LeaseRequest.priority` and `.preemptible` are `None` unless the caller set them; vramstoker fills them from the manifest's
 kind, else `interactive` and not preemptible. For a tenant with a manifest, the kind's class (`interactive` for a kind
 it does not declare) is a ceiling: a higher class asked for is clamped down to it, so only a kind that declares
 `realtime` gets it, and a preemptible kind stays preemptible whatever the caller sends. A tenant with no manifest is
 held to `unregistered_priority_ceiling` (default `interactive`) the same way, so a caller that holds only the shared
-token cannot claim `realtime`: the class a caller sends is a request iris clamps, never a grant. An open policy window
+token cannot claim `realtime`: the class a caller sends is a request vramstoker clamps, never a grant. An open policy window
 sets the class instead, but never above either ceiling: a window matches on the tenant name the caller sends, so one
 that raised a class would hand it to any caller using that name (ADR-0030). A window may name any class, and a class
 above the ceiling gives the ceiling.
@@ -412,7 +412,7 @@ The client lives in cortex so every service gets it through the existing `GpuCoo
   a handle with `should_yield()`, `node` and `base_url`, and runs the heartbeat in the background. An async `alease()`
   serves the FastAPI services.
 - The lease and manifest wire models live in cortex (pydantic only), so client and broker share one definition.
-- **Fails open**: if iris is unreachable (transport errors, 5xx, or 404), the coordinator logs a warning and falls back
+- **Fails open**: if vramstoker is unreachable (transport errors, 5xx, or 404), the coordinator logs a warning and falls back
   to `LeaseCoordinator` (or `NullCoordinator`), and a target lease falls back to the caller's configured URL. The
   fail-open guarantee does not hold for auth failures: auth misconfiguration (401/403) is a hard failure and stops GPU
   jobs.
@@ -421,7 +421,7 @@ The client lives in cortex so every service gets it through the existing `GpuCoo
 
 | Caller | Lease |
 |---|---|
-| argus-darkroom | One per generation on `comfyui`; one per prompt expansion on `ollama:<model>`. The class comes from the caller (`X-Argus-Priority`): mint sample runs are `batch`, safelight and studio users `interactive`. Darkroom queues behind iris instead of returning 409, so mint's and mask's retry loops go. |
+| argus-darkroom | One per generation on `comfyui`; one per prompt expansion on `ollama:<model>`. The class comes from the caller (`X-Argus-Priority`): mint sample runs are `batch`, safelight and studio users `interactive`. Darkroom queues behind vramstoker instead of returning 409, so mint's and mask's retry loops go. |
 | argus-atlas | `batch` on `comfyui`, per tile so it can yield. |
 | argus-mask | A pinned `realtime` resident for a2f while a broadcast is live; `interactive` for MisoTTS voice generation. |
 | argus-mint | Bio writer on `ollama:<model>` (`batch` for sample runs). Renders go through darkroom. |
@@ -434,7 +434,7 @@ The client lives in cortex so every service gets it through the existing `GpuCoo
 
 ## Taking over existing lifecycle code
 
-Iris must not fight the mechanisms it replaces (idle watchers, per-request `keep_alive`, sidecar timers), so each is
+Vramstoker must not fight the mechanisms it replaces (idle watchers, per-request `keep_alive`, sidecar timers), so each is
 handed over explicitly: evict the resident correctly by hand once, then in one change disable its own timer and set
 `enforce: true` on the matching rule. Until then the rule only reports what it would do.
 
@@ -454,11 +454,11 @@ Prometheus `/metrics` remains for Grafana.
 
 1. **cortex**: lease and manifest wire models, `gpu-tenant-schema.json`, `BrokerCoordinator`, the additive `lease()`
    arguments. Minor release.
-2. **iris, observe-only**: agents on every host, adapters read-only, the dashboard. No evictions, no leases
-   enforced. This shows real footprints and idle times before iris acts on them.
-3. **iris, leases**: admission, the ledger, placement, priority classes. lens and curator switch by environment
+2. **vramstoker, observe-only**: agents on every host, adapters read-only, the dashboard. No evictions, no leases
+   enforced. This shows real footprints and idle times before vramstoker acts on them.
+3. **vramstoker, leases**: admission, the ledger, placement, priority classes. lens and curator switch by environment
    variable; darkroom adopts the client and queues instead of returning 409.
-4. **iris, residency**: idle-kill and keepalive, one tenant at a time, retiring each old mechanism as it goes.
+4. **vramstoker, residency**: idle-kill and keepalive, one tenant at a time, retiring each old mechanism as it goes.
 5. atlas, mask, mint, proof and the outside repos adopt leases; cooperative yield; learned footprints; schedule
    windows; forge.
 
@@ -471,4 +471,4 @@ Settled 2026-11-15:
 - Auth: a shared bearer token for callers, and a separate one for broker→agent calls. Revisit if the agent or broker
   needs per-caller identity, for example to attribute metrics.
 - Footprints are declared as `model_mb` plus `working_mb` (see Admission). cortex's wire models carry the total, `vram_mb`, and an optional `model_mb` beside it; `working_mb` is the difference. A request that sends `vram_mb` without `model_mb` is counted whole as working memory: it gets no credit for a model a service already has loaded. A request that sends no figures takes both `vram_mb` and `model_mb` from its tenant's kind. Either way, an in-process lease is counted less the VRAM its tenant's own process already holds on the node (#36).
-- argus-cortex owns rollout step 1 (wire models, schema, `BrokerCoordinator`); iris starts at step 2.
+- argus-cortex owns rollout step 1 (wire models, schema, `BrokerCoordinator`); vramstoker starts at step 2.

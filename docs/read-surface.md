@@ -1,4 +1,4 @@
-# The read surface: what a client outside iris may rely on
+# The read surface: what a client outside vramstoker may rely on
 
 A dashboard, a Home Assistant integration or a script can read the broker over plain HTTP. This page lists the routes
 and fields that are a promise, how the promise is versioned, and what a client should do when the broker is newer

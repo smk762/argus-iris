@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from argus_iris.agent import procfs
+from vramstoker.agent import procfs
 
 CID = "0d6d7c8d242e9e49ac9dc43ecf19af0a8078e3b66c144c7cff4d1ae5ff081e38"
 

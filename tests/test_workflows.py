@@ -112,7 +112,7 @@ def test_a_checkout_in_any_job_is_found_and_must_drop_its_credentials() -> None:
     assert not _keeps_credentials(kept | {"with": {"persist-credentials": "False"}})
 
 
-CHECKER = "src/argus_iris/ui/vendor/dh/sync-shared.mjs"
+CHECKER = "src/vramstoker/ui/vendor/dh/sync-shared.mjs"
 BRAND_CHECKER = "scripts/sync_brand.py"
 
 

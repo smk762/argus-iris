@@ -6,7 +6,7 @@
 # shellcheck source=../../scripts/deploy/lib.sh source-path=SCRIPTDIR
 source "$(dirname "$0")/../../scripts/deploy/lib.sh"
 
-url="http://$(local_ip):$(var IRIS_PORT 8120)"
+url="http://$(local_ip):$(var VRAMSTOKER_PORT 8120)"
 token=$(var ARGUS_GPU_BROKER_TOKEN)
 quote() { python3 -c 'import sys, urllib.parse; print(urllib.parse.quote(sys.argv[1], safe="/:"))' "$1"; }
 

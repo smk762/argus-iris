@@ -1,4 +1,4 @@
-"""``evict_by: sleep`` for vLLM and SGLang (ADR-0031): iris puts the server to sleep with its own route and wakes it
+"""``evict_by: sleep`` for vLLM and SGLang (ADR-0031): vramstoker puts the server to sleep with its own route and wakes it
 when it grants a lease there. These servers are fakes: their routes and replies are written from the vLLM and SGLang
 sources as of 2026-12-22, and match what vLLM 0.35.0 and SGLang 1.0.1 answered when tried that day
 (docs/compatibility.md). The VRAM beside them is made up."""
@@ -12,13 +12,13 @@ from pydantic import ValidationError
 from test_openai_server import ENGINES, MODEL, T0, client_for, svc, vllm_metrics
 from test_openai_server import World as ReadOnlyWorld
 
-from argus_iris.broker.actions import ActionError, evict_resident, warm_service
-from argus_iris.broker.adapters import openai_server
-from argus_iris.broker.config import BrokerConfig, ServiceConfig
-from argus_iris.broker.policy import Policy
-from argus_iris.broker.state import Broker
-from argus_iris.models import GpuInfo, GpuProcess, NodeSnapshot
-from argus_iris.server.app import create_app
+from vramstoker.broker.actions import ActionError, evict_resident, warm_service
+from vramstoker.broker.adapters import openai_server
+from vramstoker.broker.config import BrokerConfig, ServiceConfig
+from vramstoker.broker.policy import Policy
+from vramstoker.broker.state import Broker
+from vramstoker.models import GpuInfo, GpuProcess, NodeSnapshot
+from vramstoker.server.app import create_app
 
 SLEEP = {"vllm": "/sleep", "sglang": "/release_memory_occupation"}
 WAKE = {"vllm": "/wake_up", "sglang": "/resume_memory_occupation"}
@@ -123,7 +123,7 @@ async def test_an_sglang_that_takes_work_between_the_poll_and_the_release_refuse
     world.replies["/v1/loads"] = httpx.Response(
         200, json={"loads": [{"dp_rank": 0, "num_running_reqs": 0, "num_waiting_reqs": 0}]}
     )
-    world.running = 1  # iris's poll still says idle; SGLang itself knows better
+    world.running = 1  # vramstoker's poll still says idle; SGLang itself knows better
     with pytest.raises(ActionError, match="busy") as err:
         await evict_resident(broker, r.id)
     assert err.value.status == 409 and not world.asleep
@@ -196,7 +196,7 @@ async def test_a_lease_poll_wakes_the_server_only_with_the_caller_token(adapter,
     assert client.post("/residents/gpu0/llm/evict", headers=caller).status_code == 200
     world.calls.clear()
 
-    # Anyone may read the lease, and GET /leases lists its id, but only a caller makes iris act on the server.
+    # Anyone may read the lease, and GET /leases lists its id, but only a caller makes vramstoker act on the server.
     for headers in ({}, {"Authorization": "Bearer wrong"}):
         resp = client.get(f"/leases/{lease_id}", headers=headers)
         assert (resp.status_code, resp.json()["state"]) == (200, "granted")
@@ -209,7 +209,7 @@ async def test_a_lease_poll_wakes_the_server_only_with_the_caller_token(adapter,
 @pytest.mark.parametrize("adapter", ENGINES)
 async def test_a_report_only_broker_grants_leases_but_never_wakes(adapter, monkeypatch):
     monkeypatch.setenv("ARGUS_GPU_BROKER_TOKEN", "tok")
-    monkeypatch.setenv("IRIS_REPORT_ONLY", "1")
+    monkeypatch.setenv("VRAMSTOKER_REPORT_ONLY", "1")
     world = World()
     world.asleep = True
     broker = await broker_for(world, adapter)
@@ -346,7 +346,7 @@ async def test_admission_never_sleeps_the_server_its_lease_is_for(adapter):
 @pytest.mark.parametrize("adapter", ENGINES)
 async def test_non_2xx_sleep_and_wake_replies_are_refused(adapter, monkeypatch):
     monkeypatch.setenv("ARGUS_GPU_BROKER_TOKEN", "tok")
-    monkeypatch.setattr("argus_iris.broker.actions.EVICT_POLL_S", 0.01)
+    monkeypatch.setattr("vramstoker.broker.actions.EVICT_POLL_S", 0.01)
     world = World()
     broker = await broker_for(world, adapter)
     client = TestClient(create_app(broker=broker, poll=False), headers={"Authorization": "Bearer tok"})

@@ -8,11 +8,11 @@ import structlog
 from argus_cortex.service import DirectoryEntry, PeerLookup
 from fastapi.testclient import TestClient
 
-from argus_iris.broker.config import BrokerConfig
-from argus_iris.broker.directory import Directory, own_container_id, read_health
-from argus_iris.broker.state import Broker
-from argus_iris.models import ContainerEntry, PortMap
-from argus_iris.server.app import create_app
+from vramstoker.broker.config import BrokerConfig
+from vramstoker.broker.directory import Directory, own_container_id, read_health
+from vramstoker.broker.state import Broker
+from vramstoker.models import ContainerEntry, PortMap
+from vramstoker.server.app import create_app
 
 CALLER = "caller-token"
 CONFIG = {
@@ -355,8 +355,8 @@ HEALTH_FIELDS = {
 }
 
 
-async def test_the_wire_is_cortexs_models_with_the_fields_iris_served_before(monkeypatch) -> None:
-    """#50: /directory and /directory/{peer} serve argus-cortex's models. The JSON keeps every field of iris's own
+async def test_the_wire_is_cortexs_models_with_the_fields_vramstoker_served_before(monkeypatch) -> None:
+    """#50: /directory and /directory/{peer} serve argus-cortex's models. The JSON keeps every field of vramstoker's own
     models (which these replaced), and the lookup reply gains directory_version."""
     monkeypatch.setenv("ARGUS_GPU_BROKER_TOKEN", CALLER)
 
@@ -423,7 +423,7 @@ async def test_only_due_entries_are_probed() -> None:
 
 
 def test_the_brokers_own_health_reads_as_the_contract() -> None:
-    """iris labels itself argus.peer: iris, so its directory reads its own /health."""
+    """vramstoker labels itself argus.peer: vramstoker, so its directory reads its own /health."""
     with TestClient(create_app(broker=Broker(BrokerConfig.model_validate(CONFIG)), poll=False)) as client:
         r = client.get("/health")
     own = read_health(r.status_code, r.json())
@@ -434,7 +434,7 @@ def test_the_brokers_own_health_reads_as_the_contract() -> None:
 async def test_the_broker_probes_itself_on_loopback(tmp_path) -> None:
     # A container can't reach itself through its host's published port (Docker hairpin): the broker's own entry is
     # read at 127.0.0.1 and its container port, while the directory still lists the LAN URL for callers.
-    me = c("iris-broker", (8120, 8121), labels={"argus.peer": "iris"})
+    me = c("vramstoker-broker", (8120, 8121), labels={"argus.peer": "vramstoker"})
     seen: list[str] = []
 
     def svc(request: httpx.Request) -> httpx.Response:
@@ -449,8 +449,8 @@ async def test_the_broker_probes_itself_on_loopback(tmp_path) -> None:
     d.rebuild({"rtx3090": [me, INVENTORIES["rtx3090"][0]]})
     await d.probe()
     assert sorted(seen) == ["127.0.0.1:8120", "192.0.2.10:8130"]
-    iris = next(e for e in d.entries if e.peer == "iris")
-    assert iris.url == "http://192.0.2.10:8121" and iris.health.status == "ok"
+    vramstoker = next(e for e in d.entries if e.peer == "vramstoker")
+    assert vramstoker.url == "http://192.0.2.10:8121" and vramstoker.health.status == "ok"
 
     mountinfo = tmp_path / "mountinfo"
     mountinfo.write_text(f"1 2 0:1 /var/lib/docker/containers/{me.id}/hostname /etc/hostname rw - ext4 x rw\n")

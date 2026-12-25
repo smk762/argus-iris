@@ -1,13 +1,13 @@
-# Contributing to argus-iris
+# Contributing to vramstoker
 
 Bug reports, ideas and pull requests are all welcome. If you are unsure about something, open an issue and ask.
 
 ## Reporting
 
-- **Bugs and feature requests:** [open an issue](https://github.com/smk762/argus-iris/issues/new/choose). The bug
+- **Bugs and feature requests:** [open an issue](https://github.com/smk762/vramstoker/issues/new/choose). The bug
   template asks for your version, platform and the two `/health` outputs, which answer most questions.
 - **Security problems:** report them privately through the Security tab, as [SECURITY.md](SECURITY.md) describes.
-- **Platform reports are especially useful.** iris is tested on Linux. If you run it on Windows (Docker Desktop or
+- **Platform reports are especially useful.** vramstoker is tested on Linux. If you run it on Windows (Docker Desktop or
   WSL 2), on an unusual GPU, or next to a service with no adapter (LM Studio, text-generation-webui), tell us what worked.
 
 ## Development
@@ -15,7 +15,7 @@ Bug reports, ideas and pull requests are all welcome. If you are unsure about so
 You need Python 3.12+, [uv](https://docs.astral.sh/uv/) and make.
 
 ```bash
-git clone https://github.com/smk762/argus-iris && cd argus-iris
+git clone https://github.com/smk762/vramstoker && cd vramstoker
 make install   # .venv with an editable install and the dev extras
 make test      # pytest
 make lint      # ruff check + ruff format --check
@@ -31,12 +31,12 @@ shown. It needs Node and Chrome or Chromium (`CHROME=/path/to/chrome` if it is n
 seeded with fake GPUs and services ([serve.py](tests/bombadil/serve.py)), so nothing leaves your machine.
 
 To try a change on a real GPU, run the broker and agent from your checkout as in the README's quickstart, using
-`uv run --no-sync argus-iris agent` and `uv run --no-sync argus-iris serve -c iris.yaml`. Alternatively, run
-`docker compose build` and set `IRIS_TAG` to the image it builds.
+`uv run --no-sync vramstoker agent` and `uv run --no-sync vramstoker serve -c vramstoker.yaml`. Alternatively, run
+`docker compose build` and set `VRAMSTOKER_TAG` to the image it builds.
 
 Read [DESIGN.md](DESIGN.md) before changing admission, eviction or the residency policy. The decisions behind its rules
 are in [docs/adr/](docs/adr/README.md), and the rules a test enforces are in [INVARIANTS.md](INVARIANTS.md). The
-dashboard in `src/argus_iris/ui/` is plain HTML and ES modules with no build step. Don't edit `ui/brand/` or
+dashboard in `src/vramstoker/ui/` is plain HTML and ES modules with no build step. Don't edit `ui/brand/` or
 `ui/vendor/`: they are copied from elsewhere. Refresh brand with `make brand-sync CORTEX=../argus-cortex`.
 
 ## Pull requests

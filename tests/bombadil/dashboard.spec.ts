@@ -1,6 +1,6 @@
 // The dashboard's properties (#110), checked in every state Bombadil reaches by clicking, typing, signing in and out,
 // reloading and jumping between the broker's pages. serve.py runs the broker on a fake world; run.sh starts it once
-// per mode (full, locked, report-only) and tells the spec which through the iris-fixture cookie.
+// per mode (full, locked, report-only) and tells the spec which through the vramstoker-fixture cookie.
 import { always } from "@antithesishq/bombadil";
 import { actions, weighted } from "@antithesishq/bombadil/browser";
 import { back, inputs, reload, scroll } from "@antithesishq/bombadil/browser/defaults/actions";

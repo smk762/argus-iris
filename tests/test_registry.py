@@ -14,8 +14,8 @@ import structlog
 from argus_cortex.gpu_wire import TenantManifest
 from fastapi.testclient import TestClient
 
-from argus_iris.broker.config import BrokerConfig, RegisteredService
-from argus_iris.broker.registry import (
+from vramstoker.broker.config import BrokerConfig, RegisteredService
+from vramstoker.broker.registry import (
     NodeConflict,
     OperatorConflict,
     RegistrationError,
@@ -23,9 +23,9 @@ from argus_iris.broker.registry import (
     _same_id,
     loopback_publish,
 )
-from argus_iris.broker.state import Broker
-from argus_iris.models import ContainerEntry, GpuInfo, NodeSnapshot, PortMap
-from argus_iris.server.app import create_app
+from vramstoker.broker.state import Broker
+from vramstoker.models import ContainerEntry, GpuInfo, NodeSnapshot, PortMap
+from vramstoker.server.app import create_app
 
 T0 = datetime(2026, 11, 23, tzinfo=UTC)
 CALLER, AGENT = "caller-token", "agent-token"
@@ -264,9 +264,9 @@ def agents(request: httpx.Request) -> httpx.Response:
 @pytest.fixture
 def api(monkeypatch, tmp_path: Path):
     monkeypatch.setenv("ARGUS_GPU_BROKER_TOKEN", CALLER)
-    monkeypatch.setenv("IRIS_AGENT_TOKEN", AGENT)
-    monkeypatch.setenv("IRIS_STATE_DIR", str(tmp_path))
-    monkeypatch.setenv("IRIS_OPERATOR_TOKEN", "operator-token")
+    monkeypatch.setenv("VRAMSTOKER_AGENT_TOKEN", AGENT)
+    monkeypatch.setenv("VRAMSTOKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("VRAMSTOKER_OPERATOR_TOKEN", "operator-token")
     broker = Broker(
         BrokerConfig.model_validate(CONFIG), client=httpx.AsyncClient(transport=httpx.MockTransport(agents))
     )
@@ -348,7 +348,7 @@ def test_only_the_operator_token_forgets_a_node(api, monkeypatch) -> None:
     ).is_success
     for headers in ({"Authorization": f"Bearer {CALLER}"}, agent, {}):
         assert client.delete("/nodes/gtx1070", headers=headers).status_code == 401
-    monkeypatch.delenv("IRIS_OPERATOR_TOKEN")  # closed, not open, while the broker has none
+    monkeypatch.delenv("VRAMSTOKER_OPERATOR_TOKEN")  # closed, not open, while the broker has none
     for headers in ({"Authorization": f"Bearer {CALLER}"}, OPERATOR):
         assert client.delete("/nodes/gtx1070", headers=headers).status_code == 403
     assert broker.config.nodes["gtx1070"].agent_url == "http://192.0.2.12:9110"
@@ -457,7 +457,7 @@ def _admin(*containers: str, kinds: list[dict] | None = None) -> TenantManifest:
 
 
 def _sent(reg: Registry) -> dict[str, str | None]:
-    """Container -> the bearer token iris sends its service now."""
+    """Container -> the bearer token vramstoker sends its service now."""
     reg.reconcile()
     return {
         str(s.container): s.headers().get("Authorization", "").removeprefix("Bearer ") or None for s in reg.services
@@ -633,7 +633,7 @@ def test_a_loopback_agent_url_alone_is_not_the_brokers_machine() -> None:
         ("http://127.gpu.lan:9110", "127.0.0.1", False),
     ],
 )
-def test_a_loopback_only_port_must_be_on_the_address_iris_dials(agent_url: str, bound: str, placed: bool) -> None:
+def test_a_loopback_only_port_must_be_on_the_address_vramstoker_dials(agent_url: str, bound: str, placed: bool) -> None:
     reg, _ = registry(nodes={"local": {"agent_url": agent_url, "same_machine": True}}, services=[])
     reg.register(ECHO)
     xtts = entry("argus-echo-xtts", (8141, 8141))
@@ -852,7 +852,7 @@ def test_only_the_operator_token_approves_a_node(api, monkeypatch) -> None:
     assert xtts.headers() == {"Authorization": "Bearer echo-admin"}  # at once, not at the next poll
     assert client.post(url, json=body, headers=OPERATOR).json()["changed"] is False
     assert {n["name"]: n["approved"] for n in client.get("/registry", headers=OPERATOR).json()["nodes"]}["gtx1070"]
-    monkeypatch.delenv("IRIS_OPERATOR_TOKEN")
+    monkeypatch.delenv("VRAMSTOKER_OPERATOR_TOKEN")
     assert client.post(url, json=body, headers=OPERATOR).status_code == 403
 
 
@@ -1038,7 +1038,7 @@ def test_loopback_publish_checks_all_matching_tcp_bindings() -> None:
 
 
 def test_grandfathered_resident_cannot_be_auto_approved_on_a_second_node() -> None:
-    from argus_iris.broker.registry import Grandfathered, Registration
+    from vramstoker.broker.registry import Grandfathered, Registration
 
     resident = ECHO.residents[0]
     reg = Registration(manifest=ECHO, registered_at=T0)

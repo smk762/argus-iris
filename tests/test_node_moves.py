@@ -10,14 +10,14 @@ import pytest
 from fastapi.testclient import TestClient
 from test_operator import COMFY, CONFIG, OP, client_for, make_broker
 
-from argus_iris.broker.config import BrokerConfig
-from argus_iris.broker.state import Broker
+from vramstoker.broker.config import BrokerConfig
+from vramstoker.broker.state import Broker
 
 
 @pytest.fixture
 def env(tmp_path, monkeypatch):
-    monkeypatch.setenv("IRIS_STATE_DIR", str(tmp_path))
-    monkeypatch.setenv("IRIS_OPERATOR_TOKEN", "op-tok")
+    monkeypatch.setenv("VRAMSTOKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("VRAMSTOKER_OPERATOR_TOKEN", "op-tok")
 
 
 def _move(client: TestClient, url: str) -> None:
