@@ -109,7 +109,8 @@ def test_a_broker_that_cannot_take_an_agent_says_why(standalone, monkeypatch):
 
 def js(expr: str):
     src = (UI / "pair.js").read_text()
-    pure = src[src.index("const LOOPBACK") : src.index("const form =")]
+    pure = (UI / "address.js").read_text().replace("export ", "")
+    pure += src[src.index("const SAFE_TOKEN") : src.index("const form =")]
     out = subprocess.run(
         ["node", "-e", f"{pure}\nconsole.log(JSON.stringify({expr}))"], capture_output=True, text=True, check=True
     )
@@ -194,7 +195,8 @@ def test_the_fields_let_no_shell_syntax_or_loopback_through():
 )
 def test_the_brokers_own_address_beats_the_pages_guess(told, proxied, value, shown):
     src = (UI / "pair.js").read_text()
-    pure = src[src.index("const LOOPBACK") : src.index("const form =")]
+    pure = (UI / "address.js").read_text().replace("export ", "")
+    pure += src[src.index("const SAFE_TOKEN") : src.index("const form =")]
     fill = src[src.index("function suggest(") : src.index("form.addEventListener(")]
     script = f"""
       const location = new URL("https://ha.local:8123/api/hassio_ingress/abc/ui/");

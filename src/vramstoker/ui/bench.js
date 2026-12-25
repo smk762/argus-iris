@@ -29,7 +29,8 @@ const target = $("#bench-target");
 const runBtn = $("#bench-run");
 const panel = $("#panel-bench");
 let timer = null;
-let failed = null; // why the last start or read failed, shown until the next one works
+let failed = null; // why the last start failed, shown until a read after it works
+let running = false; // as last read, or just started: a failed read says nothing about the run, so it changes nothing
 
 const keyOf = (t) => JSON.stringify([t.service, t.model]);
 
@@ -97,17 +98,20 @@ function render(view) {
 }
 
 async function refresh() {
-  clearTimeout(timer);
-  let running = false;
+  let ok = false;
   try {
     const res = await fetch(api("bench"));
     if (!res.ok) throw new Error(`${res.status} ${res.statusText}`);
     running = render(await res.json());
+    failed = null;
+    ok = true;
   } catch (err) {
-    say(`Could not read the benchmark state: ${err.message ?? err}`, false);
+    say(failed ?? `Could not read the benchmark state: ${err.message ?? err}`, false);
   }
-  // Keep reading while one runs, whoever started it; otherwise only while the tab is shown.
-  if (running) timer = setTimeout(refresh, POLL_MS);
+  // Keep reading while one runs, whoever started it, and after a failed read while the tab is shown. Otherwise the tab
+  // is read once each time it is shown.
+  clearTimeout(timer);
+  if (running || (!ok && !panel.hidden)) timer = setTimeout(refresh, POLL_MS);
 }
 
 form.addEventListener("submit", async (e) => {
@@ -120,6 +124,7 @@ form.addEventListener("submit", async (e) => {
     const res = await authedFetch(api("bench"), { method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ service, model }) }, { kind: "caller" });
     if (!res) return;
+    running = res.ok; // until a read says otherwise
     if (!res.ok) {
       const body = await res.json().catch(() => ({}));
       failed = `${res.status}: ${typeof body.detail === "string" ? body.detail : res.statusText}`;
@@ -127,8 +132,8 @@ form.addEventListener("submit", async (e) => {
   } catch (err) {
     failed = String(err);
   } finally {
+    runBtn.disabled = running;
     await refresh();
-    failed = null;
   }
 });
 

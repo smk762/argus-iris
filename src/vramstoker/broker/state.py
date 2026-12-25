@@ -249,6 +249,7 @@ def _volatile_free(state: NodeState) -> dict:
         data["host"].pop("available_mb", None)
     if data.get("gpu"):
         data["gpu"].pop("util_pct", None)
+        data["gpu"].pop("power_w", None)
     return data
 
 

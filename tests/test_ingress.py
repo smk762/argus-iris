@@ -68,7 +68,7 @@ def test_the_dashboard_and_every_route_it_reads_stay_under_the_prefix(monkeypatc
 
 def test_the_scripts_name_no_absolute_path() -> None:
     """A fetch or link to "/x" would leave the prefix. Paths in prose (help text, comments) are not requests."""
-    for script in ("app.js", "manage.js", "token.js"):
+    for script in ("app.js", "manage.js", "token.js", "address.js", "pair.js", "bench.js"):
         src = (UI / script).read_text()
         assert not re.findall(
             r"""(?:fetch|EventSource|new URL|XMLHttpRequest\.open|Request|window\.open)\(\s*["'`]/""", src

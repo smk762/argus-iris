@@ -48,7 +48,7 @@ def dashboard(tmp_path: Path, script: str, *, modules: tuple[str, ...] = (), **r
     """Boot the dashboard against *routes* and return what *script* (the body of an async function) returns.
     *modules* are the page's other modules to load after app.js (``bench.js``)."""
     ui = resources.files("vramstoker") / "ui"
-    for name in ("app.js", "token.js", *modules):
+    for name in ("app.js", "token.js", "address.js", *modules):
         (tmp_path / name).write_text((ui / name).read_text(encoding="utf-8"), encoding="utf-8")
     (tmp_path / "package.json").write_text('{"type": "module"}', encoding="utf-8")
     tree = _Tree()
@@ -534,3 +534,136 @@ def test_enter_in_a_dialog_saves_instead_of_cancelling(form_id: str) -> None:
     form = form[: form.index("</form>")]
     submits = [b for b in re.findall(r"<button[^>]*>", form) if 'type="button"' not in b]
     assert len(submits) == 1 and 'value="save"' in submits[0]
+
+
+def _evictable(**extra: object) -> dict:
+    resident = {"id": "gpu0/ollama/m", "node": "gpu0", "service": "ollama", "source": "ollama", "model": "m"}
+    return _node(residents=[resident | {"vram_mb": 4096, "busy": False, "detail": {}}], **extra)
+
+
+# Holds the evict request open; `answer` ends it.
+HELD_EVICT = """
+      const plain = globalThis.fetch;
+      let answer, posts = 0;
+      globalThis.fetch = (url, init = {}) => init.method !== "POST" ? plain(url, init)
+        : (posts++, new Promise((done) => { answer = (status, body) => done({ ok: status < 400, status, json: async () => body }); }));
+      const evicts = () => document.querySelectorAll("#node-gpu0 [data-act]");
+      const look = () => evicts().map((b) => [b.textContent, b.disabled, b.childNodes.length > 0]);
+"""
+
+
+@pytest.mark.parametrize("copy", [0, 1])
+def test_an_evict_stays_busy_and_shows_its_result_through_a_re_render(tmp_path: Path, copy: int) -> None:
+    """The table's button and the card's: both, whichever was clicked."""
+    node = json.dumps(_evictable())
+    script = f"""{HELD_EVICT}
+      await emit("node", {node});
+      const before = look();
+      evicts()[{copy}].click();
+      await settle();
+      const clicked = look();
+      await emit("node", {node});
+      const redrawn = look();
+      for (const b of evicts()) if (!b.disabled) b.click();
+      answer(409, {{ detail: "busy: retry later" }});
+      await settle();
+      const results = () => document.querySelectorAll("#node-gpu0 .result").map((r) => r.textContent);
+      const ended = [look(), results()];
+      await emit("node", {node});
+      return {{ before, clicked, redrawn, ended, later: results(), posts }};
+    """
+    got = dashboard(tmp_path, script)
+    assert len(got["before"]) == 2 and not any(disabled for _, disabled, _ in got["before"])
+    assert all(disabled for _, disabled, _ in got["clicked"])
+    assert got["redrawn"] == got["clicked"] and got["posts"] == 1
+    assert got["ended"] == [got["before"], ["409: busy: retry later"] * 2]  # the card's icon is back too
+    assert got["later"] == got["ended"][1]
+
+
+def test_an_evicts_result_stays_once_the_resident_is_off_the_gpu(tmp_path: Path) -> None:
+    freed = _evictable()
+    freed["residents"][0] |= {"vram_mb": 0, "detail": {"model_state": "unloaded"}}
+    script = f"""{HELD_EVICT}
+      await emit("node", {json.dumps(_evictable())});
+      evicts()[0].click();
+      await settle();
+      await emit("node", {json.dumps(freed)});
+      answer(200, {{ action: "unload", before_mb: 4096, after_mb: 0, confirmed: true }});
+      await settle();
+      return [evicts().length, document.querySelectorAll("#node-gpu0 .result").map((r) => r.textContent)];
+    """
+    assert dashboard(tmp_path, script) == [0, ["unloaded: 4.0 GB freed"] * 2]
+
+
+def test_a_quiet_nodes_figures_are_read_again_without_an_event(tmp_path: Path) -> None:
+    def at(seen: str, util: int, name: str = "gpu0") -> dict:
+        gpu = {
+            "index": 0,
+            "name": "RTX",
+            "uuid": "x",
+            "total_mb": 8192,
+            "free_mb": 8192,
+            "used_mb": 0,
+            "util_pct": util,
+        }
+        return _node(last_seen=seen, gpu=gpu) | {"name": name}
+
+    old, new = at("2026-12-25T00:00:00Z", 3), at("2026-12-25T01:00:00Z", 88)
+    script = f"""
+      const shown = () => [document.querySelector("#node-gpu0 .seen").dataset.since, document.querySelector("#node-gpu0 .tiles").textContent];
+      await emit("node", {json.dumps(old)});
+      const before = shown();
+      await every[10000]();
+      const after = shown();
+      const pending = every[10000]();  // an event that lands during a read is newer than the read
+      emit("node", {json.dumps(old)});
+      await pending;
+      return {{ before, after, raced: shown(), cards: document.getElementById("node-gpu1") !== null }};
+    """
+    got = dashboard(tmp_path, script, nodes=[new, at("2026-12-25T01:00:00Z", 1, "gpu1")])
+    assert got["before"][0] == "2026-12-25T00:00:00Z" and "3%" in got["before"][1]
+    assert got["after"][0] == "2026-12-25T01:00:00Z" and "88%" in got["after"][1]
+    assert got["raced"] == got["before"]
+    assert got["cards"] is False  # the event stream adds nodes, not this read
+
+
+@pytest.mark.parametrize("started_here", [True, False])
+def test_the_benchmark_tab_keeps_reading_after_a_failed_read(tmp_path: Path, started_here: bool) -> None:
+    target = {"service": "ollama", "node": "gpu0", "model": "m", "loaded": True}
+    run = {"state": "running", "service": "ollama", "model": "m", "stage": "run 1"}
+    idle = {"targets": [target], "current": None, "reports": []}
+    script = f"""
+      const btn = document.getElementById("bench-run");
+      let armed = null, reads = "ok";
+      globalThis.setTimeout = (fn) => (armed = fn, 1);
+      globalThis.clearTimeout = () => {{ armed = null; }};
+      const view = {json.dumps(idle | {"current": run})};
+      globalThis.fetch = async (url, init = {{}}) => {{
+        if (init.method !== "POST" && reads === "down") throw new Error("network");
+        return {{ ok: true, status: 200, json: async () => view }};
+      }};
+      if ({json.dumps(started_here)}) reads = "down";
+      document.getElementById("bench-form").dispatch("submit");
+      await settle();
+      reads = "down";
+      await armed();
+      const down = [btn.disabled, armed !== null, document.getElementById("bench-status").textContent];
+      reads = "ok";
+      view.current = null;
+      await armed();
+      return {{ down, up: [btn.disabled, btn.textContent, armed !== null, document.getElementById("bench-status").textContent] }};
+    """
+    got = dashboard(tmp_path, script, modules=("bench.js",), bench=idle)
+    assert got["down"] == [True, True, "Could not read the benchmark state: network"]
+    assert got["up"] == [False, "Run the benchmark", False, ""]
+
+
+def test_a_benchmark_that_could_not_start_leaves_its_button_usable(tmp_path: Path) -> None:
+    idle = {"targets": [{"service": "ollama", "node": "gpu0", "model": "m", "loaded": True}], "reports": []}
+    script = """
+      globalThis.fetch = async () => { throw new Error("network"); };
+      document.getElementById("bench-form").dispatch("submit");
+      await settle();
+      return [document.getElementById("bench-run").disabled, document.getElementById("bench-status").textContent];
+    """
+    assert dashboard(tmp_path, script, modules=("bench.js",), bench=idle) == [False, "Error: network"]
