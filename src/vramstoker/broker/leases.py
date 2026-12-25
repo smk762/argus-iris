@@ -269,7 +269,11 @@ def _own_credit(rec: LeaseRecord, state: NodeState, granted: list[LeaseRecord]) 
     if rec.target != IN_PROCESS:
         return 0
     own = sum(r.vram_mb for r in state.residents if r.source == ResidentSource.PROCESS and r.tenant == rec.tenant)
-    others = sum(o.vram_mb for o in granted if o.tenant == rec.tenant and o.node == state.name and o is not rec)
+    others = sum(
+        o.vram_mb
+        for o in granted
+        if o.target == IN_PROCESS and o.tenant == rec.tenant and o.node == state.name and o is not rec
+    )
     return max(0, own - others)
 
 
