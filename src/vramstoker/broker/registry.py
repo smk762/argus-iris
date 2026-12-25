@@ -592,6 +592,21 @@ class Registry:
                     (Placement(tenant, r.name, reason="registration lapsed and no agent reports its container"), None)
                 ]
             if node in self.config.nodes and port and not r.container:
+                if node in self.operator_nodes and node not in self.verified_operator_nodes:
+                    return [
+                        (
+                            Placement(
+                                tenant,
+                                r.name,
+                                node=node,
+                                reason=(
+                                    f"operator node {node!r} has not yet announced from "
+                                    f"{self.operator_nodes[node].agent_url}"
+                                ),
+                            ),
+                            None,
+                        )
+                    ]
                 # No container to look for (a host process): trust the manifest's node and port, never its host.
                 found = {node: None}
             else:
