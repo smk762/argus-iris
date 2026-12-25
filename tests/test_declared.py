@@ -142,8 +142,8 @@ def test_the_example_lists_every_setting_and_shows_no_secret() -> None:
     text = render_env_example(declared.SETTINGS, command="x")
     for setting in declared.SETTINGS:
         assert f"\n# {setting.name}=" in text
-        if setting.name.endswith("_TOKEN") and setting.name != "VRAMSTOKER_GENERATE_CALLER_TOKEN":
-            assert setting.secret and f"# {setting.name}=\n" in text
+        if setting.secret:
+            assert f"# {setting.name}=\n" in text
 
 
 @pytest.mark.parametrize(

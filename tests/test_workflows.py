@@ -222,7 +222,7 @@ def test_every_way_round_the_checker_pin_is_caught() -> None:
     assert _checker_step_problems({"steps": [good]}) == []
     check = 'echo "$DH_SHARED_CHECKER_SHA256  $checker" | sha256sum --check --strict -'
     bad_runs = {
-        "set +e after the check": good["run"].replace("node", "set +e\nnode"),
+        "set +e hides a failed check": good["run"].replace("node", "set +e\nnode") + "echo ok\n",
         "set +o errexit": "set +o errexit\n" + good["run"],
         "|| true on a continued line": good["run"].replace(check, check + " \\\n  || true"),
         "|| :": good["run"].replace(check, check + " || :"),
