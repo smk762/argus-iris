@@ -15,7 +15,8 @@ from importlib import resources
 import pytest
 from fastapi.testclient import TestClient
 
-from vramstoker.broker.caller_token import AGENT_TOKEN_FILE, GENERATE_ENV
+from vramstoker import declared
+from vramstoker.broker.caller_token import AGENT_TOKEN_FILE
 from vramstoker.broker.config import BrokerConfig
 from vramstoker.server.app import create_app
 
@@ -27,7 +28,7 @@ UI = resources.files("vramstoker") / "ui"
 @pytest.fixture
 def standalone(tmp_path, monkeypatch):
     """setenv, not delenv, so a token the broker puts in the environment goes again after the test."""
-    monkeypatch.setenv(GENERATE_ENV, "1")
+    monkeypatch.setenv(declared.GENERATE_CALLER_TOKEN.name, "1")
     monkeypatch.setenv("VRAMSTOKER_STATE_DIR", str(tmp_path))
     monkeypatch.setenv("ARGUS_GPU_BROKER_TOKEN", "caller-tok")
     monkeypatch.setenv("VRAMSTOKER_OPERATOR_TOKEN", "op-tok")
@@ -78,7 +79,7 @@ def test_pairing_needs_the_operator_token(standalone, monkeypatch):
 
 @pytest.mark.parametrize("generate", ["1", ""])
 def test_a_token_set_by_hand_is_never_shown(standalone, monkeypatch, generate):
-    monkeypatch.setenv(GENERATE_ENV, generate)
+    monkeypatch.setenv(declared.GENERATE_CALLER_TOKEN.name, generate)
     monkeypatch.setenv("VRAMSTOKER_AGENT_TOKEN", "by-hand")
     r = client().post("/operator/pairing", headers=OP)
     assert r.json() == {"source": "environment", "token": None} and not standalone.exists()
@@ -98,7 +99,7 @@ def test_a_broker_that_cannot_take_an_agent_says_why(standalone, monkeypatch):
     standalone.chmod(0o644)  # others may read it: refused, as for the other generated tokens
     r = client().post("/operator/pairing", headers=OP)
     assert r.status_code == 409 and "others may read it" in r.json()["detail"]
-    monkeypatch.setenv(GENERATE_ENV, "")
+    monkeypatch.setenv(declared.GENERATE_CALLER_TOKEN.name, "")
     r = client().post("/operator/pairing", headers=OP)
     assert r.status_code == 409 and "VRAMSTOKER_AGENT_TOKEN is not set" in r.json()["detail"]
 

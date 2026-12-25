@@ -8,7 +8,7 @@ One machine with one GPU needs none of this: [deploy/standalone/](../deploy/stan
 and an agent from the published image (the README's quickstart).
 
 For the compose files, copy [deploy/.env.example](../deploy/.env.example) to `deploy/.env` and fill in the host's
-section.
+section. Without Docker, the variables the broker and agent read are in [.env.example](../.env.example).
 
 ```bash
 docker compose up -d              # broker + this host's agent
@@ -51,7 +51,7 @@ compared, so that needs approval too.
 `VRAMSTOKER_REPORT_ONLY=1` makes a broker report and never act: every policy rule is unenforced and admission is `observe`,
 whatever the files say, the manual warm and evict routes answer 403, and `/health` shows `report_only: true`. A staging broker beside production needs it, because
 enforced rules act through the services' own APIs (Ollama `keep_alive`, argus-http evict and warm), not through the
-agent token. [deploy/broker.staging.compose.yaml](../deploy/broker.staging.compose.yaml) runs one on `:8121`.
+agent token. A value that is not a yes or a no stops the broker from starting. [deploy/broker.staging.compose.yaml](../deploy/broker.staging.compose.yaml) runs one on `:8121`.
 
 `VRAMSTOKER_INGRESS=1` is for a broker served through a proxy that authenticates the user and adds the bearer tokens
 itself, which is what the Home Assistant add-on does (ADR-0017). A browser write whose origin is the host it was sent

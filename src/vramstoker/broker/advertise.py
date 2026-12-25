@@ -24,7 +24,6 @@ from __future__ import annotations
 
 import contextlib
 import ipaddress
-import os
 import socket
 from dataclasses import dataclass
 from typing import Any
@@ -32,6 +31,7 @@ from typing import Any
 import structlog
 
 import vramstoker
+from vramstoker import declared
 from vramstoker.legacy import OLD_SERVICE_TYPE
 from vramstoker.read_surface import READ_SURFACE_VERSION
 
@@ -41,13 +41,11 @@ SERVICE_TYPE = "_vramstoker._tcp.local."
 # Also advertised under the type it had as argus-iris, with the same records, for clients that browse for that one
 # (ADR-0033).
 SERVICE_TYPES = (SERVICE_TYPE, OLD_SERVICE_TYPE)
-ENABLE_ENV = "VRAMSTOKER_ZEROCONF"
-NAME_ENV = "VRAMSTOKER_ZEROCONF_NAME"
 _ANY = {"0.0.0.0", "::", ""}  # noqa: S104 - compared with, never bound
 
 
 def enabled() -> bool:
-    return os.environ.get(ENABLE_ENV, "").strip().lower() in {"1", "true", "yes", "on"}
+    return declared.is_on(declared.ZEROCONF)
 
 
 def is_loopback(host: str) -> bool:
@@ -85,7 +83,7 @@ def plan(host: str, port: int) -> Advertisement | None:
     if is_loopback(host):
         log.warning("zeroconf_not_advertised", reason="the broker listens on a loopback address", host=host)
         return None
-    name = os.environ.get(NAME_ENV, "").strip() or socket.gethostname().split(".")[0] or "vramstoker"
+    name = declared.ZEROCONF_NAME.get() or socket.gethostname().split(".")[0] or "vramstoker"
     return Advertisement(name=name, port=port, host=host)
 
 

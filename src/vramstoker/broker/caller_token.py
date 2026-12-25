@@ -32,12 +32,12 @@ from typing import Literal, NamedTuple
 
 import structlog
 
+from vramstoker import declared
 from vramstoker.broker.config import BrokerConfig
 from vramstoker.token_file import TokenFileRefused, read_token
 
 log = structlog.get_logger(__name__)
 
-GENERATE_ENV = "VRAMSTOKER_GENERATE_CALLER_TOKEN"
 TOKEN_FILE = "caller-token"
 OPERATOR_TOKEN_FILE = "operator-token"
 AGENT_TOKEN_FILE = "agent-token"
@@ -56,7 +56,7 @@ class PairingToken(NamedTuple):
 
 
 def _state_file(config: BrokerConfig, name: str) -> Path | None:
-    state_dir = os.environ.get("VRAMSTOKER_STATE_DIR") or config.state_dir
+    state_dir = declared.STATE_DIR.get() or config.state_dir
     return Path(state_dir) / name if state_dir else None
 
 
@@ -90,7 +90,7 @@ def ensure_caller_token(config: BrokerConfig) -> str | None:
     or ``None`` when nothing was done: generation is off, the variable is already set, there is no state directory, or
     the file was refused (logged). The operator token is handled the same way, independently. Values are never
     logged."""
-    if os.environ.get(GENERATE_ENV) != "1":
+    if declared.GENERATE_CALLER_TOKEN.get() != "1":
         return None
     _ensure(config, config.operator_token_env, operator=True)
     _read_agent_token(config)
@@ -98,7 +98,7 @@ def ensure_caller_token(config: BrokerConfig) -> str | None:
 
 
 def _ensure(config: BrokerConfig, name: str, *, operator: bool) -> str | None:
-    if os.environ.get(name, "").strip():
+    if declared.named(name):
         return None
     path = token_path(config, operator=operator)
     if path is None:
@@ -127,7 +127,7 @@ def _read_agent_token(config: BrokerConfig) -> None:
     """Put the agent token an earlier pairing made in the environment. Never makes one."""
     name = config.agent_token_env
     path = _state_file(config, AGENT_TOKEN_FILE)
-    if path is None or os.environ.get(name, "").strip():
+    if path is None or declared.named(name):
         return
     try:
         token = read_token(path)
@@ -146,8 +146,8 @@ def pairing_token(config: BrokerConfig) -> PairingToken:
     secret, held by agents already running, and is never shown. Raises :class:`NoAgentToken`."""
     name = config.agent_token_env
     path = _state_file(config, AGENT_TOKEN_FILE)
-    current = os.environ.get(name, "").strip()
-    generates = os.environ.get(GENERATE_ENV) == "1" and path is not None
+    current = declared.named(name)
+    generates = declared.GENERATE_CALLER_TOKEN.get() == "1" and path is not None
     if not generates:
         if current:
             return PairingToken("environment", None)

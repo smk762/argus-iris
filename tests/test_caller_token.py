@@ -11,7 +11,8 @@ import pytest
 from fastapi.testclient import TestClient
 from typer.testing import CliRunner
 
-from vramstoker.broker.caller_token import GENERATE_ENV, TOKEN_FILE, ensure_caller_token
+from vramstoker import declared
+from vramstoker.broker.caller_token import TOKEN_FILE, ensure_caller_token
 from vramstoker.broker.config import BrokerConfig
 from vramstoker.cli import app as cli
 from vramstoker.server.app import create_app
@@ -25,7 +26,7 @@ LEASE = {"tenant": "t", "target": "x", "vram_mb": 0}
 def standalone(tmp_path, monkeypatch):
     """A standalone broker's environment: generation on, a state directory, and no token set. setenv (not delenv)
     so the token the broker puts in the environment is removed again after the test."""
-    monkeypatch.setenv(GENERATE_ENV, "1")
+    monkeypatch.setenv(declared.GENERATE_CALLER_TOKEN.name, "1")
     monkeypatch.setenv("VRAMSTOKER_STATE_DIR", str(tmp_path))
     monkeypatch.setenv(NAME, "")
     return tmp_path / TOKEN_FILE
@@ -61,7 +62,7 @@ def test_a_token_that_is_set_wins_and_nothing_is_written(standalone, monkeypatch
 
 
 def test_without_the_opt_in_nothing_is_generated_and_the_routes_stay_closed(standalone, monkeypatch):
-    monkeypatch.delenv(GENERATE_ENV, raising=False)
+    monkeypatch.delenv(declared.GENERATE_CALLER_TOKEN.name, raising=False)
     client = TestClient(create_app(config(), poll=False))
     assert not standalone.exists()
     assert client.get("/health").json()["caller_token"] is False
@@ -135,7 +136,7 @@ def test_a_fifo_where_the_token_file_goes_is_refused_without_blocking(tmp_path):
 
 def test_token_checks_strip_whitespace_consistently(monkeypatch, tmp_path):
     monkeypatch.setenv("VRAMSTOKER_STATE_DIR", str(tmp_path))
-    monkeypatch.delenv(GENERATE_ENV, raising=False)
+    monkeypatch.delenv(declared.GENERATE_CALLER_TOKEN.name, raising=False)
     monkeypatch.setenv(NAME, "caller-tok\n")
     monkeypatch.setenv("VRAMSTOKER_OPERATOR_TOKEN", " op-tok \n")
     monkeypatch.setenv("VRAMSTOKER_AGENT_TOKEN", "agent-tok\n")
@@ -191,7 +192,7 @@ async def test_agent_token_reads_strip_whitespace_consistently(monkeypatch):
     svc = ServiceConfig(id="svc", node="gpu0", adapter="argus-http", base_url="http://127.0.0.1:8000", container="svc")
     broker = Broker(config(), client=httpx.AsyncClient(transport=httpx.MockTransport(handler)))
 
-    monkeypatch.delenv(agent_read.READ_TOKEN_ENV, raising=False)
+    monkeypatch.delenv(declared.AGENT_READ_TOKEN.name, raising=False)
     monkeypatch.setenv("VRAMSTOKER_AGENT_TOKEN", "agent-tok\n")
     assert broker._read_headers("gpu0") == {"Authorization": f"Bearer {agent_read.read_token('agent-tok')}"}
     assert AgentSettings.from_env().token == "agent-tok"

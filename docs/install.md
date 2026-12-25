@@ -168,7 +168,8 @@ The standalone `compose.yaml` reads these from a `.env` file beside it. Run `doc
 | `VRAMSTOKER_AGENT_PORT` | `9110` | The agent's port. Change `agent_url` in `vramstoker.yaml` to match. |
 | `VRAMSTOKER_ZEROCONF` | off | `1` advertises the broker on your network; needs `VRAMSTOKER_BIND=0.0.0.0`. |
 
-The others are not read from `.env`. Set them where you run vramstoker without Docker, or under a service's `environment:`
+The others are not read from `.env`. These are the common ones; [.env.example](../.env.example) lists every variable
+the broker and agent read. Set them where you run vramstoker without Docker, or under a service's `environment:`
 in your own copy of `compose.yaml`.
 
 | Variable | For | What it sets |

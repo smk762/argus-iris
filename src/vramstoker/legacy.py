@@ -70,7 +70,9 @@ def notices(argv0: str | None = None) -> list[str]:
 
 
 def old_metrics_enabled() -> bool:
-    return os.environ.get(OLD_METRICS_ENV, "").strip().lower() not in {"0", "false", "no", "off"}
+    from vramstoker import declared  # noqa: PLC0415 - it needs argus-cortex, which `vramstoker version` runs without
+
+    return declared.LEGACY_METRICS.get().lower() not in {"0", "false", "no", "off"}
 
 
 def with_old_metric_names(families: Iterable) -> Iterator:
