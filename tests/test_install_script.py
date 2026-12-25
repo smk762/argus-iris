@@ -99,7 +99,8 @@ def test_an_unattended_install_stays_private(run, tmp_path):
 def test_lan_prints_the_command_for_the_next_gpu_machine(run, tmp_path):
     done, _ = run("--lan", "--address", "192.0.2.5", STUB_OLLAMA="1")
     assert done.returncode == 0, done.stderr
-    assert "agent --broker http://192.0.2.5:8120 --token agent-tok" in done.stdout
+    assert "VRAMSTOKER_AGENT_TOKEN=agent-tok sh -s -- agent --broker http://192.0.2.5:8120" in done.stdout
+    assert "--token agent-tok" not in done.stdout
     config = (tmp_path / "vramstoker/vramstoker.yaml").read_text()
     assert "id: ollama," in config and "id: comfyui," not in config
 
@@ -255,6 +256,22 @@ def test_agent_refuses_to_start_when_nodes_call_fails(run):
     done, docker = run(*AGENT, STUB_NODES_EXIT="22")
     assert done.returncode != 0 and "cannot list the broker's nodes" in done.stderr
     assert "run -d" not in docker
+
+
+def test_agent_accepts_token_from_the_environment_without_argv_secret(run, tmp_path):
+    done, docker = run(
+        "agent",
+        "--broker",
+        "http://192.0.2.5:8120",
+        "--node",
+        "box",
+        "--address",
+        "192.0.2.9",
+        VRAMSTOKER_AGENT_TOKEN="env-agent-tok",
+    )
+    assert done.returncode == 0, done.stderr
+    assert "env-agent-tok" not in docker.replace("agent-token", "")
+    assert "stdin: env-agent-tok" in (tmp_path / "docker.log.stdin").read_text()
 
 
 def test_agent_accepts_token_file_without_argv_secret(run, tmp_path):
