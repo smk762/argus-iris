@@ -4,5 +4,5 @@ contact_links:
     url: https://github.com/smk762/vramstoker/security/advisories/new
     about: Report it privately, not as an issue.
   - name: Guided demo
-    url: https://iris.dragonhound.dev
+    url: https://vramstoker.dragonhound.dev
     about: See what vramstoker does on simulated cards before you install it.

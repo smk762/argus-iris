@@ -1,4 +1,4 @@
-"""ui/brand is a copy of argus-cortex brand/packages/iris. The lock check names the file that drifted."""
+"""ui/brand is a copy of argus-cortex brand/packages/vramstoker. The lock check names the file that drifted."""
 
 from __future__ import annotations
 
@@ -25,7 +25,7 @@ def _tree(tmp: Path) -> Path:
     for name in sync_brand.COPY:
         (dest / name).write_bytes(f"<{name}>\n".encode())
     files = {name: sync_brand.file_hash(dest / name) for name in sync_brand.COPY}
-    omitted = {"argus-iris-mono.svg": "ab" * 32}
+    omitted = {"vramstoker-mono.svg": "ab" * 32}
     commit = "a" * 40
     lock = {
         "name": "argus-brand",

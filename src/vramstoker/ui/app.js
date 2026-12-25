@@ -577,11 +577,17 @@ function collectNodeItems(state) {
   for (const l of leases.values()) {
     if (l.node !== state.name) continue;
     const from = l.granted_at ?? l.created_at;
-    const detail = [`${l.priority}`, dur(since(from)), l.reason || null].filter(Boolean).join(" · ");
+    const stalled = l.state === "granted" && Boolean(l.stalled_at);
+    const flags = [
+      stalled ? `stalled (${dur(since(l.active_at ?? l.granted_at))} idle)` : null,
+      l.yield_requested ? "asked to yield" : null,
+      l.fits === false ? "over limit" : null,
+    ];
+    const detail = [`${l.priority}`, dur(since(from)), ...flags, l.reason || null].filter(Boolean).join(" · ");
     items.push({
       key: `l:${l.lease_id}`, kind: "Lease", name: `${l.tenant} · ${l.target}`,
       mbLabel: l.vram_mb ? gb(l.vram_mb) : l.state, color: "var(--dh-success)",
-      status: l.stalled_at || l.fits === false ? "warn" : l.state === "queued" ? "idle" : "busy",
+      status: stalled || l.yield_requested || l.fits === false ? "warn" : l.state === "queued" ? "idle" : "busy",
       detail, actionEl: null,
     });
   }

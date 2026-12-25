@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Checksum lock for the dashboard's copy of argus-cortex ``brand/packages/iris``.
+"""Checksum lock for the dashboard's copy of argus-cortex ``brand/packages/vramstoker``.
 
 Same lock as ``.dh-shared.json`` (per-file sha256, plus a set checksum over the sorted
 ``"<hash>  <path>"`` lines). ``vendor/dh/sync-shared.mjs`` is that check for dh-shared, and it
@@ -8,7 +8,7 @@ a second directory, ``src/vramstoker/ui/brand``. It also fails when a file is ad
 checker only looks at paths already in its lock.
 
 The dashboard copies five files. ``favicon/`` is flattened because ``index.html`` links
-``brand/favicon.ico``, not ``brand/favicon/``. The other files in ``brand/packages/iris`` stay
+``brand/favicon.ico``, not ``brand/favicon/``. The other files in ``brand/packages/vramstoker`` stay
 upstream and are recorded under ``omitted``, as ``.dh-shared.json`` records files it does not vendor.
 
 ::
@@ -18,7 +18,7 @@ upstream and are recorded under ``omitted``, as ``.dh-shared.json`` records file
     make brand
     make brand-sync CORTEX=../argus-cortex
 
-``--sync`` copies ``COPY`` from ``<checkout>/brand/packages/iris``, rewrites ``.brand.json`` (the
+``--sync`` copies ``COPY`` from ``<checkout>/brand/packages/vramstoker``, rewrites ``.brand.json`` (the
 cortex commit included), and removes anything else under ``ui/brand``. ``--check`` fails until
 that rewrite happens.
 """
@@ -34,18 +34,16 @@ import subprocess
 import sys
 from pathlib import Path, PureWindowsPath
 
-# Dest path under ui/brand -> path under brand/packages/iris. Alphabetical by dest name.
-# The mark only: cortex's lockups spell the name the project had before ADR-0033, so the dashboard writes "vramstoker"
-# beside the mark itself until cortex has a lockup that does.
+# Dest path under ui/brand -> path under brand/packages/vramstoker. Alphabetical by dest name.
 COPY: dict[str, str] = {
     "apple-icon.png": "favicon/apple-icon.png",
     "favicon.ico": "favicon/favicon.ico",
     "icon.svg": "favicon/icon.svg",
-    "mark-dark.svg": "argus-iris-dark.svg",
-    "mark-light.svg": "argus-iris-light.svg",
+    "vramstoker-lockup-dark.svg": "vramstoker-lockup-dark.svg",
+    "vramstoker-lockup-light.svg": "vramstoker-lockup-light.svg",
 }
 SOURCE_REPO = "https://github.com/smk762/argus-cortex"
-SOURCE_PATH = "brand/packages/iris"
+SOURCE_PATH = "brand/packages/vramstoker"
 DEST = "src/vramstoker/ui/brand"
 LOCK = ".brand.json"
 # sync-shared.mjs hashes these extensions as LF text; everything else is bytes.
@@ -313,7 +311,9 @@ def sync(cortex: Path, repo: Path) -> dict:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Checksum lock for ui/brand, copied from argus-cortex.")
     parser.add_argument("--check", action="store_true", help="fail if ui/brand does not match .brand.json")
-    parser.add_argument("--sync", metavar="CORTEX", help="copy brand/packages/iris from this argus-cortex checkout")
+    parser.add_argument(
+        "--sync", metavar="CORTEX", help="copy brand/packages/vramstoker from this argus-cortex checkout"
+    )
     parser.add_argument("repo", nargs="?", default=".", help="vramstoker checkout (default: .)")
     args = parser.parse_args(argv)
     if args.check == bool(args.sync):
