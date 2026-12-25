@@ -24,9 +24,12 @@ if [ "$(stat -c %g "$root")" = "$gid" ] && [ "$(id -g)" != "$gid" ]; then chgrp 
 # committed to this public repo, so Octopus holds both files as sensitive variables, base64 (a sensitive value is one
 # line). By hand, the plain *_BODY form is simpler.
 body() {
-  if [ -n "${!2:-}" ]; then printf '%s' "${!2}" | base64 -d; else var "$1" "${3:-}"; fi
+  if [ -n "${!2:-}" ]; then printf '%s' "${!2}" | base64 -d; else var "$1" ${3+"$3"}; fi
 }
 adopt_old_config "$root"
+# deploy-broker.sh swaps in whatever .next files it finds, so none may outlive a run that failed or was refused by the
+# check, an earlier run's included.
+trap 'rc=$?; if [ "$rc" -ne 0 ]; then rm -f "$root/vramstoker.yaml.next" "$root/policy.yaml.next"; fi' EXIT
 config_body=$(body VRAMSTOKER_CONFIG_BODY VRAMSTOKER_CONFIG_B64)
 policy_body=$(body VRAMSTOKER_POLICY_BODY VRAMSTOKER_POLICY_B64 "residents: []")
 printf '%s\n' "$config_body" >"$root/vramstoker.yaml.next"

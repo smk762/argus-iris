@@ -180,6 +180,10 @@ class OperatorService(ServiceConfig):
             raise ValueError("base_url must be an http(s) URL with a host and no credentials")
         if parts.query or parts.fragment:
             raise ValueError("base_url takes no query or fragment")
+        try:
+            _ = parts.port
+        except ValueError:
+            raise ValueError("base_url's port must be a number from 0 to 65535") from None
         return v.rstrip("/")
 
     def headers(self) -> dict[str, str]:

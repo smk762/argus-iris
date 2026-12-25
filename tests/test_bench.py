@@ -222,7 +222,16 @@ async def test_asked_to_yield_it_stops_at_the_next_run_and_releases(monkeypatch)
             return httpx.Response(200, json=state)
         if path == "/leases/L1/heartbeat":
             return httpx.Response(200, json={"state": "granted", "yield_requested": True, "ttl_s": 60})
-        return httpx.Response(200, json={"lease_id": "L1", "state": "granted", "node": "rtx4060", "ttl_s": 60})
+        return httpx.Response(
+            200,
+            json={
+                "lease_id": "L1",
+                "state": "granted",
+                "node": "rtx4060",
+                "base_url": "http://rtx4060:11434",
+                "ttl_s": 60,
+            },
+        )
 
     async def ollama(request: httpx.Request) -> httpx.Response:
         if request.url.path != "/api/generate":
@@ -366,3 +375,81 @@ async def test_stopped_while_asking_for_the_lease_it_gives_the_lease_up(state: s
         with pytest.raises(asyncio.CancelledError):
             await task
     assert released == ["/leases/l-1/release"]
+
+
+async def test_bench_host_start_rejects_second_concurrent_run() -> None:
+    host = bench.BenchHost()
+    gate = asyncio.Event()
+
+    async def slow(_stage) -> bench.BenchReport:
+        await gate.wait()
+        raise bench.BenchError("stopped")
+
+    first = host.start(BenchRequest(service="ollama", model=MODEL), slow)
+    try:
+        with pytest.raises(bench.BenchError, match="already running"):
+            host.start(BenchRequest(service="ollama", model=MODEL), slow)
+        assert host.current is first
+    finally:
+        await host.aclose()
+
+
+async def test_bench_refuses_to_send_service_token_when_lease_has_no_base_url() -> None:
+    released: list[str] = []
+    service_calls: list[httpx.Request] = []
+
+    def broker_handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/services":
+            return httpx.Response(
+                200,
+                json=[{"id": "ollama", "node": "rtx4060", "adapter": "ollama", "base_url": "http://rtx4060:11434"}],
+            )
+        if request.url.path == "/nodes/rtx4060":
+            return httpx.Response(200, json=node(loaded=True).model_dump(mode="json"))
+        if request.url.path == "/leases":
+            return httpx.Response(
+                200,
+                json={
+                    "lease_id": "L-empty-url",
+                    "state": "granted",
+                    "node": "rtx4060",
+                    "base_url": None,
+                    "ttl_s": 60,
+                },
+            )
+        if request.url.path == "/leases/L-empty-url/release":
+            released.append(request.url.path)
+            return httpx.Response(200, json={"state": "released"})
+        raise AssertionError(f"unexpected broker call: {request.method} {request.url.path}")
+
+    def service_handler(request: httpx.Request) -> httpx.Response:
+        service_calls.append(request)
+        return httpx.Response(200, json={})
+
+    async with (
+        httpx.AsyncClient(transport=httpx.MockTransport(broker_handler), base_url="http://broker") as broker_client,
+        httpx.AsyncClient(transport=httpx.MockTransport(service_handler)) as svc_client,
+    ):
+        with pytest.raises(bench.BenchError, match="another service"):
+            await run_bench(
+                broker_client,
+                svc_client,
+                BenchRequest(service="ollama", model=MODEL),
+                service_headers={"Authorization": "Bearer secret-svc-token"},
+            )
+    assert [r.url.path for r in service_calls if r.url.path == "/api/generate"] == []
+    assert released == ["/leases/L-empty-url/release"]
+
+
+async def test_heartbeats_stop_after_yield_or_lease_loss() -> None:
+    calls = 0
+
+    def broker_handler(_request: httpx.Request) -> httpx.Response:
+        nonlocal calls
+        calls += 1
+        return httpx.Response(200, json={"state": "granted", "yield_requested": True})
+
+    yielded = asyncio.Event()
+    async with httpx.AsyncClient(transport=httpx.MockTransport(broker_handler), base_url="http://broker") as client:
+        await asyncio.wait_for(bench._heartbeats(client, "L1", 0.03, yielded), timeout=1.0)
+    assert yielded.is_set() and calls == 1

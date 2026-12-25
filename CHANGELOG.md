@@ -44,6 +44,20 @@ Entries up to 0.7.0 use the names of their time (`argus-iris`, `IRIS_*`, `iris.y
 - CI calls argus-ci v1.5.0 and runs the tests in four processes (`test-workers: 4`), so a PR waits less for them.
 - `docs/operating.md` names 0.7.0 as the first release that reads the agent token file in "The agent's token",
   and the fleet-deploy steps point there instead of repeating a version of their own.
+- The standalone installer's LAN finish prints the next GPU machine's join command with the pairing token in
+  `VRAMSTOKER_AGENT_TOKEN`, not on `--token`, so the secret stays off argv. `--token` still works.
+- CI checks the branch rules: PRs into `dev`, and `main` following `dev` (`.github/workflows/branch-rules.yml`).
+
+### Fixed
+
+- One service can no longer stop polling for every node. A port that is not one, a token no HTTP header can carry, a
+  newer `resident_version` or a deeply nested reply used to end the whole round, each time, and leave every node's
+  state stale. Now that service alone reads as down (a newer `resident_version` as up, off contract) and
+  `service_read_failed` is logged once. The service directory's round is held to the same.
+- Adding a service from the dashboard refuses a bad port and a token that is not printable ASCII.
+- `scripts/deploy/render-config.sh` removes the files it staged when it fails or the check refuses them. They stayed,
+  and `deploy-broker.sh` run after it by hand put the refused config live. It also stops on a missing config instead
+  of rendering an empty one.
 
 ## [0.7.0] - 2026-12-24
 
