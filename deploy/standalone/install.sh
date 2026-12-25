@@ -12,7 +12,15 @@
 #
 # Running it again keeps your vramstoker.yaml, policy.yaml and .env, and updates the containers.
 # It installs no drivers and changes nothing outside DIR and Docker.
+#
+# An install made when this was argus-iris (in ~/iris) is moved over where it is: its settings, config, tokens and
+# registrations are kept, and IRIS_* variables are read as VRAMSTOKER_*.
 set -eu
+
+for old in $(env | sed -n 's/^\(IRIS_[A-Z0-9_]*\)=.*/\1/p'); do
+    new=VRAMSTOKER_${old#IRIS_}
+    eval "[ -n \"\${$new:-}\" ] || export $new=\"\$$old\""
+done
 
 BASE_URL=${VRAMSTOKER_BASE_URL:-https://raw.githubusercontent.com/smk762/vramstoker/main/deploy/standalone}
 IMAGE_REPO=ghcr.io/smk762/vramstoker
@@ -93,11 +101,13 @@ install_agent() {
 
     name=${VRAMSTOKER_AGENT_NAME:-vramstoker-agent}
     port=${VRAMSTOKER_AGENT_PORT:-9110}
-    if docker container inspect "$name" >/dev/null 2>&1; then
-        die "a container called $name already exists here, so this machine has an agent already.
+    for other in "$name" iris-agent; do # iris-agent: one joined before the rename
+        if docker container inspect "$other" >/dev/null 2>&1; then
+            die "a container called $other already exists here, so this machine has an agent already.
 An agent reports to one broker: two brokers would hand out the same VRAM.
-To update that agent, or to move this machine to $broker: docker rm -f $name, then run this again."
-    fi
+To update that agent, or to move this machine to $broker: docker rm -f $other, then run this again."
+        fi
+    done
     if listening "$port"; then
         die "port $port is in use here: another vramstoker agent? One machine needs only one."
     fi
@@ -138,6 +148,10 @@ Set VRAMSTOKER_TAG to the image tag the agent should run (the broker's release).
 Set VRAMSTOKER_TAG to the image tag the agent should run (the broker's release)."
     fi
     image=$IMAGE_REPO:$tag
+    # A release from before the rename was published as argus-iris only, and its agent takes other settings.
+    docker image inspect "$image" >/dev/null 2>&1 || docker pull -q "$image" >/dev/null 2>&1 ||
+        die "there is no $image. If the broker at $broker still runs argus-iris (a release from before
+the rename to vramstoker), update it first: run this installer on the broker's machine. Then run this again."
     check_gpu_in_docker "$image"
 
     # The token goes in on standard input and stays in a volume, so `docker inspect` does not show it (ADR-0029).
@@ -192,6 +206,34 @@ BROKER_ONLY_CONFIG='nodes: {}
 services: []
 admission: observe'
 
+# An install made as argus-iris: .env names its settings IRIS_*, the config is iris.yaml, and the compose project was
+# "iris", with the broker's tokens and registrations in the volume iris_iris-state.
+adopt_old_files() {
+    if [ -f .env ] && grep -q '^IRIS_' .env; then
+        sed 's/^IRIS_/VRAMSTOKER_/' .env >.env.new
+        cat .env.new >.env
+        rm .env.new
+    fi
+    if [ -f iris.yaml ] && [ ! -e vramstoker.yaml ]; then mv iris.yaml vramstoker.yaml; fi
+}
+
+adopt_old_state() { # IMAGE: stop the old containers and copy their volume, once. The old volume is kept.
+    old_volume=iris_iris-state new_volume=vramstoker_vramstoker-state
+    docker volume inspect "$old_volume" >/dev/null 2>&1 || return 0
+    if [ -n "$(docker compose -p iris ps -aq 2>/dev/null)" ]; then
+        say "Moving this install from argus-iris to vramstoker (its tokens and registrations are kept)..."
+        docker compose -p iris down --remove-orphans >/dev/null 2>&1 || die "could not stop the argus-iris containers"
+    fi
+    docker volume inspect "$new_volume" >/dev/null 2>&1 && return 0
+    docker volume create --label com.docker.compose.project=vramstoker \
+        --label com.docker.compose.volume=vramstoker-state "$new_volume" >/dev/null &&
+        docker run --rm --user root --network none -v "$old_volume:/from:ro" -v "$new_volume:/to" "$1" \
+            cp -a /from/. /to/ || {
+        docker volume rm "$new_volume" >/dev/null 2>&1 || true
+        die "could not copy the old install's state from the Docker volume $old_volume"
+    }
+}
+
 fetch() { # NAME: to NAME.new, so a download cut short leaves nothing in place
     curl -fsSL "$BASE_URL/$1" -o "$1.new" || die "could not download $1"
 }
@@ -230,6 +272,7 @@ install_broker() {
     mkdir -p "$dir"
     cd "$dir"
     [ ! -e .git ] || die "$dir is a git checkout: pick another directory with --dir"
+    adopt_old_files
 
     [ "$broker_only" = no ] || remember VRAMSTOKER_AGENT off
     with_agent=no
@@ -240,10 +283,13 @@ install_broker() {
             say "No NVIDIA GPU here: installing the broker and dashboard only."
         fi
     fi
-    if [ "$with_agent" = yes ] && docker container inspect "${VRAMSTOKER_AGENT_NAME:-vramstoker-agent}" >/dev/null 2>&1; then
-        die "this machine already has an agent (${VRAMSTOKER_AGENT_NAME:-vramstoker-agent}), which reports to another broker.
-Use that broker, or remove it (docker rm -f ${VRAMSTOKER_AGENT_NAME:-vramstoker-agent}), or add --broker-only."
-    fi
+    # iris-agent: one joined to another broker before the rename.
+    for other in "${VRAMSTOKER_AGENT_NAME:-vramstoker-agent}" iris-agent; do
+        if [ "$with_agent" = yes ] && docker container inspect "$other" >/dev/null 2>&1; then
+            die "this machine already has an agent ($other), which reports to another broker.
+Use that broker, or remove it (docker rm -f $other), or add --broker-only."
+        fi
+    done
 
     tag=$(setting VRAMSTOKER_TAG latest)
     [ "$with_agent" = no ] || check_gpu_in_docker "$IMAGE_REPO:$tag"
@@ -256,6 +302,10 @@ Use that broker, or remove it (docker rm -f ${VRAMSTOKER_AGENT_NAME:-vramstoker-
         say "compose.yaml has changed; the old one is now compose.yaml.bak."
     fi
     mv compose.yaml.new compose.yaml
+    if docker volume inspect iris_iris-state >/dev/null 2>&1; then
+        docker pull -q "$IMAGE_REPO:$tag" >/dev/null || die "could not pull $IMAGE_REPO:$tag"
+        adopt_old_state "$IMAGE_REPO:$tag"
+    fi
     ours=$(docker compose ps -q broker 2>/dev/null || true)
     if [ -z "$ours" ] && listening "$port"; then
         die "port $port is already in use: is vramstoker installed here another way? Stop it, or set VRAMSTOKER_PORT."
@@ -399,7 +449,7 @@ firewall_hint() { # other machines cannot get in through a firewall, and only ro
 }
 
 main() {
-    mode=broker dir=${VRAMSTOKER_DIR:-$HOME/vramstoker} expose="" broker_only=no
+    mode=broker dir=${VRAMSTOKER_DIR:-} expose="" broker_only=no
     broker="" token=${VRAMSTOKER_AGENT_TOKEN:-} node="" address=""
     [ "${1:-}" != agent ] || {
         mode=agent
@@ -437,6 +487,11 @@ main() {
         esac
         shift
     done
+    if [ -z "$dir" ]; then
+        dir=$HOME/vramstoker
+        # An install from before the rename stays where it is.
+        if [ ! -e "$dir" ] && [ -f "$HOME/iris/compose.yaml" ]; then dir=$HOME/iris; fi
+    fi
     if [ "$mode" = agent ]; then
         need curl "Install curl."
         install_agent

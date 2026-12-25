@@ -21,6 +21,11 @@ DOCKER = """#!/bin/sh
 echo "$@" >>"$STUB_LOG"
 case "$*" in
     "container inspect"*) [ -n "${STUB_HAS_AGENT:-}" ] || exit 1 ;;
+    "image inspect"*) [ -z "${STUB_NO_IMAGE:-}" ] || exit 1 ;;
+    "pull"*) [ -z "${STUB_NO_IMAGE:-}" ] || exit 1 ;;
+    "volume inspect iris_iris-state") [ -n "${STUB_OLD_INSTALL:-}" ] || exit 1 ;;
+    "volume inspect"*) exit 1 ;;
+    *"-p iris ps -aq") [ -z "${STUB_OLD_INSTALL:-}" ] || echo old ;;
     "run -d"*) exit "${STUB_RUN_EXIT:-0}" ;;
     *"agent-token --help") exit "${STUB_PROBE_EXIT:-0}" ;;
     "run --rm -i"*) echo "stdin: $(cat)" >>"$STUB_LOG.stdin" ;;
@@ -61,7 +66,7 @@ def run(tmp_path):
     log.touch()
 
     def _run(*args, **env):
-        environ = {k: v for k, v in os.environ.items() if not k.startswith(("VRAMSTOKER_", "STUB_"))}
+        environ = {k: v for k, v in os.environ.items() if not k.startswith(("VRAMSTOKER_", "IRIS_", "STUB_"))}
         environ |= {
             "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
             "VRAMSTOKER_DIR": str(tmp_path / "vramstoker"),
@@ -300,3 +305,48 @@ def test_a_machine_with_another_brokers_agent_gets_no_second_one(run):
     done, docker = run(STUB_HAS_AGENT="1")
     assert done.returncode != 0 and "already has an agent" in done.stderr
     assert "compose up" not in docker
+
+
+def test_an_install_made_as_argus_iris_is_moved_over_where_it_is(run, tmp_path):
+    """Its directory, settings and config are kept, and its tokens and registrations copied (ADR-0033)."""
+    old = tmp_path / "home/iris"
+    old.mkdir(parents=True)
+    (old / "compose.yaml").write_text("name: iris\n")
+    (old / ".env").write_text("IRIS_BIND=0.0.0.0\nIRIS_ZEROCONF=1\nIRIS_PORT=8130\n")
+    (old / "iris.yaml").write_text("nodes: {}\nservices: []\n# mine\n")
+    (old / "policy.yaml").write_text("residents: []\n")
+    done, docker = run("--address", "192.0.2.5", HOME=str(tmp_path / "home"), VRAMSTOKER_DIR="", STUB_OLD_INSTALL="1")
+    assert done.returncode == 0, done.stderr
+    assert not (tmp_path / "home/vramstoker").exists()
+    env_text = (old / ".env").read_text()
+    assert "IRIS_" not in env_text
+    for line in ("VRAMSTOKER_BIND=0.0.0.0", "VRAMSTOKER_ZEROCONF=1", "VRAMSTOKER_PORT=8130"):
+        assert re.search(rf"^{re.escape(line)}$", env_text, re.M)
+    assert (old / "vramstoker.yaml").read_text().endswith("# mine\n") and not (old / "iris.yaml").exists()
+    assert (old / "compose.yaml").read_text() == (STANDALONE / "compose.yaml").read_text()
+    calls = docker.splitlines()
+    down = calls.index("compose -p iris down --remove-orphans")
+    copy = next(i for i, c in enumerate(calls) if c.endswith("cp -a /from/. /to/"))
+    up = next(i for i, c in enumerate(calls) if c.startswith("compose up -d"))
+    assert down < copy < up
+    assert "-v iris_iris-state:/from:ro -v vramstoker_vramstoker-state:/to" in calls[copy]
+    assert "volume rm" not in docker
+    assert "http://192.0.2.5:8130/ui/" in done.stdout
+
+
+def test_a_new_install_copies_and_stops_nothing(run):
+    done, docker = run()
+    assert done.returncode == 0, done.stderr
+    assert "down" not in docker and "cp -a" not in docker and "volume create" not in docker
+
+
+def test_the_old_variables_still_configure_the_installer(run, tmp_path):
+    done, _ = run(VRAMSTOKER_DIR="", IRIS_DIR=str(tmp_path / "elsewhere"), IRIS_PORT="8140")
+    assert done.returncode == 0, done.stderr
+    assert "VRAMSTOKER_PORT=8140" in (tmp_path / "elsewhere/.env").read_text()
+
+
+def test_an_agent_is_not_joined_to_a_broker_from_before_the_rename(run):
+    done, docker = run(*AGENT, STUB_NO_IMAGE="1")
+    assert done.returncode == 1 and "still runs argus-iris" in done.stderr
+    assert "run -d" not in docker
