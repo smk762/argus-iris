@@ -216,6 +216,7 @@ class Registry:
         # their ledger on its next reconcile, even when the name is announced again before that.
         self.forgotten: dict[str, set[str]] = {}
         self._configured_fp: list[str] = []
+        self._unreadable_on_load: bool = False
         self._combine()
 
     def _combine(self) -> None:
@@ -829,6 +830,20 @@ class Registry:
             fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)  # it holds admin tokens
             with os.fdopen(fd, "w") as fh:
                 json.dump(data, fh, indent=1)
+            if self._unreadable_on_load and path.exists():
+                stamp = self.clock().strftime("%Y%m%dT%H%M%SZ")
+                backup = path.with_name(f"{path.name}.unreadable-{stamp}")
+                i = 1
+                while backup.exists():
+                    backup = path.with_name(f"{path.name}.unreadable-{stamp}-{i}")
+                    i += 1
+                try:
+                    path.rename(backup)
+                except OSError as exc:
+                    log.warning("registrations_backup_failed", path=str(path), backup=str(backup), error=str(exc))
+                else:
+                    log.warning("registrations_backed_up", path=str(path), backup=str(backup))
+                self._unreadable_on_load = False
             os.replace(tmp, path)
         except OSError as exc:
             log.warning("registrations_not_saved", path=str(path), error=str(exc))
@@ -851,8 +866,10 @@ class Registry:
         try:
             data = json.loads(path.read_text())
         except (OSError, ValueError) as exc:
+            self._unreadable_on_load = True
             log.warning("registrations_unreadable", path=str(path), error=str(exc))
             return
+        self._unreadable_on_load = False
         for t, row in (data.get("tenants") or {}).items():
             try:
                 instances = {
