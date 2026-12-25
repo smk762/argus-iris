@@ -127,8 +127,11 @@ def test_the_config_file_wins_and_bad_entries_are_refused(env):
         {**COMFY, "token_env": "VRAMSTOKER_AGENT_TOKEN"},  # no pointing an existing secret at a new host
         {**COMFY, "base_url": "file:///etc/passwd"},
         {**COMFY, "base_url": "http://user:pw@host:1"},
+        {**COMFY, "base_url": "http://host:81x"},
+        {**COMFY, "base_url": "http://host:99999999"},
         {**COMFY, "adapter": "nope"},
         {**COMFY, "token": 5},
+        {**COMFY, "token": "abc\u201dd"},  # no header can carry it
         {**COMFY, "id": "other"},
     ):
         assert client.put("/operator/services/c", json=bad, headers=OP).status_code == 422, bad

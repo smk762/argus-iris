@@ -780,6 +780,8 @@ def create_app(
         token = fields.pop("token", None)
         if token is not None and not isinstance(token, str):
             raise HTTPException(422, "token must be a string")
+        if token and not (token.isascii() and token.isprintable()):
+            raise HTTPException(422, "token must be printable ASCII: it is sent in a header")
         if "id" in fields and fields["id"] != service_id:
             raise HTTPException(422, "the id is the path's")
         fields["id"] = service_id

@@ -19,7 +19,8 @@ import structlog
 from argus_cortex import utc_now
 
 from vramstoker import agent_read
-from vramstoker.broker.adapters import ServiceReading, build_adapter
+from vramstoker.broker.adapters import Adapter, ServiceReading, build_adapter
+from vramstoker.broker.adapters.base import unreachable
 from vramstoker.broker.adapters.openai_server import SLEEP_ROUTES
 from vramstoker.broker.config import BrokerConfig, NodeConfig, ServiceConfig, report_only
 from vramstoker.broker.directory import Directory, own_container_id
@@ -280,6 +281,7 @@ class Broker:
         self.registry.load()
         self.registry.reconcile()
         self._adapters = {s.id: build_adapter(s) for s in config.services}
+        self._read_failures: dict[str, str] = {}  # service id -> the unexpected error last logged for it
         self.directory = Directory(config, self._client, self_id=own_container_id())
         self.directory.rebuild(self.registry.inventory)
         self.nodes: dict[str, NodeState] = {
@@ -344,10 +346,27 @@ class Broker:
         seq = self._poll_seq
         return await self._poll_node(name, cfg), seq
 
+    async def _read_service(self, adapter: Adapter) -> ServiceReading:
+        """One service's reading. Whatever its adapter raises is that service's reading, never the round's failure:
+        poll_once gathers every node, so one raise here would leave all of them stale."""
+        sid = adapter.service.id
+        try:
+            reading = await adapter.read(self._client)
+        except Exception as exc:  # noqa: BLE001 - a bad port, an unencodable token, a body nested too deep
+            while isinstance(exc, ExceptionGroup) and len(exc.exceptions) == 1:  # anyio wraps a port out of range
+                exc = exc.exceptions[0]
+            failed = unreachable(exc)
+            if self._read_failures.get(sid) != failed.error:
+                self._read_failures[sid] = failed.error or ""
+                log.warning("service_read_failed", service=sid, error=failed.error)
+            return failed
+        self._read_failures.pop(sid, None)
+        return reading
+
     async def _poll_node(self, name: str, cfg: NodeConfig) -> NodeState:
         services = self.config.services_on(name)
         snap_result, *readings = await asyncio.gather(
-            self._fetch_snapshot(name, cfg), *(self._adapters[s.id].read(self._client) for s in services)
+            self._fetch_snapshot(name, cfg), *(self._read_service(self._adapters[s.id]) for s in services)
         )
         snapshot, error = snap_result
         # It may have been forgotten or moved during the await: an old host's containers must not place services.
