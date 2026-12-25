@@ -325,15 +325,36 @@ async def _release(
         await broker.post(f"/leases/{lease_id}/release", json=body.model_dump(mode="json", exclude_none=True))
 
 
-async def _heartbeats(broker: httpx.AsyncClient, lease_id: str, ttl_s: float, yielded: asyncio.Event) -> None:
+class _Stop:
+    """Why no further run may start, once there is a reason."""
+
+    reason: str | None = None
+
+
+async def _heartbeats(broker: httpx.AsyncClient, lease_id: str, ttl_s: float, stop: _Stop) -> None:
+    """Renew the lease until there is a reason to stop at the next run: the broker asks for the GPU, the lease is gone,
+    or nothing has renewed it for its whole ttl, after which the broker may have given the GPU to someone else. A beat
+    that got no answer, or a 5xx, says nothing about the lease and is sent again."""
+    renewed = time.monotonic()
     while True:
+        sent = time.monotonic()
         with contextlib.suppress(httpx.HTTPError, ValueError):
             resp = await broker.post(f"/leases/{lease_id}/heartbeat", json=Heartbeat(stage="benchmark").model_dump())
-            # Asked to yield, or the lease is gone (404, or ended by the broker): either way stop at the next run.
-            if resp.status_code != 200 or resp.json().get("yield_requested") or resp.json().get("state") != "granted":
-                yielded.set()
-                return
-        await asyncio.sleep(ttl_s / 3)
+            if resp.status_code < 500:
+                body = resp.json() if resp.status_code == 200 else None
+                if not isinstance(body, dict) or body.get("state") != "granted":
+                    said = body.get("state") if isinstance(body, dict) else f"HTTP {resp.status_code}"
+                    stop.reason = f"the lease ended ({said})"
+                    return
+                if body.get("yield_requested"):
+                    stop.reason = "the broker asked the benchmark to make way"
+                    return
+                renewed = sent
+        left = renewed + ttl_s - time.monotonic()
+        if left <= 0:
+            stop.reason = "the broker stopped answering, so the lease could not be renewed"
+            return
+        await asyncio.sleep(min(ttl_s / 3, left))
 
 
 async def run_bench(
@@ -420,9 +441,9 @@ async def run_bench(
             f"the lease for {req.service}:{req.model} was placed on another service ({lease.base_url or 'none'}), not "
             f"{req.service}: nothing was run"
         )
-    yielded = asyncio.Event()
+    stop = _Stop()
     sampler = _Sampler(broker, node_name, req.service, req.model)
-    beat = asyncio.create_task(_heartbeats(broker, lease.lease_id, lease.ttl_s, yielded))
+    beat = asyncio.create_task(_heartbeats(broker, lease.lease_id, lease.ttl_s, stop))
     watch: asyncio.Task | None = None
     runs: list[BenchRun] = []
     load_s: float | None = None
@@ -446,12 +467,11 @@ async def run_bench(
         watch = asyncio.create_task(sampler.run())
         run_t0 = time.monotonic()
         while len(runs) < MAX_RUNS and (len(runs) < MIN_RUNS or time.monotonic() - run_t0 < min_run_s):
-            if yielded.is_set():
+            if stop.reason:
                 if not runs:
-                    raise BenchError("the broker asked the benchmark to make way before its first run finished")
-                notes.append(
-                    f"Stopped after {len(runs)} of {MIN_RUNS} runs: the broker asked the benchmark to make way."
-                )
+                    raise BenchError(f"{stop.reason} before the first run finished")
+                done = f"{len(runs)} of {MIN_RUNS}" if len(runs) < MIN_RUNS else len(runs)
+                notes.append(f"Stopped after {done} runs: {stop.reason}.")
                 break
             say(f"run {len(runs) + 1}")
             runs.append(await _generate(service, base_url, req.model, num_ctx, headers))

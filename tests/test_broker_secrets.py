@@ -204,6 +204,15 @@ def test_a_deploy_given_no_token_leaves_broker_env_alone(deploy) -> None:
     assert "--force-recreate" not in calls
 
 
+def test_a_blank_token_does_not_replace_the_one_in_the_file(deploy) -> None:
+    run, env_file = deploy
+    run(ARGUS_GPU_BROKER_TOKEN="one")
+    assert "--force-recreate" not in run(ARGUS_GPU_BROKER_TOKEN=" \t")
+    assert env_file.read_text() == "ARGUS_GPU_BROKER_TOKEN=one\n"
+    run(ARGUS_GPU_BROKER_TOKEN=" two\n")  # pasted with the space around it
+    assert env_file.read_text() == "ARGUS_GPU_BROKER_TOKEN=two\n"
+
+
 def test_a_deploy_given_some_tokens_keeps_the_others(deploy) -> None:
     """A step that exports one token must not take the others from the broker, nor a line someone added by hand."""
     run, env_file = deploy

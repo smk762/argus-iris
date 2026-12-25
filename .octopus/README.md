@@ -19,7 +19,7 @@ Why it was done, what was tested against production and what it cost:
 | Path | What | Managed by |
 |---|---|---|
 | `terraform/` | Space, environments, lifecycle, GHCR and GitHub feeds, Git credential, project, release trigger | Terraform |
-| `project/` | Deployment process, runbooks, non-sensitive variables (OCL) | Octopus Config as Code: edit in the UI, it commits to a branch, PR to `dev` |
+| `project/` | Deployment process, runbooks, non-sensitive variables (OCL) | Octopus Config as Code: edit the files here, PR to `dev`. Not in the UI: a save there publishes your name and login email (below) |
 | [`../scripts/deploy/`](../scripts/deploy/) | What each deployment step does; they need no Octopus | This repo |
 | `runbooks/` | What each runbook does | This repo |
 

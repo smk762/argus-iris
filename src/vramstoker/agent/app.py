@@ -260,15 +260,13 @@ class Agent:
         return self.snapshot
 
     async def allowed(self, name: str) -> bool:
-        """The broker may act on *name*: allow-listed, or labelled for it where the agent opted in to the label."""
+        """The broker may act on *name*: allow-listed, or labelled for it where the agent opted in to the label. Raises
+        DockerError when the label cannot be read, which is neither a yes nor a no."""
         if name in self.settings.containers:
             return True
         if self.settings.manage_label is None:
             return False
-        try:
-            info = await self.docker.inspect(name)  # the label as it is now, not as the last poll saw it
-        except DockerError:
-            return False
+        info = await self.docker.inspect(name)  # the label as it is now, not as the last poll saw it
         return info is not None and self.settings.manages(info.name, info.labels)
 
     async def announce(self, client: httpx.AsyncClient) -> bool:
@@ -291,9 +289,9 @@ class Agent:
 
     async def act(self, name: str, action: ContainerAction) -> ActionResult:
         """Run *action* on *name*, which must pass :meth:`allowed` here, next to the Docker call, whoever the caller."""
-        if not await self.allowed(name):
-            raise ContainerNotAllowed(f"container {name!r} is not on this agent's allowlist")
         try:
+            if not await self.allowed(name):
+                raise ContainerNotAllowed(f"container {name!r} is not on this agent's allowlist")
             outcome = await self.docker.act(name, action)
         except DockerError as exc:
             log.warning("container_action_failed", container=name, action=action.value, error=str(exc))
