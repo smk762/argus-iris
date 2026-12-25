@@ -80,9 +80,7 @@ def test_the_command_takes_a_token_that_starts_with_a_dash(token_file: Path) -> 
 
 
 def test_the_command_refuses_the_pairing_placeholder(token_file: Path) -> None:
-    placeholder = re.search(
-        r'agent-token -- \$\{token \|\| "([^"]+)"', (ROOT / "src/vramstoker/ui/pair.js").read_text()
-    )
+    placeholder = re.search(r'agent-token -- \$\{[^}]*?"([A-Z-]+)"\}', (ROOT / "src/vramstoker/ui/pair.js").read_text())
     assert placeholder
     result = CliRunner().invoke(cli, ["agent-token", "--", placeholder[1]])
     assert result.exit_code == 1

@@ -10,6 +10,7 @@ const api = (path) => new URL(`../${path}`, location.href);
 const $ = (sel) => document.querySelector(sel);
 
 const LOOPBACK = /^(localhost|127\.[\d.]+|\[::1\])$/;
+const SAFE_TOKEN = /^[A-Za-z0-9._~+/=-]+$/;
 
 /** This broker's address as another machine would use it, or "" when the page's own address cannot say. */
 function brokerAddress(href, ingress) {
@@ -33,7 +34,7 @@ function pairCommand({ name, address, broker, token, version }) {
   const image = `ghcr.io/smk762/vramstoker:${tag}`;
   const save = [
     "docker run --rm --user root --cap-drop ALL --network none -v vramstoker-agent-token:/etc/vramstoker-agent",
-    `${image} vramstoker agent-token -- ${token || "PASTE-THE-AGENT-TOKEN"}`,
+    `${image} vramstoker agent-token -- ${token && SAFE_TOKEN.test(token) ? token : "PASTE-THE-AGENT-TOKEN"}`,
   ].join(" ");
   const run = [
     "docker run -d --name vramstoker-agent --restart unless-stopped",
@@ -90,11 +91,13 @@ onTokenChange(({ proxied }) => {
 async function refresh() {
   const read = (path) => fetch(api(path)).then((r) => (r.ok ? r.json() : null)).catch(() => null);
   const [health, nodes] = await Promise.all([read("health"), read("nodes")]);
-  state.version = health?.version ?? "";
-  state.pairingUrl = health?.pairing_url ?? null;
-  broker();
+  if (health) {
+    state.version = health.version ?? "";
+    state.pairingUrl = health.pairing_url ?? null;
+    broker();
+  }
   if (Array.isArray(nodes)) suggest(nameField, freeName(nodes.map((n) => n.name)));
-  render();
+  if (health || Array.isArray(nodes)) render();
 }
 
 $("#pair-token").addEventListener("click", async (e) => {
