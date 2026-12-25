@@ -42,6 +42,8 @@ Entries up to 0.7.0 use the names of their time (`argus-iris`, `IRIS_*`, `iris.y
 ### Changed
 
 - CI calls argus-ci v1.5.0 and runs the tests in four processes (`test-workers: 4`), so a PR waits less for them.
+- `docs/operating.md` names 0.7.0 as the first release that reads the agent token file in "The agent's token",
+  and the fleet-deploy steps point there instead of repeating a version of their own.
 
 ## [0.7.0] - 2026-12-24
 

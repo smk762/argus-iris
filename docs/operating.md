@@ -120,7 +120,7 @@ given stay in that file as they are: to remove one, delete its line and restart 
 
 ```bash
 export VRAMSTOKER_TAG=0.7.0 VRAMSTOKER_AGENT_NODE=<node name in vramstoker.yaml> HOST_IP=<LAN address> VRAMSTOKER_BROKER_URL=http://<broker>:8120
-export VRAMSTOKER_AGENT_TOKEN=<agent token>   # the first deploy of 0.7.0 or later, and to change it
+export VRAMSTOKER_AGENT_TOKEN=<agent token>   # first deploy, and to change it; see The agent's token
 sudo -E scripts/deploy/deploy-agent.sh
 ```
 
@@ -373,10 +373,10 @@ docker compose up -d --force-recreate vramstoker-agent
 ```
 
 The file must belong to root and be closed to everyone else (mode 600), or the agent refuses it and logs
-`agent_token_file_refused`. `deploy-agent.sh` writes it for you. Releases up to 0.6.0 do not read it, so set
-`VRAMSTOKER_TAG` to a later one. `GET :9110/health` shows `actions_enabled: true` once the
-agent has a token. An `VRAMSTOKER_AGENT_TOKEN` line left in `deploy/.env` does nothing now: move its value to the file and
-delete the line.
+`agent_token_file_refused`. `deploy-agent.sh` writes it for you. The agent reads this file from 0.7.0.
+Releases up to 0.6.0 do not read it, so set `VRAMSTOKER_TAG` to 0.7.0 or later. `GET :9110/health` shows
+`actions_enabled: true` once the agent has a token. An `VRAMSTOKER_AGENT_TOKEN` line left in `deploy/.env` does
+nothing now: move its value to the file and delete the line.
 
 An agent you run without a container takes `VRAMSTOKER_AGENT_TOKEN`, which wins, or `VRAMSTOKER_AGENT_TOKEN_FILE`, a file of the same
 kind owned by the user it runs as. `vramstoker agent-token --file PATH` writes one from standard input.
