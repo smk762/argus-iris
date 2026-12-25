@@ -16,6 +16,12 @@ from vramstoker.models import ContainerAction, ContainerEntry, PortMap
 DEFAULT_SOCKET = "/var/run/docker.sock"
 # Docker's container name grammar (an ID matches it too). It has no "/", "?" or "#", so a ref cannot step out of
 # /containers/{ref}/ to another Engine endpoint on the root-equivalent socket.
+# How long Docker may take to answer a stop or restart: it replies only once the container has stopped, which is up to the
+# container's own stop timeout (compose's stop_grace_period, 10 s when unset) and then the kill. The wait has a cap, for
+# the broker waits on this call too (its AGENT_ACTION_TIMEOUT_S must stay above cap plus margin).
+DEFAULT_STOP_TIMEOUT_S = 10
+MAX_STOP_TIMEOUT_S = 120
+STOP_MARGIN_S = 30
 _REF = re.compile(r"/?[a-zA-Z0-9][a-zA-Z0-9_.-]*")
 
 
@@ -40,6 +46,7 @@ class ContainerInfo:
     running: bool
     pid: int | None  # main process, host PID namespace
     labels: dict[str, str] = field(default_factory=dict)
+    stop_timeout_s: int = DEFAULT_STOP_TIMEOUT_S  # negative: Docker waits for as long as the container takes
 
 
 def label_true(labels: dict[str, str], key: str = MANAGE_LABEL) -> bool:
@@ -53,6 +60,7 @@ def parse_inspect(data: dict) -> ContainerInfo:
     labels = (data.get("Config") or {}).get("Labels") or {}
     state = data.get("State") or {}
     pid = state.get("Pid") or None
+    stop_timeout = (data.get("Config") or {}).get("StopTimeout")
     return ContainerInfo(
         id=data.get("Id", ""),
         name=name,
@@ -60,7 +68,16 @@ def parse_inspect(data: dict) -> ContainerInfo:
         running=bool(state.get("Running")),
         pid=pid,
         labels=dict(labels),
+        stop_timeout_s=DEFAULT_STOP_TIMEOUT_S if stop_timeout is None else int(stop_timeout),
     )
+
+
+def stop_wait_s(info: ContainerInfo | None) -> float:
+    """How long to wait for Docker's answer to a stop or restart of *info*."""
+    grace = DEFAULT_STOP_TIMEOUT_S if info is None else info.stop_timeout_s
+    if grace < 0:
+        grace = MAX_STOP_TIMEOUT_S
+    return min(max(grace, DEFAULT_STOP_TIMEOUT_S), MAX_STOP_TIMEOUT_S) + STOP_MARGIN_S
 
 
 def parse_list(items: list[dict]) -> list[tuple[ContainerEntry, dict[str, str]]]:
@@ -109,7 +126,7 @@ class DockerClient:
         self._client = httpx.AsyncClient(
             transport=transport or httpx.AsyncHTTPTransport(uds=socket_path),
             base_url="http://docker",
-            timeout=httpx.Timeout(10.0, read=40.0),  # stop/restart wait up to the container's stop timeout
+            timeout=httpx.Timeout(10.0, read=40.0),  # a stop or restart sets its own: stop_wait_s
         )
 
     async def aclose(self) -> None:
@@ -139,8 +156,15 @@ class DockerClient:
 
     async def act(self, name: str, action: ContainerAction) -> str:
         """Run *action*; returns ``"done"`` or ``"unchanged"`` (already in that state)."""
+        path = f"/containers/{_checked(name)}/{action.value}"
+        wait_s = 40.0 if action == ContainerAction.START else stop_wait_s(await self.inspect(name))
         try:
-            resp = await self._client.post(f"/containers/{_checked(name)}/{action.value}")
+            resp = await self._client.post(path, timeout=httpx.Timeout(10.0, read=wait_s))
+        except httpx.ReadTimeout as exc:  # Docker has the request, and usually finishes it
+            raise DockerError(
+                f"{action.value} {name}: docker took the request but had not finished after {wait_s:g}s; "
+                "it may still complete"
+            ) from exc
         except httpx.HTTPError as exc:
             raise DockerError(f"docker unreachable: {exc}") from exc
         if resp.status_code == 204:

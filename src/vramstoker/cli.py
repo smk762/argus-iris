@@ -36,6 +36,20 @@ def _old_name_notices() -> None:
         typer.echo(f"deprecated: {line}", err=True)
 
 
+def _read_suite_file(names: set[str]) -> list[str]:
+    """Copy *names*, and no others, from the suite file (``ARGUS_ENV_FILE``) into the environment where it sets none.
+    Returns the names read, never a value."""
+    from argus_cortex import settings  # noqa: PLC0415
+
+    applied = settings.apply(names)
+    # A broker.env written for argus-iris names its tokens IRIS_*: take those where the new name got nothing.
+    old_names = {old for n in names if not os.environ.get(n, "").strip() and (old := legacy.old_env_name(n))}
+    if old_names:
+        applied += settings.apply(old_names)
+        legacy.adopt_env()
+    return applied
+
+
 @app.command()
 def serve(
     config: Path = typer.Option(None, "--config", "-c", envvar="VRAMSTOKER_CONFIG", help="Broker YAML config."),
@@ -45,7 +59,6 @@ def serve(
 ) -> None:
     """Run the broker."""
     import uvicorn  # noqa: PLC0415
-    from argus_cortex import settings  # noqa: PLC0415
 
     from vramstoker.broker.advertise import plan  # noqa: PLC0415
     from vramstoker.broker.config import load_config  # noqa: PLC0415
@@ -62,12 +75,7 @@ def serve(
         cfg.operator_token_env,
         *(s.token_env for s in cfg.services if s.token_env),
     }
-    applied = settings.apply(names)
-    # A broker.env written for argus-iris names its tokens IRIS_*: take those where the new name got nothing.
-    old_names = {old for n in names if not os.environ.get(n, "").strip() and (old := legacy.old_env_name(n))}
-    if old_names:
-        applied += settings.apply(old_names)
-        legacy.adopt_env()
+    applied = _read_suite_file(names)
     _old_name_notices()
     if applied:
         typer.echo(f"suite settings: {', '.join(applied)} read from the suite file", err=True)
@@ -155,8 +163,9 @@ def bench(
     """Time a fixed text workload on one Ollama model: tokens per second, time to first token, VRAM and power.
 
     It takes a lease from the broker like any other caller, so it waits its turn, and it downloads nothing. The caller
-    token comes from ARGUS_GPU_BROKER_TOKEN (or the name the config gives), else the one the broker generated (as ``vramstoker token`` prints). Run it
-    where the service's address in ``GET /services`` can be reached: ``docker compose exec broker vramstoker bench``.
+    token is ARGUS_GPU_BROKER_TOKEN (or the name the config gives), from the environment or the file ARGUS_ENV_FILE
+    names, else the one the broker generated (as ``vramstoker token`` prints). Run it where the
+    service's address in ``GET /services`` can be reached: ``docker compose exec broker vramstoker bench``.
     """
     import asyncio  # noqa: PLC0415
 
@@ -197,10 +206,9 @@ def bench(
 
 
 def _caller_token(config: Path | None) -> str | None:
-    """The caller token: the environment's, by the name the config gives, else the one the broker generated (ADR-0014)
-    when this runs where the broker's state directory is."""
-    import os  # noqa: PLC0415
-
+    """The caller token, by the name the config gives: the environment's, else the suite file's (ADR-0011 keeps a
+    fleet broker's there, out of its environment), else the one the broker generated (ADR-0014) when this runs where
+    the broker's state directory is."""
     from vramstoker.token_file import TokenFileRefused, read_token  # noqa: PLC0415
 
     name = "ARGUS_GPU_BROKER_TOKEN"
@@ -212,8 +220,9 @@ def _caller_token(config: Path | None) -> str | None:
         name = cfg.caller_token_env
         path = token_path(cfg)
         generated = read_token(path) if path is not None else None
-    except (TokenFileRefused, OSError, ValueError, RuntimeError):  # no config here: the environment's token only
+    except (TokenFileRefused, OSError, ValueError, RuntimeError):  # no config here: the default name only
         generated = None
+    _read_suite_file({name})
     return os.environ.get(name, "").strip() or generated
 
 
