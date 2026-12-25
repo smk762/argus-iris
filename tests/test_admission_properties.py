@@ -407,6 +407,13 @@ def test_fit_answers_exactly_when_there_is_a_ledger(world) -> None:
         assert _fit(NODE, blind, rec, granted, reserved) == (None, None)
 
 
+def test_non_in_process_lease_does_not_reduce_own_credit() -> None:
+    state = node_state(2000, [_process("t1", 1000)])
+    svc_lease = lease("svc", tenant="t1", vram=600, target="ollama:m0:7b", state="granted", node=NODE)
+    asking = lease("asking", tenant="t1", vram=800, target=IN_PROCESS)
+    assert _own_credit(asking, state, [svc_lease]) == 1000
+
+
 # --- the queue's order -------------------------------------------------------------------------------------------
 
 
