@@ -178,7 +178,11 @@ def test_a_comfyui_busy_with_prompts_vramstoker_did_not_grant_is_passed_over():
     # at 2 and pick rtx3090 by config order.
     nodes["rtx3090"] = comfy("rtx3090", "comfyui", 1, 1)
     nodes["rtx4060"] = comfy("rtx4060", "comfyui-b", 1, 0)
-    assert ask(book, target="comfyui", vram_mb=1000).node == "rtx4060"
+    second_lease = ask(book, target="comfyui", vram_mb=1000)
+    assert second_lease.node == "rtx4060"
+    # Release the second lease so rtx4060 still holds 1 lease; with 2 prompts its load is max(1, 2) = 2,
+    # tying rtx3090 (0 leases, 2 prompts -> load 2) and picking rtx3090 by config order.
+    book.release(second_lease.lease_id, LeaseRelease())
     nodes["rtx4060"] = comfy("rtx4060", "comfyui-b", 1, 1)
     assert ask(book, target="comfyui", vram_mb=1000).node == "rtx3090"  # 2 and 2: config order
 
