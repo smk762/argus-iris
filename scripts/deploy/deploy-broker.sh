@@ -127,6 +127,7 @@ if has_container "$old_container"; then
     if ! docker run --rm --user root --network none -v "$old_volume:/from:ro" -v "$new_volume:/to" \
       "$IMAGE_REPO:$VRAMSTOKER_TAG" cp -a /from/. /to/; then
       docker volume rm -f "$new_volume" >/dev/null 2>&1 || true
+      docker start "$old_container" >/dev/null || true
       exit 1
     fi
     echo "state copied from $old_volume to $new_volume ($old_volume is kept)"
