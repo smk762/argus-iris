@@ -8,7 +8,7 @@ the pair as ``8120 (agent 9110)``. A "Need it? Use it" row belongs to vramstoker
 none; ``DECLARED_OWNED_NEEDS`` is that list.
 
 argus-cortex's wheel packages ``src/argus_cortex`` only, and this repo does not vendor SUITE.md
-(a test must not read a sibling checkout). The text is fetched from ``dev``; a fetch that cannot connect skips.
+(a test must not read a sibling checkout). The text is fetched from ``dev``; a fetch that cannot connect, or gets a 5xx, skips.
 """
 
 from __future__ import annotations
@@ -189,6 +189,8 @@ def _suite_text() -> str:
         with urllib.request.urlopen(request, timeout=15) as response:
             body = response.read()
     except urllib.error.HTTPError as exc:
+        if exc.code >= 500:
+            pytest.skip(f"GitHub returned HTTP {exc.code} for {CORTEX_SUITE_URL}")
         pytest.fail(f"argus-cortex SUITE.md returned HTTP {exc.code} from {CORTEX_SUITE_URL}")
     except (urllib.error.URLError, TimeoutError, OSError) as exc:
         pytest.skip(
