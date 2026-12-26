@@ -1,34 +1,34 @@
 {
   "name": "argus-brand",
-  "version": "7deee3c80918b83c590de0055eda632961d52d05",
+  "version": "6ddab3c49680901421f50ded053fbd66be038266",
   "source": {
     "repo": "https://github.com/smk762/argus-cortex",
-    "path": "brand/packages/iris",
-    "ref": "dev",
-    "commit": "7deee3c80918b83c590de0055eda632961d52d05"
+    "path": "brand/packages/vramstoker",
+    "ref": "chore/vramstoker-brand-and-docs",
+    "commit": "6ddab3c49680901421f50ded053fbd66be038266"
   },
-  "checksum": "c9f3d523ab5e3104af8c4cf2782599964644ae7bb88a9b27765e94f12cf69251",
+  "checksum": "06d92734cf297b6bbc073b702ff4e2b9aaa9f9ed65730c0662ded75049c41f40",
   "dest": "src/vramstoker/ui/brand",
   "copied": {
     "apple-icon.png": "favicon/apple-icon.png",
     "favicon.ico": "favicon/favicon.ico",
     "icon.svg": "favicon/icon.svg",
-    "mark-dark.svg": "argus-iris-dark.svg",
-    "mark-light.svg": "argus-iris-light.svg"
+    "vramstoker-lockup-dark.svg": "vramstoker-lockup-dark.svg",
+    "vramstoker-lockup-light.svg": "vramstoker-lockup-light.svg"
   },
   "files": {
-    "apple-icon.png": "187bbc7c45ba12c098c502348d35949c610f62e72e1e0931b678c8ee621eeb99",
-    "favicon.ico": "46a81999613e01e628a5a7d2933af32ba0ea1c9ecef5950ca5e67466baf881a8",
+    "apple-icon.png": "29364762eb52379801c40004abd66c392a9c6a543a0300a41368ed35114bf2c0",
+    "favicon.ico": "d269f44e10163024dc705a2fd5b6278e29f62cbfaa7933a0eb7e933186f713cf",
     "icon.svg": "d06726a005954929d090f367ae6fe8f93ead1fbb3b10ae803015f9c432131220",
-    "mark-dark.svg": "392d976c5b601cb80ab1182a99359f192574110b447161ce78762f39fd3e3a1c",
-    "mark-light.svg": "4a9bb204115a3aab3bc1deead092bb286fde59bc4b5317da60bcd915131c035a"
+    "vramstoker-lockup-dark.svg": "1b1f5e7454554710a8ad0d3edf810b073280f63d018dab50c62111e28f0276fc",
+    "vramstoker-lockup-light.svg": "2f9c1ae584f59fac717416f2a3b7736daf554191476f8d5250db4f77f93026ae"
   },
   "omitted": {
-    "argus-iris-lockup-dark.svg": "0ab75cc90ce27ce3f82ae05fa606975827c2421cb694c73bc64103b68040958b",
-    "argus-iris-lockup-light.svg": "ced18811cee1f1ddbac7a2c5bfcdf8c4054c3b2b8bf8378b89dddac74af47684",
-    "argus-iris-lockup-mono.svg": "1300412f33eaeb4c6ec24c54959d94579be76309419261f248c022ae7f0d71e9",
-    "argus-iris-mono.svg": "a5c53115d2eb32fc5553c63c18e01c2418ac105653bcc95a71da6ade9849ca61",
-    "favicon/icon-192.png": "a53897a2cada0d3092f84c9616242e7da570282f10321675f83a9d8378e7b89c",
-    "favicon/icon-512.png": "b9ef61f8b895f38a9a9a241958c6ac043f24549a923a0915eb00668e7ffe6218"
+    "favicon/icon-192.png": "f031eeb46cbdeb17149cbb72fd6cdf6ccbc09c303af849ca878f880fe69fe2ed",
+    "favicon/icon-512.png": "793e5b5e3e2ae713f26b3c0f413355133a63940dbcef966559174fdb89cbade1",
+    "vramstoker-dark.svg": "392d976c5b601cb80ab1182a99359f192574110b447161ce78762f39fd3e3a1c",
+    "vramstoker-light.svg": "4a9bb204115a3aab3bc1deead092bb286fde59bc4b5317da60bcd915131c035a",
+    "vramstoker-lockup-mono.svg": "443273e75d32f52d292382fb0361685b27113419d22ad92d3e8aa5bdf7c4c6f8",
+    "vramstoker-mono.svg": "a5c53115d2eb32fc5553c63c18e01c2418ac105653bcc95a71da6ade9849ca61"
   }
 }

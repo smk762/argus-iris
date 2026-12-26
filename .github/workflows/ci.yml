@@ -68,7 +68,7 @@ jobs:
           echo "$DH_SHARED_CHECKER_SHA256  $checker" | sha256sum --check --strict -
           node "$checker" --check . --against https://dragonhound.dev/brand/v1/manifest.json --allow-outdated
 
-  # src/vramstoker/ui/brand is the dashboard copy of argus-cortex brand/packages/iris.
+  # src/vramstoker/ui/brand is the dashboard copy of argus-cortex brand/packages/vramstoker.
   # scripts/sync_brand.py is the same lock as .dh-shared.json (per-file sha256 plus a
   # set checksum), for this second directory: the vendored sync-shared.mjs stays the
   # dh checker, pinned inside vendor/dh. Fails if a file was added, removed or edited.
@@ -78,7 +78,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     env:
-      BRAND_CHECKER_SHA256: ccce85d75e859c1f4166fa8159f8a8c84e0c56b3a6876502404fef7b3fa7220e
+      BRAND_CHECKER_SHA256: e198540e381cbc39e7150d92805f8bad9c9a11db46da768707933730a9235445
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

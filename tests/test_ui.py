@@ -37,8 +37,8 @@ def test_dashboard_is_served() -> None:
             "brand/icon.svg",
             "brand/favicon.ico",
             "brand/apple-icon.png",
-            "brand/mark-light.svg",
-            "brand/mark-dark.svg",
+            "brand/vramstoker-lockup-light.svg",
+            "brand/vramstoker-lockup-dark.svg",
         ):
             assert f'"{asset}"' in page.text
             assert client.get(f"/ui/{asset}").status_code == 200, asset

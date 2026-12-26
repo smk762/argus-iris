@@ -670,6 +670,39 @@ def test_a_benchmark_that_could_not_start_leaves_its_button_usable(tmp_path: Pat
     assert dashboard(tmp_path, script, modules=("bench.js",), bench=idle) == [False, "Error: network"]
 
 
+def test_stalled_and_yield_requested_leases_say_so_on_the_gpu_card(tmp_path: Path) -> None:
+    stalled = {
+        "lease_id": "L1",
+        "tenant": "argus-forge",
+        "node": "gpu0",
+        "kind": "train",
+        "target": "gpu",
+        "priority": "background",
+        "state": "granted",
+        "vram_mb": 10000,
+        "created_at": "2026-01-01T00:00:00Z",
+        "granted_at": "2026-01-01T00:00:00Z",
+        "active_at": "2026-01-01T00:00:00Z",
+        "stalled_at": "2026-01-01T00:02:00Z",
+        "yield_requested": True,
+    }
+    out = dashboard(
+        tmp_path,
+        f"""
+        await emit("node", {json.dumps(_node())});
+        await emit("lease", {json.dumps(stalled)});
+        const card = document.querySelector("#node-gpu0 .stoker-item");
+        return {{
+          status: card.querySelector(".stoker-dot").getAttribute("data-s"),
+          detail: card.querySelector(".stoker-item-detail").textContent,
+        }};
+        """,
+    )
+    assert out["status"] == "warn"
+    assert "stalled" in out["detail"]
+    assert "asked to yield" in out["detail"]
+
+
 def test_a_node_may_have_any_name(tmp_path: Path) -> None:
     """A card's id is node-<name>, so no id of the page's own may start with that."""
     page = (resources.files("vramstoker") / "ui" / "index.html").read_text(encoding="utf-8")
