@@ -67,6 +67,7 @@ def dashboard(tmp_path: Path, script: str, *, modules: tuple[str, ...] = (), **r
         "session": {"vramstoker-broker-token": "c", "vramstoker-operator-token": "o"},
         "script": script,
     }
+    spec["routes"] = {path: body for path, body in spec["routes"].items() if body is not None}  # None: answers 404
     done = subprocess.run(
         ["node", str(Path(__file__).with_name("dom.mjs"))],
         input=json.dumps(spec),
@@ -526,7 +527,7 @@ def test_the_benchmark_tab_starts_a_run_with_the_caller_token_and_shows_the_brok
     assert got["history"] is True  # one report: nothing earlier to list
 
 
-@pytest.mark.parametrize("form_id", ["token-form", "service-form", "node-form"])
+@pytest.mark.parametrize("form_id", ["token-form", "service-form", "host-form"])
 def test_enter_in_a_dialog_saves_instead_of_cancelling(form_id: str) -> None:
     """Enter in a field presses the form's first submit button, whatever it is."""
     page = (resources.files("vramstoker") / "ui" / "index.html").read_text(encoding="utf-8")
@@ -700,3 +701,80 @@ def test_stalled_and_yield_requested_leases_say_so_on_the_gpu_card(tmp_path: Pat
     assert out["status"] == "warn"
     assert "stalled" in out["detail"]
     assert "asked to yield" in out["detail"]
+
+
+def test_a_node_may_have_any_name(tmp_path: Path) -> None:
+    """A card's id is node-<name>, so no id of the page's own may start with that."""
+    page = (resources.files("vramstoker") / "ui" / "index.html").read_text(encoding="utf-8")
+    ids = re.findall(r'\sid="([^"]+)"', page)
+    assert not [i for i in ids if i.startswith("node-")]
+    for ref in re.findall(r'\s(?:for|data-error|aria-describedby|aria-labelledby|aria-controls)="([^"]+)"', page):
+        assert set(ref.split()) <= {*ids, "solo-title"}, ref  # app.js makes that one
+    names = ["host", "port", "gpu", "form", "tpl", "error"]
+    script = f"""
+      for (const name of {json.dumps(names)}) await emit("node", {{ ...{json.dumps(_node())}, name }});
+      return {json.dumps(names)}.map((n) => document.getElementById(`node-${{n}}`).querySelector(".node-name").textContent);
+    """
+    assert dashboard(tmp_path, script) == names
+
+
+def test_a_page_opened_while_the_broker_restarts_recovers_by_itself(tmp_path: Path) -> None:
+    script = """
+      const booted = () => document.body.hasAttribute("data-booted");
+      const before = [booted(), document.querySelector("#placeholder").textContent];
+      await later[5000]();  // still down: asked again
+      const retry = later[5000];
+      delete later[5000];
+      const plain = globalThis.fetch;
+      globalThis.fetch = async (url, init) => new URL(url).pathname === "/health"
+        ? { ok: true, status: 200, json: async () => ({ version: "9.9.9", caller_token: true, operator_token: true }) }
+        : plain(url, init);
+      await retry();
+      return { before, after: [booted(), document.querySelector("#version").textContent], more: 5000 in later };
+    """
+    got = dashboard(tmp_path, script, health=None, services=None)
+    assert got["before"][0] is False and "trying again" in got["before"][1]
+    assert got["after"] == [True, "v9.9.9"] and got["more"] is False
+
+
+def test_a_lease_on_no_node_is_listed_until_it_ends_or_gets_one(tmp_path: Path) -> None:
+    lease = {"lease_id": "a", "tenant": "argus-lens", "node": None, "kind": "vision", "target": "lens"}
+    lease |= {"priority": "batch", "state": "queued", "created_at": "2026-12-25T00:00:00Z", "vram_mb": 1024}
+    script = f"""
+      const lease = {json.dumps(lease)};
+      const box = document.querySelector("#unplaced");
+      const seen = () => [box.hidden, rows("#unplaced tbody").filter((r) => r.length > 1).length,
+        rows("#node-gpu0 table.leases tbody").filter((r) => r.length > 1).length];
+      await emit("node", {json.dumps(_node())});
+      const out = [seen()];
+      await emit("lease", lease); out.push(seen());
+      await emit("lease", {{ ...lease, node: "gpu0", state: "granted" }}); out.push(seen());
+      await emit("lease", {{ ...lease, state: "granted" }}); out.push(seen());
+      await emit("lease", {{ ...lease, state: "released" }}); out.push(seen());
+      return out;
+    """
+    assert dashboard(tmp_path, script) == [[True, 0, 0], [False, 1, 0], [True, 0, 1], [False, 1, 0], [True, 0, 0]]
+
+
+def test_the_manage_tab_says_when_the_broker_cannot_be_reached(tmp_path: Path) -> None:
+    script = """
+      const plain = globalThis.fetch;
+      document.querySelector("#panel-manage").hidden = false;
+      const open = async () => { observers.forEach((fn) => fn()); await settle(); };
+      const said = () => [document.querySelector("#manage-body").hidden, document.querySelector("#manage-status").textContent];
+      globalThis.fetch = async () => { throw new TypeError("Failed to fetch"); };
+      await open();
+      const down = said();
+      globalThis.fetch = plain;
+      await open();
+      return { down, up: said() };
+    """
+    operator = {"nodes": [], "services": [], "config_file": {"nodes": [], "services": []}}
+    got = dashboard(tmp_path, script, modules=("manage.js",), operator=operator)
+    assert got["down"][0] is False and "the broker did not answer" in got["down"][1]
+    assert got["up"] == [False, ""]
+
+
+def test_a_dialogs_checkbox_is_not_stretched_like_its_text_fields() -> None:
+    css = (resources.files("vramstoker") / "ui" / "app.css").read_text(encoding="utf-8")
+    assert not re.search(r"(?m)^dialog input\s*[,{]", css)

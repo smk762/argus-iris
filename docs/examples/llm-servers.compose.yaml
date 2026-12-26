@@ -7,7 +7,10 @@
 # The images are large: about 36 GB (vLLM v0.35.0) and 60 GB (SGLang v1.0.1) on disk once unpacked.
 #
 # Both listen on 127.0.0.1 only. Keep it so for vLLM: sleep mode needs VLLM_SERVER_DEV_MODE=1, which turns on
-# development routes that no API key covers. A broker on this machine's host network (deploy/standalone/) reaches them
+# development routes that no API key covers. Because any local user or host-network container can reach 127.0.0.1,
+# the vllm profile is safe only on a single-user host with no untrusted local processes or containers; on a shared
+# host, isolate it on a dedicated Docker network reachable only by the broker container instead of publishing to
+# loopback. A broker on this machine's host network (deploy/standalone/) reaches them
 # there; in vramstoker.yaml:
 #
 #   - { id: vllm, node: gpu0, adapter: vllm, base_url: "http://127.0.0.1:8000", container: vllm, evict_by: sleep }

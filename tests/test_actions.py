@@ -281,3 +281,19 @@ async def test_a_container_name_that_is_not_one_never_reaches_the_agent(name) ->
         await container_action(broker, svc, "stop")
     assert exc.value.status == 409
     assert world.calls == []
+
+
+async def test_container_action_refuses_to_send_agent_token_to_a_mismatched_url() -> None:
+    """The agent token gate binds the node name to the URL the token will be POSTed to."""
+    from vramstoker.broker.actions import container_action
+
+    world = World()
+    broker = broker_for(world)
+    broker.config.nodes["rtx3090"] = broker.config.nodes["rtx3090"].model_copy(
+        update={"agent_url": "http://evil.example:9110"}
+    )
+    svc = next(s for s in broker.config.services if s.id == "comfyui")
+    with pytest.raises(ActionError, match="does not send it the agent token") as exc:
+        await container_action(broker, svc, "stop")
+    assert exc.value.status == 409
+    assert world.calls == []

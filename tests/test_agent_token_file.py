@@ -225,16 +225,33 @@ def test_a_blank_token_is_none_and_keeps_the_file(deploy) -> None:
 
 
 def test_an_agent_deployed_as_argus_iris_is_replaced_in_the_new_project(deploy) -> None:
-    """Its container is iris-agent, in another compose project (ADR-0033): removed once the token file is in place."""
+    """Its container is iris-agent, in another compose project (ADR-0033): stopped before up, removed once healthy."""
     run, path = deploy
     done, calls = run(VRAMSTOKER_AGENT_TOKEN=TOKEN, STUB_AGENT_ENV="IRIS_AGENT_NODE=gpu0", STUB_AGENT_NAME="iris-agent")
     assert done.returncode == 0, done.stderr
     assert read_token(path) == TOKEN
     lines = [line for line in calls.splitlines() if line.startswith("ARGS ")]
-    removed = lines.index("ARGS rm -f iris-agent")
+    stopped = lines.index("ARGS stop iris-agent")
     up = next(i for i, line in enumerate(lines) if " up -d" in line)
-    assert removed < up and "-p vramstoker " in lines[up]
+    removed = lines.index("ARGS rm -f iris-agent")
+    assert stopped < up < removed and "-p vramstoker " in lines[up]
     assert "removed the iris-agent container" in done.stdout
+
+
+def test_an_argus_iris_agent_is_not_removed_when_replacement_fails_to_start(deploy) -> None:
+    """If compose up fails, iris-agent must be kept intact and restarted rather than deleted."""
+    run, _ = deploy
+    done, calls = run(
+        VRAMSTOKER_AGENT_TOKEN=TOKEN,
+        STUB_AGENT_ENV="IRIS_AGENT_NODE=gpu0",
+        STUB_AGENT_NAME="iris-agent",
+        STUB_UP_EXIT="1",
+    )
+    assert done.returncode == 1
+    lines = [line for line in calls.splitlines() if line.startswith("ARGS ")]
+    assert "ARGS stop iris-agent" in lines
+    assert "ARGS start iris-agent" in lines
+    assert "ARGS rm -f iris-agent" not in lines
 
 
 def test_an_argus_iris_agent_with_its_token_in_its_environment_is_left_running(deploy) -> None:
@@ -257,3 +274,24 @@ def test_the_scripts_read_the_variables_argus_iris_used(deploy, tmp_path: Path) 
     assert done.returncode == 0, done.stderr
     assert "read as VRAMSTOKER_*: IRIS_AGENT_NODE IRIS_TAG" in done.stdout
     assert "VRAMSTOKER_AGENT_NODE=gpu0" in calls
+
+
+def test_a_deploy_by_hand_leaves_the_settings_in_deploy_env_to_compose(deploy, tmp_path: Path) -> None:
+    """A variable exported empty overrides deploy/.env, so the agent would come back with no container allowlist."""
+    run, _ = deploy
+    repo, secrets = tmp_path / "repo", tmp_path / "from-env-file"
+    (repo / "deploy").mkdir(parents=True)
+    (repo / "deploy/.env").write_text(
+        f"# HOST_IP=192.0.2.1\nHOST_IP=192.0.2.7  # the LAN side\nVRAMSTOKER_AGENT_SECRETS_DIR='{secrets}'\n"
+        "VRAMSTOKER_AGENT_CONTAINERS=comfyui\n"
+    )
+    env = {"REPO_DIR": str(repo), "VRAMSTOKER_AGENT_SECRETS_DIR": "", "VRAMSTOKER_AGENT_TOKEN": TOKEN}
+    done, calls = run(**env)
+    assert done.returncode == 0, done.stderr
+    names = "ALLOWED_HOSTS AGENT_CONTAINERS AGENT_MANAGE_LABEL BROKER_URL AGENT_URL AGENT_POLL_S"
+    assert not [n for n in names.split() if f"VRAMSTOKER_{n}=" in calls]
+    assert "HOST_IP=192.0.2.7\n" in calls and f"VRAMSTOKER_AGENT_SECRETS_DIR={secrets}\n" in calls
+    assert read_token(secrets / "token") == TOKEN
+    # What the caller does export still wins, as Octopus's step relies on.
+    done, calls = run(**env, HOST_IP="192.0.2.8", VRAMSTOKER_AGENT_CONTAINERS="echo")
+    assert "HOST_IP=192.0.2.8\n" in calls and "VRAMSTOKER_AGENT_CONTAINERS=echo\n" in calls

@@ -10,7 +10,7 @@
 #manage-status:empty { display: none; }
 
 /* forms in their dialogs */
-#service-dialog, #node-dialog { inline-size: min(40rem, calc(100vw - 2rem)); }
+#service-dialog, #host-dialog { inline-size: min(40rem, calc(100vw - 2rem)); }
 dialog h1 { font-size: var(--dh-text-xl); margin: 0 0 .5rem; }
 .manage-form .field { margin-block: .6rem; }
 .manage-form label { margin-block: 0 .2rem; }

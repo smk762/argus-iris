@@ -68,8 +68,13 @@ def own_container_id(mountinfo: str = "/proc/self/mountinfo") -> str | None:
     return host if re.fullmatch(r"[0-9a-f]{12,64}", host) else None
 
 
+def _str(v: object, limit: int) -> str:
+    """*v* cut to *limit*, with a lone surrogate (JSON allows ``"\\ud800"``) replaced: no reply could carry it."""
+    return str(v)[:limit].encode("utf-8", "replace").decode("utf-8")
+
+
 def _text(v: Any, limit: int = 200) -> str | None:
-    return str(v)[:limit] if isinstance(v, str | int | float) and not isinstance(v, bool) else None
+    return _str(v, limit) if isinstance(v, str | int | float) and not isinstance(v, bool) else None
 
 
 def _contract(data: dict[str, Any]) -> ServiceHealth | None:
@@ -85,7 +90,7 @@ def _tolerant_checks(raw: Any) -> dict[str, DependencyCheck]:
     if isinstance(raw, dict):
         for name, c in list(raw.items())[:_MAX_ITEMS]:
             if isinstance(c, dict) and isinstance(c.get("ok"), bool):
-                checks[str(name)[:64]] = DependencyCheck(ok=c["ok"], detail=_text(c.get("detail")))
+                checks[_str(name, 64)] = DependencyCheck(ok=c["ok"], detail=_text(c.get("detail")))
     return checks
 
 
@@ -98,7 +103,7 @@ def _tolerant_capabilities(raw: Any) -> tuple[str, ...]:
         names = [c for c in raw if isinstance(c, str)]
     else:
         return ()
-    return tuple(c[:64] for c in names[:_MAX_ITEMS])
+    return tuple(_str(c, 64) for c in names[:_MAX_ITEMS])
 
 
 def read_health(
@@ -129,7 +134,7 @@ def read_health(
         fields = {
             "service": _text(data.get("service"), 100),
             "version": _text(data.get("version"), 100),
-            "wire": {str(k)[:64]: v[:32] for k, v in list(wire.items())[:_MAX_ITEMS] if isinstance(v, str)}
+            "wire": {_str(k, 64): _str(v, 32) for k, v in list(wire.items())[:_MAX_ITEMS] if isinstance(v, str)}
             if isinstance(wire, dict)
             else {},
             "capabilities": _tolerant_capabilities(data.get("capabilities")),
@@ -290,7 +295,13 @@ class Directory:
             body = resp.json()
         except (ValueError, RecursionError):  # deep nesting recurses
             body = None
-        return read_health(resp.status_code, body)
+        try:
+            return read_health(resp.status_code, body)
+        except Exception as exc:  # noqa: BLE001 - whatever the body holds, it is this entry's problem and not the round's
+            log.warning(
+                "directory_health_unreadable", peer=e.peer, node=e.node, error=f"{type(exc).__name__}: {exc}"[:200]
+            )
+            return read_health(resp.status_code, None)
 
     def _reaches(self, e: DirectoryEntry, local: bool) -> bool:
         """Whether *e* has a URL that works for a caller, *local* meaning the caller is on loopback."""

@@ -8,15 +8,18 @@ source "$(dirname "$0")/lib.sh"
 repo=$(repo_dir)
 VRAMSTOKER_TAG=$(var VRAMSTOKER_TAG); export VRAMSTOKER_TAG
 VRAMSTOKER_AGENT_NODE=$(var VRAMSTOKER_AGENT_NODE); export VRAMSTOKER_AGENT_NODE
-HOST_IP=$(var HOST_IP 127.0.0.1); export HOST_IP
-VRAMSTOKER_ALLOWED_HOSTS=$(var VRAMSTOKER_ALLOWED_HOSTS ""); export VRAMSTOKER_ALLOWED_HOSTS
+# This script uses these two itself, so it reads deploy/.env for them as compose does. The agent's other settings
+# (VRAMSTOKER_AGENT_CONTAINERS, VRAMSTOKER_BROKER_URL, ...) are left to compose: one exported here reaches it, and one
+# that is not comes from deploy/.env. Exporting an empty default would override that file.
+HOST_IP=$(var HOST_IP "$(dotenv HOST_IP)"); export HOST_IP=${HOST_IP:-127.0.0.1}
 # A host deployed as argus-iris keeps its token where it is (ADR-0033).
 secrets_default=/etc/vramstoker-agent
 if [ -s /etc/argus/iris-agent/token ] && [ ! -e "$secrets_default/token" ]; then secrets_default=/etc/argus/iris-agent; fi
-VRAMSTOKER_AGENT_SECRETS_DIR=$(var VRAMSTOKER_AGENT_SECRETS_DIR "$secrets_default"); export VRAMSTOKER_AGENT_SECRETS_DIR
+VRAMSTOKER_AGENT_SECRETS_DIR=$(var VRAMSTOKER_AGENT_SECRETS_DIR "$(dotenv VRAMSTOKER_AGENT_SECRETS_DIR)")
+export VRAMSTOKER_AGENT_SECRETS_DIR=${VRAMSTOKER_AGENT_SECRETS_DIR:-$secrets_default}
 # The token goes to the agent in a file (ADR-0029). Unset here, so no docker or compose call below sees it.
 token=${VRAMSTOKER_AGENT_TOKEN:-}; unset VRAMSTOKER_AGENT_TOKEN
-token=${token#"${token%%[![:space:]]*}"}; token=${token%"${token##*[![:space:]]}"}  # a blank one is none
+token=$(trim "$token")  # a blank one is none
 case $token in *[[:space:]]*) echo "VRAMSTOKER_AGENT_TOKEN holds whitespace: it is not one token" >&2; exit 2 ;; esac
 # Compose would take a relative path from deploy/, this script from here.
 case $VRAMSTOKER_AGENT_SECRETS_DIR in /*) ;; *) echo "VRAMSTOKER_AGENT_SECRETS_DIR must start with /" >&2; exit 2 ;; esac
@@ -24,11 +27,6 @@ file=$VRAMSTOKER_AGENT_SECRETS_DIR/token
 if [ -d "$VRAMSTOKER_AGENT_SECRETS_DIR" ] && [ ! -x "$VRAMSTOKER_AGENT_SECRETS_DIR" ]; then
   echo "cannot look inside $VRAMSTOKER_AGENT_SECRETS_DIR: run this as root (sudo -E)" >&2; exit 1
 fi
-VRAMSTOKER_AGENT_CONTAINERS=$(var VRAMSTOKER_AGENT_CONTAINERS ""); export VRAMSTOKER_AGENT_CONTAINERS
-VRAMSTOKER_AGENT_MANAGE_LABEL=$(var VRAMSTOKER_AGENT_MANAGE_LABEL ""); export VRAMSTOKER_AGENT_MANAGE_LABEL
-VRAMSTOKER_BROKER_URL=$(var VRAMSTOKER_BROKER_URL ""); export VRAMSTOKER_BROKER_URL
-VRAMSTOKER_AGENT_URL=$(var VRAMSTOKER_AGENT_URL ""); export VRAMSTOKER_AGENT_URL
-VRAMSTOKER_AGENT_POLL_S=$(var VRAMSTOKER_AGENT_POLL_S 5); export VRAMSTOKER_AGENT_POLL_S
 
 # Replace the running agent in place: reuse the compose project that owns the vramstoker-agent container (vramstoker
 # where the root compose.yaml runs it, vramstoker-agent on hosts set up by hand), else a second project clashes on
@@ -96,11 +94,17 @@ else
   echo "agent token: none given and none in $file: this agent takes no container actions and does not announce itself"
 fi
 if [ -n "$old_agent" ]; then
-  docker rm -f "$old_agent" >/dev/null
-  echo "removed the $old_agent container: vramstoker-agent replaces it"
+  docker stop "$old_agent" >/dev/null
+  echo "stopped the $old_agent container while starting vramstoker-agent"
 fi
 # Always a new container: the agent reads the file at start only, and compose does not see that it changed.
-docker compose --progress quiet -p "$project" -f "$repo/deploy/agent.compose.yaml" up -d --no-build --force-recreate vramstoker-agent
+if ! docker compose --progress quiet -p "$project" -f "$repo/deploy/agent.compose.yaml" up -d --no-build --force-recreate vramstoker-agent; then
+  if [ -n "$old_agent" ]; then
+    echo "vramstoker-agent failed to start: leaving $old_agent intact and restarting it" >&2
+    docker start "$old_agent" >/dev/null || true
+  fi
+  exit 1
+fi
 
 health=$(wait_health "http://$(local_ip):9110/health" 60)
 version=$(json_get version <<<"$health")
@@ -108,5 +112,9 @@ version=$(json_get version <<<"$health")
 # A token the agent could not use (a file it refuses) leaves it healthy but unable to act or announce itself.
 if [ -n "$token" ] && [ "$(json_get actions_enabled <<<"$health")" != true ]; then
   echo "the agent did not take its token from $VRAMSTOKER_AGENT_SECRETS_DIR/token: see docker logs vramstoker-agent" >&2; exit 1
+fi
+if [ -n "$old_agent" ]; then
+  docker rm -f "$old_agent" >/dev/null
+  echo "removed the $old_agent container: vramstoker-agent replaces it"
 fi
 echo "vramstoker-agent $version healthy on $VRAMSTOKER_AGENT_NODE"

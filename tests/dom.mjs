@@ -250,6 +250,8 @@ function matchesCompound(element, compound) {
 }
 
 class Element extends Node {
+  /** A form's controls by name, as `form.elements` has them. */
+  get elements() { return Object.fromEntries([...this.descendants()].filter((e) => e.getAttribute?.("name")).map((e) => [e.getAttribute("name"), e])); }
   attributes = new Map();
   returnValue = "";
   _value = undefined;
@@ -392,7 +394,8 @@ Object.assign(globalThis, {
   document,
   EventSource,
   // Never fires: a test shows a tab's content by calling what the tab's module does at load.
-  MutationObserver: class { observe() {} },
+  observers: [], // a test calls these itself, as it does `later` and `every`
+  MutationObserver: class { constructor(fn) { globalThis.observers.push(fn); } observe() {} },
   window: new Node(),
   location: new URL("http://vramstoker.test/ui/"),
   sessionStorage: {
@@ -401,7 +404,8 @@ Object.assign(globalThis, {
     removeItem: (k) => session.delete(k),
   },
   // Timers never fire: a test drives the page with events and clicks, and nothing keeps node running afterwards.
-  setTimeout: () => 0,
+  later: {},
+  setTimeout: (fn, ms) => { globalThis.later[ms] = fn; return 0; },
   clearTimeout: () => {},
   setInterval: (fn, ms) => { (every[ms] = fn); return 0; }, // a test calls every[ms]() itself
   requestAnimationFrame: (fn) => queueMicrotask(fn),

@@ -461,6 +461,7 @@ body[data-report-only] [data-act] { display: none; }
 .table-wrap.wide { grid-column: 1 / -1; } /* leases: a row of their own, under residents and services */
 table { width: 100%; border-collapse: collapse; font-size: var(--dh-text-xs); }
 th, td.num, td.state { white-space: nowrap; }
+#unplaced { margin-block-start: 1.5rem; }
 caption { text-align: start; font-weight: 600; font-size: var(--dh-text-xs); color: var(--dh-muted); padding-block-end: .3rem; }
 th, td { padding: .4rem .5rem; border-block-end: 1px solid var(--dh-border); text-align: start; vertical-align: middle; }
 th { font-weight: 600; color: var(--dh-muted); font-size: var(--dh-text-2xs); }
@@ -575,7 +576,7 @@ dialog:modal { overscroll-behavior: contain; }
 dialog::backdrop { background: rgb(0 0 0 / .45); overflow: hidden; overscroll-behavior: contain; }
 dialog h2 { font-size: var(--dh-text-xl); margin-block-end: .5rem; }
 dialog label { display: block; font-weight: 600; margin-block: .75rem .25rem; }
-dialog input, .manage-form input:not([type="checkbox"]) {
+dialog input:not([type="checkbox"]), .manage-form input:not([type="checkbox"]) {
   width: 100%; font: inherit; font-family: var(--dh-mono); padding: .4rem .5rem; border-radius: 6px;
   border: 1px solid var(--dh-border); background: var(--dh-bg); color: var(--dh-text);
 }

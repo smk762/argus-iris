@@ -67,6 +67,8 @@ log = structlog.get_logger("vramstoker.registry")
 STATE_FILE = "registrations.json"
 STATE_VERSION = 1
 NODE_NAME = re.compile(r"^[a-z0-9][a-z0-9._-]{0,62}$")
+# What a saved row of the wrong shape raises: it is left out and logged, and never stops the broker from starting.
+_BAD_ROW = (AttributeError, KeyError, TypeError, ValueError, OverflowError)
 CONTAINER_ID = re.compile(r"^[0-9a-f]{12,64}$")
 # cortex's adapter kinds -> vramstoker's adapters. immich and container have no resident contract: up/down only.
 ADAPTERS = {
@@ -276,14 +278,15 @@ class Registry:
 
     def put_operator_service(self, svc: OperatorService, *, token: str | None = None, keep_token: bool = True) -> str:
         """Add or change an operator service. *token* replaces its token; with ``keep_token`` and no *token*, a
-        changed service keeps the one it had. :class:`OperatorConflict` for an id the config file holds or a node
-        vramstoker does not know."""
+        changed service keeps the one it had only while its ``node`` and ``base_url`` are unchanged (an existing
+        secret is never forwarded to a different host, ADR-0015). :class:`OperatorConflict` for an id the config file
+        holds or a node vramstoker does not know."""
         if any(s.id == svc.id for s in self.file_services):
             raise OperatorConflict(f"service {svc.id!r} is in the config file")
         if svc.node not in self.config.nodes:
             raise OperatorConflict(f"no node {svc.node!r}: add the node first")
         old = self.operator_services.get(svc.id)
-        if token is None and keep_token and old is not None:
+        if token is None and keep_token and old is not None and old.node == svc.node and old.base_url == svc.base_url:
             token = old._token  # noqa: SLF001 - the same class
         self.operator_services[svc.id] = svc.with_token(token or None)
         self._combine()
@@ -506,12 +509,18 @@ class Registry:
         self.save()
         return True
 
-    def agent_token_allowed(self, name: str) -> bool:
-        """Whether the broker may send the agent token to node *name*'s agent: a config-file or announced node, or an
-        operator node whose agent announced from that URL (ADR-0015)."""
-        if name in self.file_nodes or (name in self.announced and name not in self.operator_nodes):
-            return True
-        return name in self.verified_operator_nodes
+    def agent_token_allowed(self, name: str, agent_url: str | None = None) -> bool:
+        """Whether the broker may send the agent token to node *name*'s agent at *agent_url*: a config-file or
+        announced node, or an operator node whose agent announced from that exact URL (ADR-0015)."""
+        want = agent_url.rstrip("/") if agent_url is not None else None
+        if name in self.file_nodes:
+            return want is None or self.file_nodes[name].agent_url.rstrip("/") == want
+        if name in self.announced and name not in self.operator_nodes:
+            return want is None or self.announced[name].agent_url.rstrip("/") == want
+        if name in self.verified_operator_nodes:
+            op = self.operator_nodes.get(name)
+            return op is not None and (want is None or op.agent_url.rstrip("/") == want)
+        return False
 
     def _apply_nodes(self) -> None:
         for name, node in self.announced.items():
@@ -845,6 +854,8 @@ class Registry:
             fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)  # it holds admin tokens
             with os.fdopen(fd, "w") as fh:
                 json.dump(data, fh, indent=1)
+                fh.flush()
+                os.fsync(fh.fileno())  # else a power cut after the replace can leave an empty file under the real name
             if self._unreadable_on_load and path.exists():
                 stamp = self.clock().strftime("%Y%m%dT%H%M%SZ")
                 backup = path.with_name(f"{path.name}.unreadable-{stamp}")
@@ -874,18 +885,30 @@ class Registry:
         if old := row.get("grandfathered"):
             self.grandfathered[tenant] = Grandfathered(**{**old, "until": datetime.fromisoformat(old["until"])})
 
+    def _section(self, data: dict[str, Any], key: str) -> dict[str, Any]:
+        """The object under *key*, empty when there is none. Anything else is left out, and the next save keeps the
+        file as it was beside the new one, as for a file that cannot be read at all."""
+        section = data.get(key) or {}
+        if isinstance(section, dict):
+            return section
+        self._unreadable_on_load = True
+        log.warning("registrations_unreadable", path=str(self.path), error=f"{key} is not an object")
+        return {}
+
     def load(self) -> None:
         path = self.path
         if path is None or not path.exists():
             return
         try:
             data = json.loads(path.read_text())
-        except (OSError, ValueError) as exc:
+            if not isinstance(data, dict):
+                raise ValueError(f"expected an object, found {type(data).__name__}")
+        except (OSError, ValueError, RecursionError) as exc:
             self._unreadable_on_load = True
             log.warning("registrations_unreadable", path=str(path), error=str(exc))
             return
         self._unreadable_on_load = False
-        for t, row in (data.get("tenants") or {}).items():
+        for t, row in self._section(data, "tenants").items():
             try:
                 instances = {
                     cid: Instance(i.get("token"), datetime.fromisoformat(i["seen_at"]), i.get("shared", True) is True)
@@ -900,10 +923,10 @@ class Registry:
                     instances,
                 )
                 self._load_approvals(t, row)
-            except (KeyError, TypeError, ValueError, ValidationError) as exc:
+            except _BAD_ROW as exc:
                 log.warning("registration_skipped", tenant=t, error=str(exc)[:300])
-        for n, row in (data.get("nodes") or {}).items():
-            with contextlib.suppress(KeyError, TypeError, ValueError, RegistrationError):
+        for n, row in self._section(data, "nodes").items():
+            try:
                 if NODE_NAME.fullmatch(n) and n not in self.configured_nodes:  # config wins; the entry is stale
                     self.announced[n] = AnnouncedNode(
                         _agent_url(row["agent_url"]),
@@ -913,8 +936,10 @@ class Registry:
                         # Saved before approvals existed: it already had the tokens, so an upgrade keeps it working.
                         row.get("approved", True) is True,
                     )
-        operator = data.get("operator") or {}
-        for n, row in (operator.get("nodes") or {}).items():
+            except (*_BAD_ROW, RegistrationError) as exc:
+                log.warning("announced_node_skipped", node=n, error=str(exc)[:300])
+        operator = self._section(data, "operator")
+        for n, row in self._section(operator, "nodes").items():
             try:
                 if not NODE_NAME.fullmatch(n) or n in self.file_nodes:
                     raise ValueError("name taken by the config file" if n in self.file_nodes else "bad name")
@@ -924,13 +949,13 @@ class Registry:
                 log.warning("operator_node_skipped", node=n, error=str(exc)[:300])
         self._combine()
         self._apply_nodes()  # announced nodes too: an operator service may sit on one
-        for i, row in (operator.get("services") or {}).items():
+        for i, row in self._section(operator, "services").items():
             try:
                 svc = OperatorService.model_validate(row["service"])
                 if svc.id != i or any(s.id == i for s in self.file_services) or svc.node not in self.config.nodes:
                     raise ValueError("id taken by the config file, or an unknown node")
                 self.operator_services[i] = svc.with_token(row.get("token") or None)
-            except (KeyError, TypeError, ValueError, ValidationError) as exc:
+            except _BAD_ROW as exc:
                 log.warning("operator_service_skipped", service=i, error=str(exc)[:300])
         self._combine()
         log.info(

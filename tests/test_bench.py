@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 from datetime import UTC, datetime, timedelta
 
 import httpx
@@ -450,7 +451,37 @@ async def test_heartbeats_stop_after_yield_or_lease_loss() -> None:
         calls += 1
         return httpx.Response(200, json={"state": "granted", "yield_requested": True})
 
-    yielded = asyncio.Event()
+    stop = bench._Stop()
     async with httpx.AsyncClient(transport=httpx.MockTransport(broker_handler), base_url="http://broker") as client:
-        await asyncio.wait_for(bench._heartbeats(client, "L1", 0.03, yielded), timeout=1.0)
-    assert yielded.is_set() and calls == 1
+        await asyncio.wait_for(bench._heartbeats(client, "L1", 0.03, stop), timeout=1.0)
+    assert stop.reason == "the broker asked the benchmark to make way" and calls == 1
+
+
+@pytest.mark.parametrize(
+    ("last", "reason"),
+    [
+        ((200, {"state": "granted", "yield_requested": True}), "asked the benchmark to make way"),
+        ((200, {"state": "expired"}), r"the lease ended \(expired\)"),
+        ((404, {"detail": "unknown lease"}), r"the lease ended \(HTTP 404\)"),
+        (None, "stopped answering"),
+    ],
+)
+async def test_one_failed_heartbeat_is_sent_again_and_the_reason_to_stop_is_the_real_one(last, reason) -> None:
+    calls = 0
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            return httpx.Response(503)
+        if last is None:  # never again: the lease runs out unrenewed
+            raise httpx.ConnectError("refused", request=request)
+        if calls == 2:
+            return httpx.Response(200, json={"state": "granted"})
+        return httpx.Response(last[0], json=last[1])
+
+    stop = bench._Stop()
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler), base_url="http://broker") as client:
+        await asyncio.wait_for(bench._heartbeats(client, "L1", 0.3, stop), timeout=5.0)
+    assert calls >= 3
+    assert re.search(reason, stop.reason)

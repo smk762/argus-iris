@@ -94,7 +94,7 @@ async def container_action(broker: Broker, svc: ServiceConfig, action: Literal["
     node = broker.config.nodes.get(svc.node)
     if node is None:
         raise ActionError(f"cannot {action} {svc.container}: node {svc.node!r} is not known", 409)
-    if not broker.registry.agent_token_allowed(svc.node):
+    if not broker.registry.agent_token_allowed(svc.node, node.agent_url):
         raise ActionError(
             f"cannot {action} {svc.container}: node {svc.node!r} was added from Manage, and its agent has not yet "
             f"announced itself from {node.agent_url}, so vramstoker does not send it the agent token (ADR-0015). Start the "

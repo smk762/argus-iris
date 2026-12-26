@@ -31,7 +31,9 @@ case "$env_name" in
     VRAMSTOKER_STAGING_PORT=$(var VRAMSTOKER_PORT 8121); export VRAMSTOKER_STAGING_PORT
     # Agents with a token want one on /snapshot (ADR-0024). Staging gets the read token derived from it, which reads and
     # can do nothing else, never the agent token itself (vramstoker/agent_read.py).
-    if [ -n "${VRAMSTOKER_AGENT_TOKEN:-}" ]; then
+    VRAMSTOKER_AGENT_TOKEN=$(trim "${VRAMSTOKER_AGENT_TOKEN:-}")  # as the agent's own file has it, or the two differ
+    if [ -n "$VRAMSTOKER_AGENT_TOKEN" ]; then
+      export VRAMSTOKER_AGENT_TOKEN
       VRAMSTOKER_AGENT_READ_TOKEN=$(python3 -c 'import hashlib, hmac, os; print(hmac.new(os.environ["VRAMSTOKER_AGENT_TOKEN"].encode(), b"argus-iris:agent-read:v1", hashlib.sha256).hexdigest())')
       export VRAMSTOKER_AGENT_READ_TOKEN
     fi
@@ -44,7 +46,8 @@ esac
 TOKEN_NAMES=(ARGUS_GPU_BROKER_TOKEN VRAMSTOKER_OPERATOR_TOKEN VRAMSTOKER_AGENT_TOKEN ARGUS_ADMIN_TOKEN RAG_CHAT_API_KEY)
 declare -A token=()
 for t in "${TOKEN_NAMES[@]}"; do
-  if [ -n "${secrets:-}" ] && [ -n "${!t:-}" ]; then token[$t]=${!t}; fi
+  value=$(trim "${!t:-}")  # a blank one is none, so it never replaces the one in the file
+  if [ -n "${secrets:-}" ] && [ -n "$value" ]; then token[$t]=$value; fi
   unset "$t"
 done
 
@@ -113,12 +116,18 @@ done
 if has_container "$old_container"; then
   old_volume=$(docker inspect --type container "$old_container" --format '{{range .Mounts}}{{if eq .Type "volume"}}{{.Name}}{{end}}{{end}}')
   new_volume=${project}_$state
-  if [ -n "$old_volume" ] && ! docker volume inspect "$new_volume" >/dev/null 2>&1; then
+  if ! docker volume inspect "$new_volume" >/dev/null 2>&1; then
+    if [ -z "$old_volume" ]; then
+      echo "$old_container has no named state volume to migrate into $new_volume: leaving $old_container intact so its state is not discarded" >&2
+      exit 1
+    fi
+    docker stop "$old_container" >/dev/null
     docker volume create --label "com.docker.compose.project=$project" --label "com.docker.compose.volume=$state" \
       "$new_volume" >/dev/null
     if ! docker run --rm --user root --network none -v "$old_volume:/from:ro" -v "$new_volume:/to" \
       "$IMAGE_REPO:$VRAMSTOKER_TAG" cp -a /from/. /to/; then
       docker volume rm -f "$new_volume" >/dev/null 2>&1 || true
+      docker start "$old_container" >/dev/null || true
       exit 1
     fi
     echo "state copied from $old_volume to $new_volume ($old_volume is kept)"
