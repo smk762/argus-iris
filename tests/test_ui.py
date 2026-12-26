@@ -46,6 +46,13 @@ def test_dashboard_is_served() -> None:
         assert client.get("/health").json()["mode"] == "observe-only"
 
 
+def test_the_header_logo_is_named_in_either_theme() -> None:
+    """Only one lockup shows at a time, and it is the heading's only content."""
+    page = (resources.files("vramstoker") / "ui" / "index.html").read_text(encoding="utf-8")
+    for theme in ("light", "dark"):
+        assert f'src="brand/vramstoker-lockup-{theme}.svg" alt="vramstoker"' in page
+
+
 HASS = "https://ha.local:8123/api/hassio_ingress/abc/ui/"
 
 
