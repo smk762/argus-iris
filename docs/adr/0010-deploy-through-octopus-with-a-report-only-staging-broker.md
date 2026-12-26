@@ -1,9 +1,9 @@
 ---
-status: accepted
+status: superseded
 date: 2026-11-27
 deciders: [smk762]
 supersedes: []
-superseded-by: []
+superseded-by: [34]
 tags: [deployment, octopus, staging, safety]
 ---
 

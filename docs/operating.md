@@ -102,7 +102,7 @@ when advertising fails, the broker logs `zeroconf_not_advertised` with the reaso
 
 ### Deploying a fleet by hand
 
-A fleet needs no deploy tool. The scripts in [scripts/deploy/](../scripts/deploy/) read plain environment variables,
+This is the default way to deploy a fleet ([ADR-0034](adr/0034-deploy-by-hand-and-keep-octopus-optional.md)): it needs no deploy tool. The scripts in [scripts/deploy/](../scripts/deploy/) read plain environment variables,
 so they run the same from a shell as from Octopus. On the broker host, from a checkout of the release you deploy:
 
 ```bash
