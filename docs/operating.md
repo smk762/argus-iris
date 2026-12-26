@@ -106,7 +106,7 @@ This is the default way to deploy a fleet ([ADR-0034](adr/0034-deploy-by-hand-an
 so they run the same from a shell as from Octopus. On the broker host, from a checkout of the release you deploy:
 
 ```bash
-export VRAMSTOKER_ENV=production VRAMSTOKER_TAG=0.7.0 HOST_IP=<the LAN address services bind to>
+export VRAMSTOKER_ENV=production VRAMSTOKER_TAG=0.8.0 HOST_IP=<the LAN address services bind to>
 # Writes {vramstoker,policy}.yaml.next in the deploy directory (VRAMSTOKER_DEPLOY_ROOT) and checks them with the release's own image.
 VRAMSTOKER_CONFIG_BODY="$(cat vramstoker.yaml)" VRAMSTOKER_POLICY_BODY="$(cat policy.yaml)" sudo -E scripts/deploy/render-config.sh
 # Swaps the files in and restarts the broker only when something changed.
@@ -121,7 +121,7 @@ inside the container) without passing any token in the container environment. To
 given stay in that file as they are: to remove one, delete its line and restart the broker. On each GPU host:
 
 ```bash
-export VRAMSTOKER_TAG=0.7.0 VRAMSTOKER_AGENT_NODE=<node name in vramstoker.yaml> HOST_IP=<LAN address> VRAMSTOKER_BROKER_URL=http://<broker>:8120
+export VRAMSTOKER_TAG=0.8.0 VRAMSTOKER_AGENT_NODE=<node name in vramstoker.yaml> HOST_IP=<LAN address> VRAMSTOKER_BROKER_URL=http://<broker>:8120
 export VRAMSTOKER_AGENT_TOKEN=<agent token>   # first deploy, and to change it; see The agent's token
 sudo -E scripts/deploy/deploy-agent.sh
 ```
