@@ -122,7 +122,9 @@ Runs on every GPU host, in the same package behind an `[agent]` extra. It reads:
   - Prometheus scrapes `/metrics` and `/health` only (the metric series). Those need no token. `/snapshot` is not a
     scrape target. Its container inventory and published ports stay behind the broker→agent token (the read token
     derived from `VRAMSTOKER_AGENT_TOKEN`, or that token). With no token set, they go only to a caller on the agent's own
-    machine that asks over loopback (ADR-0027).
+    machine that asks over loopback (ADR-0027) — that loopback exemption holds only when nothing forwards remote
+    requests to the agent port; an agent behind a loopback reverse proxy receives forwarded LAN calls from `127.0.0.1`
+    and must always have `VRAMSTOKER_AGENT_TOKEN` set.
 
 Units: every memory figure on the wire is MiB (NVML bytes / 2^20), named `*_mb` for continuity with existing code.
 

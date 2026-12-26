@@ -94,11 +94,17 @@ else
   echo "agent token: none given and none in $file: this agent takes no container actions and does not announce itself"
 fi
 if [ -n "$old_agent" ]; then
-  docker rm -f "$old_agent" >/dev/null
-  echo "removed the $old_agent container: vramstoker-agent replaces it"
+  docker stop "$old_agent" >/dev/null
+  echo "stopped the $old_agent container while starting vramstoker-agent"
 fi
 # Always a new container: the agent reads the file at start only, and compose does not see that it changed.
-docker compose --progress quiet -p "$project" -f "$repo/deploy/agent.compose.yaml" up -d --no-build --force-recreate vramstoker-agent
+if ! docker compose --progress quiet -p "$project" -f "$repo/deploy/agent.compose.yaml" up -d --no-build --force-recreate vramstoker-agent; then
+  if [ -n "$old_agent" ]; then
+    echo "vramstoker-agent failed to start: leaving $old_agent intact and restarting it" >&2
+    docker start "$old_agent" >/dev/null || true
+  fi
+  exit 1
+fi
 
 health=$(wait_health "http://$(local_ip):9110/health" 60)
 version=$(json_get version <<<"$health")
@@ -106,5 +112,9 @@ version=$(json_get version <<<"$health")
 # A token the agent could not use (a file it refuses) leaves it healthy but unable to act or announce itself.
 if [ -n "$token" ] && [ "$(json_get actions_enabled <<<"$health")" != true ]; then
   echo "the agent did not take its token from $VRAMSTOKER_AGENT_SECRETS_DIR/token: see docker logs vramstoker-agent" >&2; exit 1
+fi
+if [ -n "$old_agent" ]; then
+  docker rm -f "$old_agent" >/dev/null
+  echo "removed the $old_agent container: vramstoker-agent replaces it"
 fi
 echo "vramstoker-agent $version healthy on $VRAMSTOKER_AGENT_NODE"

@@ -43,19 +43,39 @@ dotenv() {
   [ -f "$repo/deploy/.env" ] || return 0
   local value
   value=$(sed -n "s/^[[:space:]]*\(export[[:space:]]\{1,\}\)\{0,1\}$1[[:space:]]*=//p" "$repo/deploy/.env" | tail -n 1)
-  value=$(trim "${value%%[[:space:]]#*}")
-  case $value in \"*\") value=${value#\"} value=${value%\"} ;; \'*\') value=${value#\'} value=${value%\'} ;; esac
+  value=$(trim "$value")
+  case $value in
+    \"*)
+      value=${value#\"}
+      value=${value%%\"*}
+      ;;
+    \'*)
+      value=${value#\'}
+      value=${value%%\'*}
+      ;;
+    *)
+      value=$(trim "${value%%[[:space:]]#*}")
+      ;;
+  esac
   printf '%s' "$value"
 }
 
-# output NAME VALUE: an Octopus output variable. set_octopusvariable only prints a service message to stdout, which
-# Octopus reads from any process, so this writes that message itself (VRAMSTOKER_IN_OCTOPUS=1, set by the step).
+# output NAME VALUE [sensitive]: an Octopus output variable. set_octopusvariable only prints a service message to
+# stdout, which Octopus reads from any process, so this writes that message itself (VRAMSTOKER_IN_OCTOPUS=1, set by
+# the step). Pass "sensitive" as the third argument to mask the value in logs and mark it sensitive in Octopus.
 output() {
-  local enc_name enc_value
+  local enc_name enc_value sensitive_attr=""
   enc_name=$(printf '%s' "$1" | base64 -w0)
   enc_value=$(printf '%s' "$2" | base64 -w0)
-  echo "output $1=$2"
-  if [ -n "${VRAMSTOKER_IN_OCTOPUS:-}" ]; then echo "##octopus[setVariable name='$enc_name' value='$enc_value']"; fi
+  if [ "${3:-}" = "sensitive" ]; then
+    echo "output $1=***"
+    sensitive_attr=" sensitive='True'"
+  else
+    echo "output $1=$2"
+  fi
+  if [ -n "${VRAMSTOKER_IN_OCTOPUS:-}" ]; then
+    echo "##octopus[setVariable name='$enc_name' value='$enc_value'$sensitive_attr]"
+  fi
 }
 
 # deploy_root ENV: where this environment's rendered files live. A host deployed as argus-iris keeps its directory.

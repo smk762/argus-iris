@@ -116,12 +116,18 @@ done
 if has_container "$old_container"; then
   old_volume=$(docker inspect --type container "$old_container" --format '{{range .Mounts}}{{if eq .Type "volume"}}{{.Name}}{{end}}{{end}}')
   new_volume=${project}_$state
-  if [ -n "$old_volume" ] && ! docker volume inspect "$new_volume" >/dev/null 2>&1; then
+  if ! docker volume inspect "$new_volume" >/dev/null 2>&1; then
+    if [ -z "$old_volume" ]; then
+      echo "$old_container has no named state volume to migrate into $new_volume: leaving $old_container intact so its state is not discarded" >&2
+      exit 1
+    fi
+    docker stop "$old_container" >/dev/null
     docker volume create --label "com.docker.compose.project=$project" --label "com.docker.compose.volume=$state" \
       "$new_volume" >/dev/null
     if ! docker run --rm --user root --network none -v "$old_volume:/from:ro" -v "$new_volume:/to" \
       "$IMAGE_REPO:$VRAMSTOKER_TAG" cp -a /from/. /to/; then
       docker volume rm -f "$new_volume" >/dev/null 2>&1 || true
+      docker start "$old_container" >/dev/null || true
       exit 1
     fi
     echo "state copied from $old_volume to $new_volume ($old_volume is kept)"
