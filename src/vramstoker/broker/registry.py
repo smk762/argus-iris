@@ -508,12 +508,18 @@ class Registry:
         self.save()
         return True
 
-    def agent_token_allowed(self, name: str) -> bool:
-        """Whether the broker may send the agent token to node *name*'s agent: a config-file or announced node, or an
-        operator node whose agent announced from that URL (ADR-0015)."""
-        if name in self.file_nodes or (name in self.announced and name not in self.operator_nodes):
-            return True
-        return name in self.verified_operator_nodes
+    def agent_token_allowed(self, name: str, agent_url: str | None = None) -> bool:
+        """Whether the broker may send the agent token to node *name*'s agent at *agent_url*: a config-file or
+        announced node, or an operator node whose agent announced from that exact URL (ADR-0015)."""
+        want = agent_url.rstrip("/") if agent_url is not None else None
+        if name in self.file_nodes:
+            return want is None or self.file_nodes[name].agent_url.rstrip("/") == want
+        if name in self.announced and name not in self.operator_nodes:
+            return want is None or self.announced[name].agent_url.rstrip("/") == want
+        if name in self.verified_operator_nodes:
+            op = self.operator_nodes.get(name)
+            return op is not None and (want is None or op.agent_url.rstrip("/") == want)
+        return False
 
     def _apply_nodes(self) -> None:
         for name, node in self.announced.items():
