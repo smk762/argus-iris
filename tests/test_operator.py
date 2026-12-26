@@ -118,6 +118,29 @@ def test_a_change_keeps_the_token_unless_it_is_replaced_or_cleared(env):
     assert token() == {}
 
 
+def test_changing_a_services_base_url_or_node_drops_its_stored_token(env):
+    broker = make_broker()
+    client = client_for(broker)
+    client.put("/operator/nodes/lab", json={"agent_url": "http://192.168.1.20:9110"}, headers=OP)
+    client.put("/operator/nodes/lab2", json={"agent_url": "http://192.168.1.21:9110"}, headers=OP)
+
+    def token() -> dict:
+        return next(s for s in broker.config.services if s.id == "comfy-lab").headers()
+
+    client.put("/operator/services/comfy-lab", json={**COMFY, "token": "one"}, headers=OP)
+    assert token() == {"Authorization": "Bearer one"}
+
+    # Changing base_url without sending a token must not forward the old secret to the new host.
+    client.put("/operator/services/comfy-lab", json={**COMFY, "base_url": "http://192.168.1.99:8188"}, headers=OP)
+    assert token() == {}
+
+    # Same when moving the service to another node without re-supplying its token.
+    client.put("/operator/services/comfy-lab", json={**COMFY, "token": "two"}, headers=OP)
+    assert token() == {"Authorization": "Bearer two"}
+    client.put("/operator/services/comfy-lab", json={**COMFY, "node": "lab2"}, headers=OP)
+    assert token() == {}
+
+
 def test_adding_a_name_that_is_taken_is_refused_and_changes_nothing(env):
     broker = make_broker()
     client = client_for(broker)
