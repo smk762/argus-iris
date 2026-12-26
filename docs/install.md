@@ -151,6 +151,17 @@ In the same directory, fetch `compose.yaml` again, since a release can change mo
 restart. Your `vramstoker.yaml`, `policy.yaml`, `.env` and tokens stay as they are. Read the release's notes in the
 [CHANGELOG](../CHANGELOG.md) first. If you edited `compose.yaml`, make your changes again in the new one.
 
+For a pinned install ([a release you have looked at](#a-release-you-have-looked-at)), fetch `compose.yaml` from the
+same release tag as the new `VRAMSTOKER_TAG` in `.env` so the file matches the image you reviewed:
+
+```bash
+TAG=v0.8.0  # match VRAMSTOKER_TAG in .env (without the leading v)
+curl -fsSLO "https://raw.githubusercontent.com/smk762/vramstoker/$TAG/deploy/standalone/compose.yaml"
+docker compose pull && docker compose up -d
+```
+
+If you track `main` and `latest` instead, fetch from `main`:
+
 ```bash
 curl -fsSLO https://raw.githubusercontent.com/smk762/vramstoker/main/deploy/standalone/compose.yaml
 docker compose pull && docker compose up -d

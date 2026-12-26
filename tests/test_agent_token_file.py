@@ -225,16 +225,33 @@ def test_a_blank_token_is_none_and_keeps_the_file(deploy) -> None:
 
 
 def test_an_agent_deployed_as_argus_iris_is_replaced_in_the_new_project(deploy) -> None:
-    """Its container is iris-agent, in another compose project (ADR-0033): removed once the token file is in place."""
+    """Its container is iris-agent, in another compose project (ADR-0033): stopped before up, removed once healthy."""
     run, path = deploy
     done, calls = run(VRAMSTOKER_AGENT_TOKEN=TOKEN, STUB_AGENT_ENV="IRIS_AGENT_NODE=gpu0", STUB_AGENT_NAME="iris-agent")
     assert done.returncode == 0, done.stderr
     assert read_token(path) == TOKEN
     lines = [line for line in calls.splitlines() if line.startswith("ARGS ")]
-    removed = lines.index("ARGS rm -f iris-agent")
+    stopped = lines.index("ARGS stop iris-agent")
     up = next(i for i, line in enumerate(lines) if " up -d" in line)
-    assert removed < up and "-p vramstoker " in lines[up]
+    removed = lines.index("ARGS rm -f iris-agent")
+    assert stopped < up < removed and "-p vramstoker " in lines[up]
     assert "removed the iris-agent container" in done.stdout
+
+
+def test_an_argus_iris_agent_is_not_removed_when_replacement_fails_to_start(deploy) -> None:
+    """If compose up fails, iris-agent must be kept intact and restarted rather than deleted."""
+    run, _ = deploy
+    done, calls = run(
+        VRAMSTOKER_AGENT_TOKEN=TOKEN,
+        STUB_AGENT_ENV="IRIS_AGENT_NODE=gpu0",
+        STUB_AGENT_NAME="iris-agent",
+        STUB_UP_EXIT="1",
+    )
+    assert done.returncode == 1
+    lines = [line for line in calls.splitlines() if line.startswith("ARGS ")]
+    assert "ARGS stop iris-agent" in lines
+    assert "ARGS start iris-agent" in lines
+    assert "ARGS rm -f iris-agent" not in lines
 
 
 def test_an_argus_iris_agent_with_its_token_in_its_environment_is_left_running(deploy) -> None:
