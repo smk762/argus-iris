@@ -106,6 +106,16 @@ def test_binds_to_localhost_unless_overridden(tmp_path, monkeypatch, command, ov
     assert bound["host"] == (override or "127.0.0.1")
 
 
+def test_the_agent_announces_the_port_it_was_told_to_listen_on(monkeypatch) -> None:
+    monkeypatch.setenv("VRAMSTOKER_AGENT_NODE", "gpu0")
+    seen = {}
+    monkeypatch.setattr("uvicorn.run", lambda app, **kw: seen.update(kw))
+    monkeypatch.setattr("vramstoker.agent.app.create_app", lambda settings=None, **kw: seen.update(settings=settings))
+    result = CliRunner().invoke(app, ["agent", "--port", "9200"])
+    assert result.exit_code == 0, result.output
+    assert seen["port"] == 9200 and seen["settings"] and seen["settings"].port == 9200
+
+
 def _check(tmp_path, admission: str, rules: str, name: str) -> tuple:
     config, policy = tmp_path / f"{name}.yaml", tmp_path / f"{name}-policy.yaml"
     config.write_text(f"admission: {admission}\nnodes:\n  rtx3090: {{agent_url: 'http://192.0.2.10:9110'}}\n")

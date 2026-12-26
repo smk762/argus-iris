@@ -211,8 +211,8 @@ class TenantConfig(BaseModel):
 class BrokerConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    poll_s: float = 5.0
-    agent_timeout_s: float = 3.0
+    poll_s: float = Field(5.0, gt=0, allow_inf_nan=False)
+    agent_timeout_s: float = Field(3.0, gt=0, allow_inf_nan=False)
     nodes: dict[str, NodeConfig]
     services: list[ServiceConfig] = Field(default_factory=list)
     # Browser origins allowed to make state-changing requests (the Studio page). Non-browser clients are unaffected.
@@ -268,7 +268,8 @@ class BrokerConfig(BaseModel):
     register_nodes: bool = True
     # A registration not renewed this long is "lapsed": its services stay while their containers exist (a stopped
     # container can still be warmed) and go once the container is removed. cortex's client renews every 300 s.
-    registration_ttl_s: float = Field(900.0, gt=0)
+    # At most ten years: a date that far back is still a date, and `.inf` is not one.
+    registration_ttl_s: float = Field(900.0, gt=0, le=315_360_000)
     # Where registrations (manifests, the admin tokens they came with, announced nodes) are kept across restarts.
     # VRAMSTOKER_STATE_DIR overrides it; unset, they live in memory and clients re-register within registration_ttl_s.
     state_dir: str | None = None

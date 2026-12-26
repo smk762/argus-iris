@@ -504,6 +504,23 @@ async def test_a_stop_docker_has_not_finished_says_so(host) -> None:
     assert "not finished after 40s" in result.detail and "may still complete" in result.detail
 
 
+def test_a_label_docker_cannot_read_is_dockers_failure_not_a_refusal(host) -> None:
+    class Failing(FakeDocker):
+        def handler(self, request: httpx.Request) -> httpx.Response:
+            if request.url.path.endswith("/echo/json"):
+                self.calls.append(f"{request.method} {request.url.path}")
+                return httpx.Response(500, json={"message": "containerd"})
+            return super().handler(request)
+
+    docker = Failing()
+    agent = make_agent(host, docker)
+    agent.settings = dataclasses.replace(agent.settings, manage_label="vramstoker.manage")
+    with TestClient(create_app(agent=agent, poll=False)) as client:
+        r = client.post("/containers/echo/restart", headers={"Authorization": f"Bearer {TOKEN}"})
+    assert r.status_code == 502 and "inspect echo: HTTP 500" in r.text
+    assert not [c for c in docker.calls if c.startswith("POST")]  # and nothing was done
+
+
 async def test_the_broker_outwaits_the_agent_on_a_stop() -> None:
     from vramstoker.agent.docker import MAX_STOP_TIMEOUT_S, STOP_MARGIN_S
     from vramstoker.broker.actions import AGENT_ACTION_TIMEOUT_S

@@ -90,10 +90,12 @@ def agent(
     """Run vramstoker-agent on a GPU host. Configured by VRAMSTOKER_AGENT_* environment variables."""
     import uvicorn  # noqa: PLC0415
 
-    from vramstoker.agent.app import create_app  # noqa: PLC0415
+    from vramstoker.agent.app import AgentSettings, create_app  # noqa: PLC0415
 
     _old_name_notices()
-    uvicorn.run(create_app(), host=host, port=port)
+    settings = AgentSettings.from_env()
+    settings.port = port  # --port too, not only the variable: it is the port announced to the broker
+    uvicorn.run(create_app(settings), host=host, port=port)
 
 
 @app.command("agent-token")

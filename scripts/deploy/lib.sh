@@ -31,6 +31,23 @@ var() {
   printf '%s' "$value"
 }
 
+# trim VALUE: without the space, tab or newline around it. A token that is only those is none.
+trim() {
+  local value=$1
+  value=${value#"${value%%[![:space:]]*}"}
+  printf '%s' "${value%"${value##*[![:space:]]}"}"
+}
+
+# dotenv NAME: what compose would take for $NAME from the .env beside the compose files, else nothing.
+dotenv() {
+  [ -f "$repo/deploy/.env" ] || return 0
+  local value
+  value=$(sed -n "s/^[[:space:]]*\(export[[:space:]]\{1,\}\)\{0,1\}$1[[:space:]]*=//p" "$repo/deploy/.env" | tail -n 1)
+  value=$(trim "${value%%[[:space:]]#*}")
+  case $value in \"*\") value=${value#\"} value=${value%\"} ;; \'*\') value=${value#\'} value=${value%\'} ;; esac
+  printf '%s' "$value"
+}
+
 # output NAME VALUE: an Octopus output variable. set_octopusvariable only prints a service message to stdout, which
 # Octopus reads from any process, so this writes that message itself (VRAMSTOKER_IN_OCTOPUS=1, set by the step).
 output() {

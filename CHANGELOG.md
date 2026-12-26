@@ -57,6 +57,20 @@ Entries up to 0.7.0 use the names of their time (`argus-iris`, `IRIS_*`, `iris.y
 
 ### Fixed
 
+- A `registrations.json` of the wrong shape no longer stops the broker from starting. A bad row is skipped and logged;
+  a bad section is left out and the file is kept beside the new one. The file is also flushed to disk when saved.
+- **The config refuses `poll_s` and `agent_timeout_s` that are not above 0, and a `registration_ttl_s` over ten years
+  or `.inf`.** `poll_s: 0` polled without a pause, and `.inf` made every registration fail with a 500.
+- `scripts/deploy/deploy-agent.sh` no longer overrides settings kept in `deploy/.env` with empty ones, the container
+  allowlist among them. `deploy-broker.sh` ignores a token that is only whitespace instead of saving it.
+- One service with a health reply the broker cannot read no longer ends the service directory's round for the others.
+- When Docker fails while the agent reads a container's label, the answer is Docker's error, not "not on this agent's
+  allowlist".
+- `vramstoker agent --port` announces that port to the broker, not the one in `VRAMSTOKER_AGENT_PORT`.
+- The benchmark sends a failed heartbeat again, says why it stopped, and starts no further run once its lease has gone
+  unrenewed for its whole ttl.
+- The Octopus runbooks evict-resident, warm-service and restart-agent fail when no machine matches, instead of
+  succeeding without doing anything.
 - One service can no longer stop polling for every node. A port that is not one, a token no HTTP header can carry, a
   newer `resident_version` or a deeply nested reply used to end the whole round, each time, and leave every node's
   state stale. Now that service alone reads as down (a newer `resident_version` as up, off contract) and

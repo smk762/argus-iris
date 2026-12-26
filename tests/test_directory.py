@@ -557,3 +557,34 @@ async def test_a_loopback_only_publish_is_served_to_callers_on_loopback_only(mon
     away = TestClient(app, base_url="http://192.0.2.1", client=("192.0.2.50", 50000))
     assert away.get("/directory/lens", headers=auth).status_code == 404
     assert away.get("/directory/sd", headers=auth).json() == []
+
+
+async def test_one_unreadable_reply_does_not_stop_the_round_for_the_others(monkeypatch) -> None:
+    from vramstoker.broker import directory as module
+
+    real = module.read_health
+
+    def read(status: int, body: object):
+        if isinstance(body, dict) and body.get("service") == "broken":
+            raise RuntimeError("a body nobody thought of")
+        return real(status, body)
+
+    def svc(request: httpx.Request) -> httpx.Response:
+        name = "broken" if request.url.host == "192.0.2.10" else "argus-retina"
+        return httpx.Response(200, json={"service": name, "version": "1", "status": "ok"})
+
+    monkeypatch.setattr(module, "read_health", read)
+    d = directory()
+    d._client = httpx.AsyncClient(transport=httpx.MockTransport(svc))
+    await d.probe()
+    health = {e.node: e.health for e in d.entries if e.peer == "nudenet"}
+    assert health["rtx4060"].version == "1"
+    assert health["rtx3090"].status == "ok" and health["rtx3090"].version is None  # its HTTP status still counts
+
+
+def test_a_lone_surrogate_in_a_reply_can_still_be_served() -> None:
+    """JSON allows it, UTF-8 does not: kept as it came, no answer that lists the service could be sent."""
+    bad = "x\ud800"
+    body = {"service": bad, "version": bad, "status": "ok", "capabilities": [bad], "wire": {bad: bad}}
+    body["checks"] = {bad: {"ok": True, "detail": bad}}
+    read_health(200, body).model_dump_json()

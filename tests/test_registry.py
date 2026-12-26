@@ -13,6 +13,7 @@ import pytest
 import structlog
 from argus_cortex.gpu_wire import TenantManifest
 from fastapi.testclient import TestClient
+from pydantic import ValidationError
 
 from vramstoker.broker.config import BrokerConfig, RegisteredService
 from vramstoker.broker.registry import (
@@ -816,6 +817,64 @@ def test_unreadable_registrations_is_moved_aside_before_first_save(tmp_path) -> 
     assert "gtx1070" in json.loads(path.read_text())["nodes"]
     backed_up = [entry for entry in logs if entry["event"] == "registrations_backed_up"]
     assert len(backed_up) == 1 and backed_up[0]["backup"] == str(backup)
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        [],
+        "text",
+        {"tenants": [1]},
+        {"nodes": "x"},
+        {"operator": ["x"]},
+        {"operator": {"nodes": [1], "services": 3}},
+    ],
+)
+def test_registrations_of_the_wrong_shape_neither_stop_the_broker_nor_are_lost(tmp_path, data) -> None:
+    path = tmp_path / "registrations.json"
+    path.write_text(json.dumps(data))
+    reg = Registry(BrokerConfig.model_validate(CONFIG), state_dir=tmp_path)
+    with structlog.testing.capture_logs() as logs:
+        reg.load()
+        reg.announce("gtx1070", "http://192.0.2.12:9110")
+    assert "registrations_unreadable" in {entry["event"] for entry in logs}
+    backups = [p for p in tmp_path.iterdir() if ".unreadable-" in p.name]
+    assert [json.loads(p.read_text()) for p in backups] == [data]
+    assert "gtx1070" in json.loads(path.read_text())["nodes"]
+
+
+def test_a_saved_row_of_the_wrong_shape_is_skipped_and_the_others_kept(tmp_path) -> None:
+    clock = lambda: datetime(2026, 12, 25, tzinfo=UTC)  # noqa: E731
+    reg = Registry(BrokerConfig.model_validate(CONFIG), state_dir=tmp_path, clock=clock)
+    reg.announce("gtx1070", "http://192.0.2.12:9110")
+    path = tmp_path / "registrations.json"
+    data = json.loads(path.read_text())
+    data["nodes"] = {"bad": "text", **data["nodes"]}
+    data["tenants"] = {"bad": "text"}
+    data["operator"] = {"nodes": {"bad": 3}, "services": {"bad": [1]}}
+    path.write_text(json.dumps(data))
+    again = Registry(BrokerConfig.model_validate(CONFIG), state_dir=tmp_path, clock=clock)
+    with structlog.testing.capture_logs() as logs:
+        again.load()
+    assert list(again.announced) == ["gtx1070"] and "bad" not in again.operator_nodes
+    assert len([entry for entry in logs if entry["event"].endswith("_skipped")]) == 4, logs
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {"poll_s": 0},
+        {"poll_s": -1},
+        {"poll_s": float("nan")},
+        {"poll_s": float("inf")},
+        {"agent_timeout_s": 0},
+        {"registration_ttl_s": float("inf")},
+        {"registration_ttl_s": 1e12},
+    ],
+)
+def test_a_time_the_broker_cannot_run_on_is_refused_at_start(bad) -> None:
+    with pytest.raises(ValidationError, match=next(iter(bad))):
+        BrokerConfig.model_validate(CONFIG | bad)
 
 
 def test_only_the_operator_token_approves_a_node(api, monkeypatch) -> None:

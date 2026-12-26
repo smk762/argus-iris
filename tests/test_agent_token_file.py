@@ -257,3 +257,24 @@ def test_the_scripts_read_the_variables_argus_iris_used(deploy, tmp_path: Path) 
     assert done.returncode == 0, done.stderr
     assert "read as VRAMSTOKER_*: IRIS_AGENT_NODE IRIS_TAG" in done.stdout
     assert "VRAMSTOKER_AGENT_NODE=gpu0" in calls
+
+
+def test_a_deploy_by_hand_leaves_the_settings_in_deploy_env_to_compose(deploy, tmp_path: Path) -> None:
+    """A variable exported empty overrides deploy/.env, so the agent would come back with no container allowlist."""
+    run, _ = deploy
+    repo, secrets = tmp_path / "repo", tmp_path / "from-env-file"
+    (repo / "deploy").mkdir(parents=True)
+    (repo / "deploy/.env").write_text(
+        f"# HOST_IP=192.0.2.1\nHOST_IP=192.0.2.7  # the LAN side\nVRAMSTOKER_AGENT_SECRETS_DIR='{secrets}'\n"
+        "VRAMSTOKER_AGENT_CONTAINERS=comfyui\n"
+    )
+    env = {"REPO_DIR": str(repo), "VRAMSTOKER_AGENT_SECRETS_DIR": "", "VRAMSTOKER_AGENT_TOKEN": TOKEN}
+    done, calls = run(**env)
+    assert done.returncode == 0, done.stderr
+    names = "ALLOWED_HOSTS AGENT_CONTAINERS AGENT_MANAGE_LABEL BROKER_URL AGENT_URL AGENT_POLL_S"
+    assert not [n for n in names.split() if f"VRAMSTOKER_{n}=" in calls]
+    assert "HOST_IP=192.0.2.7\n" in calls and f"VRAMSTOKER_AGENT_SECRETS_DIR={secrets}\n" in calls
+    assert read_token(secrets / "token") == TOKEN
+    # What the caller does export still wins, as Octopus's step relies on.
+    done, calls = run(**env, HOST_IP="192.0.2.8", VRAMSTOKER_AGENT_CONTAINERS="echo")
+    assert "HOST_IP=192.0.2.8\n" in calls and "VRAMSTOKER_AGENT_CONTAINERS=echo\n" in calls
