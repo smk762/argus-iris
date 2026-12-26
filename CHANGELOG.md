@@ -5,7 +5,7 @@ Entries up to 0.7.0 use the names of their time (`argus-iris`, `IRIS_*`, `iris.y
 
 ## [Unreleased]
 
-## [0.8.0] - not yet released
+## [0.8.0] - 2026-12-26
 
 ### Renamed: argus-iris is now vramstoker
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Deploy vramstoker-agent on this host and wait until it serves this release (#65). Octopus runs it on every `vramstoker-agent`
 # target, one at a time.
-#   VRAMSTOKER_TAG=0.7.0 VRAMSTOKER_AGENT_NODE=rtx3090 scripts/deploy/deploy-agent.sh
+#   VRAMSTOKER_TAG=0.8.0 VRAMSTOKER_AGENT_NODE=rtx3090 scripts/deploy/deploy-agent.sh
 # shellcheck source=lib.sh source-path=SCRIPTDIR
 source "$(dirname "$0")/lib.sh"
 
