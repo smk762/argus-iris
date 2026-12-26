@@ -29,9 +29,7 @@ def _run_lib(snippet: str, env: dict[str, str] | None = None) -> subprocess.Comp
 def test_dotenv_preserves_hash_inside_quoted_values(tmp_path: Path) -> None:
     (tmp_path / "deploy").mkdir()
     (tmp_path / "deploy" / ".env").write_text(
-        'DOUBLE="abc #def"\n'
-        "SINGLE='ghi #jkl' # trailing comment\n"
-        "PLAIN=mno # inline comment\n",
+        "DOUBLE=\"abc #def\"\nSINGLE='ghi #jkl' # trailing comment\nPLAIN=mno # inline comment\n",
         encoding="utf-8",
     )
     for key, want in [("DOUBLE", "abc #def"), ("SINGLE", "ghi #jkl"), ("PLAIN", "mno")]:
