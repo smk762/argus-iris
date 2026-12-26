@@ -3,9 +3,9 @@
 [![CI](https://github.com/smk762/vramstoker/actions/workflows/ci.yml/badge.svg?branch=dev)](https://github.com/smk762/vramstoker/actions/workflows/ci.yml)
 [![PyPI](https://img.shields.io/pypi/v/vramstoker)](https://pypi.org/project/vramstoker/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](https://github.com/smk762/vramstoker/blob/dev/LICENSE)
-[![dragonhound.dev](https://img.shields.io/badge/dragonhound.dev-vramstoker-1d5f74)](https://dragonhound.dev/packages/iris/)
-[![Docs](https://img.shields.io/badge/docs-docs.dragonhound.dev-2a4a7a)](https://docs.dragonhound.dev/packages/iris/)
-[![Live demo](https://img.shields.io/badge/live_demo-iris.dragonhound.dev-8f6210)](https://iris.dragonhound.dev/)
+[![dragonhound.dev](https://img.shields.io/badge/dragonhound.dev-vramstoker-1d5f74)](https://dragonhound.dev/packages/vramstoker/)
+[![Docs](https://img.shields.io/badge/docs-docs.dragonhound.dev-2a4a7a)](https://docs.dragonhound.dev/packages/vramstoker/)
+[![Live demo](https://img.shields.io/badge/live_demo-vramstoker.dragonhound.dev-8f6210)](https://vramstoker.dragonhound.dev/)
 
 **A VRAM-aware GPU lease broker for NVIDIA homelabs and small fleets.** ComfyUI, Ollama, llama.cpp, vLLM, SGLang,
 speech, and training jobs share one or more NVIDIA GPUs, each assuming it owns the card, until one hits an
@@ -15,10 +15,10 @@ model must be unloaded first—verified against real NVML telemetry. It never pr
 Formerly **argus-iris**: [upgrading from it](https://github.com/smk762/vramstoker/blob/dev/docs/upgrading-from-argus-iris.md)
 changes nothing until you choose to.
 
-**[Try the guided demo](https://iris.dragonhound.dev)**: the published broker and its real dashboard, replayed on simulated
+**[Try the guided demo](https://vramstoker.dragonhound.dev)**: the published broker and its real dashboard, replayed on simulated
 cards ([how it was recorded](https://github.com/smk762/argus-iris-demo#how-it-was-recorded)).
 
-[![The demo: a guided tour beside the dashboard, with a batch job running, a training job queued and an interactive job granted ahead of it](https://raw.githubusercontent.com/smk762/vramstoker/dev/docs/demo.png)](https://iris.dragonhound.dev)
+[![The demo: a guided tour beside the dashboard, with a batch job running, a training job queued and an interactive job granted ahead of it](https://raw.githubusercontent.com/smk762/vramstoker/dev/docs/demo.png)](https://vramstoker.dragonhound.dev)
 
 ## Who this is for
 

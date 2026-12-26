@@ -6,7 +6,7 @@ Guidance for AI agents working in this repo. Human-facing usage lives in [README
 
 VRAM-aware GPU lease broker for homelabs and small GPU fleets: priorities, schedules, keepalive and idle-kill across NVIDIA cards, standalone or in the Argus suite
 
-Named argus-iris until ADR-0033; `.octopus/project`, `.octopus/terraform`, `ui/brand/`, the accepted ADRs and the
+Named argus-iris until ADR-0033; `.octopus/project`, `.octopus/terraform`, the accepted ADRs and the
 changelog's history keep that name on purpose.
 
 It decides whether a GPU job may start now, on which node, and what must be unloaded first. It does not run the work. **[DESIGN.md](DESIGN.md) is the plan the first releases build to; read it before changing anything.** The decisions behind its rules are
@@ -54,7 +54,7 @@ evicts). Step 4's residency policy (`policy.py`, `residency.py`) is report-only 
 - `server/app.py` — the broker API (`[server]` extra, `vramstoker serve`, :8120).
 - `ui/` — the dashboard at `/ui/`: plain HTML and ES modules, no build step, shipped in the wheel. It is a thin
   client over the broker's routes and never computes what the broker decides. `brand/` (from argus-cortex
-  `brand/packages/iris`) and `vendor/dh/` (`dh-tokens.css`, `dh-theme.js` from dh-shared 1.2.8 via argus-sightline)
+  `brand/packages/vramstoker`) and `vendor/dh/` (`dh-tokens.css`, `dh-theme.js` from dh-shared 1.2.8 via argus-sightline)
   are copies: **never edit them**, re-copy from a newer sync. CI job `dh-shared` runs the vendored
   `sync-shared.mjs --check` only if its sha256 matches `DH_SHARED_CHECKER_SHA256` in ci.yml, so a re-sync updates
   that too. CI job `brand` checks `brand/` the same way (`.brand.json`, `make brand`, `make brand-sync CORTEX=…`).
@@ -82,7 +82,7 @@ make schema     # regenerate read-surface-schema.json after a model change
 make env-example # regenerate .env.example after a change to declared.py
 make dh-shared # sync-shared.mjs --check: vendor/dh must match .dh-shared.json
 make brand     # sync_brand.py --check: ui/brand must match .brand.json
-make brand-sync CORTEX=../argus-cortex # re-copy brand/packages/iris and rewrite .brand.json
+make brand-sync CORTEX=../argus-cortex # re-copy brand/packages/vramstoker and rewrite .brand.json
 make ui-properties # Bombadil explores the dashboard on a seeded fake broker (tests/bombadil/), per broker mode
 ```
 
