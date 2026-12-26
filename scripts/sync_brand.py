@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
-"""Checksum lock for the dashboard's copy of argus-cortex ``brand/packages/iris``.
+"""Checksum lock for the dashboard's copy of argus-cortex ``brand/packages/vramstoker``.
 
 Same lock as ``.dh-shared.json`` (per-file sha256, plus a set checksum over the sorted
 ``"<hash>  <path>"`` lines). ``vendor/dh/sync-shared.mjs`` is that check for dh-shared, and it
 lives inside the tree it judges, pinned by ``DH_SHARED_CHECKER_SHA256``. This is that check for
-a second directory, ``src/argus_iris/ui/brand``. It also fails when a file is added: the vendored
+a second directory, ``src/vramstoker/ui/brand``. It also fails when a file is added: the vendored
 checker only looks at paths already in its lock.
 
 The dashboard copies five files. ``favicon/`` is flattened because ``index.html`` links
-``brand/favicon.ico``, not ``brand/favicon/``. The other files in ``brand/packages/iris`` stay
+``brand/favicon.ico``, not ``brand/favicon/``. The other files in ``brand/packages/vramstoker`` stay
 upstream and are recorded under ``omitted``, as ``.dh-shared.json`` records files it does not vendor.
 
 ::
@@ -18,7 +18,7 @@ upstream and are recorded under ``omitted``, as ``.dh-shared.json`` records file
     make brand
     make brand-sync CORTEX=../argus-cortex
 
-``--sync`` copies ``COPY`` from ``<checkout>/brand/packages/iris``, rewrites ``.brand.json`` (the
+``--sync`` copies ``COPY`` from ``<checkout>/brand/packages/vramstoker``, rewrites ``.brand.json`` (the
 cortex commit included), and removes anything else under ``ui/brand``. ``--check`` fails until
 that rewrite happens.
 """
@@ -34,17 +34,17 @@ import subprocess
 import sys
 from pathlib import Path, PureWindowsPath
 
-# Dest path under ui/brand -> path under brand/packages/iris. Alphabetical by dest name.
+# Dest path under ui/brand -> path under brand/packages/vramstoker. Alphabetical by dest name.
 COPY: dict[str, str] = {
     "apple-icon.png": "favicon/apple-icon.png",
-    "argus-iris-lockup-dark.svg": "argus-iris-lockup-dark.svg",
-    "argus-iris-lockup-light.svg": "argus-iris-lockup-light.svg",
     "favicon.ico": "favicon/favicon.ico",
     "icon.svg": "favicon/icon.svg",
+    "vramstoker-lockup-dark.svg": "vramstoker-lockup-dark.svg",
+    "vramstoker-lockup-light.svg": "vramstoker-lockup-light.svg",
 }
 SOURCE_REPO = "https://github.com/smk762/argus-cortex"
-SOURCE_PATH = "brand/packages/iris"
-DEST = "src/argus_iris/ui/brand"
+SOURCE_PATH = "brand/packages/vramstoker"
+DEST = "src/vramstoker/ui/brand"
 LOCK = ".brand.json"
 # sync-shared.mjs hashes these extensions as LF text; everything else is bytes.
 TEXT = re.compile(r"\.(css|js|mjs|ts|mts|html|svg|md|json|webmanifest)$")
@@ -230,37 +230,32 @@ def sync(cortex: Path, repo: Path) -> dict:
         raise SystemExit(f"cortex HEAD is not a commit: {commit}")
     ref = _git(cortex, "rev-parse", "--abbrev-ref", "HEAD")
     dest = repo / DEST
-    if dest.is_symlink():
-        raise SystemExit(f"{DEST} is a symlink")
-    dest.mkdir(parents=True, exist_ok=True)
+    cur = repo
+    for part in Path(DEST).parts:
+        cur = cur / part
+        if cur.is_symlink():
+            raise SystemExit(f"{cur.relative_to(repo).as_posix()} is a symlink")
 
-    # Before anything is copied, so a refusal leaves the tree as it was. Not removed: nothing here put it there.
+    # Validate everything before touching dest so any refusal leaves the tree and lock unchanged.
     for dest_rel in COPY:
+        cur = dest
+        for part in Path(dest_rel).parent.parts:
+            cur = cur / part
+            if cur.is_symlink():
+                raise SystemExit(f"{cur.relative_to(repo).as_posix()} is a symlink")
         dst = dest / dest_rel
         if dst.is_dir() and not dst.is_symlink():
             raise SystemExit(f"{DEST}/{dest_rel} is a directory, not a file: remove it, then sync again")
 
+    staged: list[tuple[str, Path, str]] = []
     files: dict[str, str] = {}
-    updated: list[str] = []
     for dest_rel, src_rel in COPY.items():
         src = _placed(source, src_rel)
         if src is None or src.is_symlink() or not src.is_file():
             raise SystemExit(f"missing {SOURCE_PATH}/{src_rel} in {cortex}")
         digest = file_hash(src)
-        dst = dest / dest_rel
-        if dst.is_symlink() or not dst.is_file() or file_hash(dst) != digest:
-            dst.parent.mkdir(parents=True, exist_ok=True)
-            if dst.is_symlink() or (dst.exists() and not dst.is_file()):
-                dst.unlink()
-            dst.write_bytes(src.read_bytes())
-            updated.append(f"{DEST}/{dest_rel}")
+        staged.append((dest_rel, src, digest))
         files[dest_rel] = digest
-
-    removed: list[str] = []
-    for rel, path in walk(dest):
-        if rel not in COPY:
-            path.unlink()
-            removed.append(f"{DEST}/{rel}")
 
     copied_from = set(COPY.values())
     omitted: dict[str, str] = {}
@@ -273,6 +268,23 @@ def sync(cortex: Path, repo: Path) -> dict:
     overlap = sorted(set(files) & set(omitted))
     if overlap:
         raise SystemExit(f"copied and omitted share {', '.join(overlap)}")
+
+    dest.mkdir(parents=True, exist_ok=True)
+    updated: list[str] = []
+    for dest_rel, src, digest in staged:
+        dst = dest / dest_rel
+        if dst.is_symlink() or not dst.is_file() or file_hash(dst) != digest:
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            if dst.is_symlink() or (dst.exists() and not dst.is_file()):
+                dst.unlink()
+            dst.write_bytes(src.read_bytes())
+            updated.append(f"{DEST}/{dest_rel}")
+
+    removed: list[str] = []
+    for rel, path in walk(dest):
+        if rel not in COPY:
+            path.unlink()
+            removed.append(f"{DEST}/{rel}")
 
     lock = {
         "name": "argus-brand",
@@ -299,8 +311,10 @@ def sync(cortex: Path, repo: Path) -> dict:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Checksum lock for ui/brand, copied from argus-cortex.")
     parser.add_argument("--check", action="store_true", help="fail if ui/brand does not match .brand.json")
-    parser.add_argument("--sync", metavar="CORTEX", help="copy brand/packages/iris from this argus-cortex checkout")
-    parser.add_argument("repo", nargs="?", default=".", help="argus-iris checkout (default: .)")
+    parser.add_argument(
+        "--sync", metavar="CORTEX", help="copy brand/packages/vramstoker from this argus-cortex checkout"
+    )
+    parser.add_argument("repo", nargs="?", default=".", help="vramstoker checkout (default: .)")
     args = parser.parse_args(argv)
     if args.check == bool(args.sync):
         parser.error("pass exactly one of --check and --sync")

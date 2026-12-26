@@ -2,19 +2,24 @@
 // and token.js use, and throws on a selector it cannot read, so a test never passes on a query that matched nothing by
 // accident. It does no layout and no CSS: what a person sees is Bombadil's and a browser's job (tests/bombadil/).
 //
-// stdin: {page, app, routes, session, script}. `page` is index.html as a tree (parsed by the test), `app` the file URL
-// of app.js, `routes` maps a path to its JSON body, and `script` is the body of an async function run after boot. Its
+// stdin: {page, app, modules, routes, session, script}. `page` is index.html as a tree (parsed by the test), `app` the file URL
+// of app.js, `modules` the other page modules to load after it, `routes` maps a path to its JSON body, and `script` is the body of an async function run after boot. Its
 // return value is printed as JSON.
 
 import { readFileSync } from "node:fs";
 
 const spec = JSON.parse(readFileSync(0, "utf8"));
 
-const camel = (s) => s.replace(/-(\w)/g, (_, c) => c.toUpperCase());
 const dashed = (s) => s.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`);
 
 const VOID = new Set(["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"]);
-const RAW_TEXT = new Set(["script", "style", "textarea", "title"]);
+const RAW_CLOSE = {
+  script: /<\/script\s*>/gi,
+  style: /<\/style\s*>/gi,
+  textarea: /<\/textarea\s*>/gi,
+  title: /<\/title\s*>/gi,
+};
+const RAW_TEXT = new Set(Object.keys(RAW_CLOSE));
 const ENTITIES = {
   amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: "\u00a0",
   middot: "\u00b7", rarr: "\u2192", ndash: "\u2013", mdash: "\u2014", hellip: "\u2026",
@@ -134,7 +139,7 @@ function parseHTML(html) {
     if (VOID.has(tag) || selfClosing) {
       i = p;
     } else if (RAW_TEXT.has(tag)) {
-      const closeRe = new RegExp(`</${tag}\\s*>`, "gi");
+      const closeRe = RAW_CLOSE[tag];
       closeRe.lastIndex = p;
       const closeMatch = closeRe.exec(html);
       const raw = closeMatch ? html.slice(p, closeMatch.index) : html.slice(p);
@@ -245,6 +250,8 @@ function matchesCompound(element, compound) {
 }
 
 class Element extends Node {
+  /** A form's controls by name, as `form.elements` has them. */
+  get elements() { return Object.fromEntries([...this.descendants()].filter((e) => e.getAttribute?.("name")).map((e) => [e.getAttribute("name"), e])); }
   attributes = new Map();
   returnValue = "";
   _value = undefined;
@@ -257,12 +264,6 @@ class Element extends Node {
     this.dataset = new Proxy({}, {
       get: (_, key) => (typeof key === "string" ? this.getAttribute(`data-${dashed(key)}`) ?? undefined : undefined),
       set: (_, key, value) => (this.setAttribute(`data-${dashed(key)}`, value), true),
-      ownKeys: () => [...this.attributes.keys()].filter((k) => k.startsWith("data-")).map((k) => camel(k.slice(5))),
-      getOwnPropertyDescriptor: (_, key) => {
-        if (typeof key !== "string") return undefined;
-        const value = this.getAttribute(`data-${dashed(key)}`);
-        return value === null ? undefined : { value, enumerable: true, configurable: true, writable: true };
-      },
     });
   }
 
@@ -292,7 +293,6 @@ class Element extends Node {
   cloneNode(deep) {
     const copy = new Element(this.localName);
     copy.attributes = new Map(this.attributes);
-    copy._value = this._value;
     if (deep) {
       copy.append(...this.cloneKids());
       copy.content?.append(this.content.cloneNode(true));
@@ -311,19 +311,13 @@ class Element extends Node {
   set innerHTML(html) { (this.content ?? this).replaceChildren(...parseHTML(html === null ? "" : String(html))); }
 
   click() {
-    let stopped = false;
-    let reachedDocument = false;
     const event = {
       target: this,
       preventDefault() {},
-      stopPropagation() { stopped = true; },
     };
     for (let current = this; current; current = current.parentNode) {
-      if (current === document) reachedDocument = true;
       current.dispatch("click", event);
-      if (stopped) return;
     }
-    if (!reachedDocument) document.dispatch("click", event);
   }
   showModal() { this.open = true; }
   close(value) {
@@ -355,6 +349,8 @@ Object.defineProperty(Element.prototype, "value", {
   get() {
     if (this._value !== undefined) return this._value;
     if (this.hasAttribute("value")) return this.getAttribute("value");
+    // A select nobody set shows its first option, as in a browser.
+    if (this.localName === "select") return this.children.find((c) => c.localName === "option")?.value ?? "";
     return this.localName === "option" ? this.textContent : "";
   },
   set(v) { this._value = String(v); },
@@ -382,6 +378,7 @@ const document = new Document(spec.page);
 const session = new Map(Object.entries(spec.session));
 const requests = [];
 const streams = [];
+const every = {};
 
 class EventSource extends Node {
   static CLOSED = 2;
@@ -396,17 +393,21 @@ class EventSource extends Node {
 Object.assign(globalThis, {
   document,
   EventSource,
+  // Never fires: a test shows a tab's content by calling what the tab's module does at load.
+  observers: [], // a test calls these itself, as it does `later` and `every`
+  MutationObserver: class { constructor(fn) { globalThis.observers.push(fn); } observe() {} },
   window: new Node(),
-  location: new URL("http://iris.test/ui/"),
+  location: new URL("http://vramstoker.test/ui/"),
   sessionStorage: {
     getItem: (k) => session.get(k) ?? null,
     setItem: (k, v) => session.set(k, String(v)),
     removeItem: (k) => session.delete(k),
   },
   // Timers never fire: a test drives the page with events and clicks, and nothing keeps node running afterwards.
-  setTimeout: () => 0,
+  later: {},
+  setTimeout: (fn, ms) => { globalThis.later[ms] = fn; return 0; },
   clearTimeout: () => {},
-  setInterval: () => 0,
+  setInterval: (fn, ms) => { (every[ms] = fn); return 0; }, // a test calls every[ms]() itself
   requestAnimationFrame: (fn) => queueMicrotask(fn),
   getComputedStyle: () => ({ backgroundColor: "" }),
   fetch: async (url, init = {}) => {
@@ -428,6 +429,7 @@ const emit = async (name, data) => {
 const rows = (selector) => document.querySelector(selector).rows.map((tr) => tr.cells.map((td) => td.textContent));
 
 await import(spec.app);
+for (const module of spec.modules ?? []) await import(module);
 await settle();
-const run = new (Object.getPrototypeOf(async () => {}).constructor)("document", "emit", "settle", "rows", "requests", spec.script);
-process.stdout.write(JSON.stringify(await run(document, emit, settle, rows, requests)));
+const run = new (Object.getPrototypeOf(async () => {}).constructor)("document", "emit", "settle", "rows", "requests", "every", spec.script);
+process.stdout.write(JSON.stringify(await run(document, emit, settle, rows, requests, every)));

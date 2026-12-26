@@ -6,9 +6,9 @@ from __future__ import annotations
 import httpx
 import pytest
 
-from argus_iris.broker.adapters.comfyui import ComfyUIAdapter
-from argus_iris.broker.adapters.external import ExternalAdapter
-from argus_iris.broker.config import ServiceConfig
+from vramstoker.broker.adapters.comfyui import ComfyUIAdapter
+from vramstoker.broker.adapters.external import ExternalAdapter
+from vramstoker.broker.config import ServiceConfig
 
 
 def _client(stats: object, queue: object) -> httpx.AsyncClient:

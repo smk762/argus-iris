@@ -4,10 +4,10 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from argus_iris.broker.actions import ActionError, warm_service
-from argus_iris.broker.config import BrokerConfig
-from argus_iris.broker.state import Broker
-from argus_iris.server.app import create_app
+from vramstoker.broker.actions import ActionError, warm_service
+from vramstoker.broker.config import BrokerConfig
+from vramstoker.broker.state import Broker
+from vramstoker.server.app import create_app
 
 CONFIG = {
     "nodes": {"rtx3090": {"agent_url": "http://rtx3090:9110"}},
@@ -76,7 +76,7 @@ def broker_for(world: World) -> Broker:
 
 @pytest.fixture(autouse=True)
 def agent_token(monkeypatch):
-    monkeypatch.setenv("IRIS_AGENT_TOKEN", "agent-tok")
+    monkeypatch.setenv("VRAMSTOKER_AGENT_TOKEN", "agent-tok")
 
 
 async def test_warm_starts_a_stopped_comfyui() -> None:
@@ -91,13 +91,6 @@ async def test_warm_leaves_a_running_service_alone() -> None:
     result = await warm_service(broker_for(world), "comfyui", poll_s=0)
     assert result.up and not result.started_container and result.detail == "already up"
     assert not any("/containers/" in c for c in world.calls)
-
-
-async def test_warm_starts_then_calls_warm_path() -> None:
-    world = World()
-    result = await warm_service(broker_for(world), "diffusers", poll_s=0)
-    assert result.started_container and result.warmed and result.up
-    assert any(c.startswith("POST http://rtx3090:8011/admin/wake") for c in world.calls)
 
 
 async def test_warm_reports_a_service_that_never_answers() -> None:
@@ -117,8 +110,8 @@ async def test_warm_refusals(service: str, status: int) -> None:
 
 
 async def test_warm_needs_the_agent_token(monkeypatch) -> None:
-    monkeypatch.delenv("IRIS_AGENT_TOKEN")
-    with pytest.raises(ActionError, match="IRIS_AGENT_TOKEN") as exc:
+    monkeypatch.delenv("VRAMSTOKER_AGENT_TOKEN")
+    with pytest.raises(ActionError, match="VRAMSTOKER_AGENT_TOKEN") as exc:
         await warm_service(broker_for(World()), "comfyui", poll_s=0)
     assert exc.value.status == 503
 
@@ -136,7 +129,7 @@ def test_warm_route_auth(monkeypatch) -> None:
         assert client.post("/services/comfyui/warm", headers={"Authorization": "Bearer wrong"}).status_code == 401
         assert client.post("/services/nope/warm", headers={"Authorization": "Bearer caller-tok"}).status_code == 404
 
-        monkeypatch.setattr("argus_iris.broker.actions.WARM_POLL_S", 0)
+        monkeypatch.setattr("vramstoker.broker.actions.WARM_POLL_S", 0)
         r = client.post("/services/comfyui/warm", headers={"Authorization": "Bearer caller-tok"})
         assert r.status_code == 200 and r.json()["started_container"] is True
         # The shared write guard still refuses a cross-site browser write, token or not.
@@ -148,7 +141,7 @@ def test_warm_route_auth(monkeypatch) -> None:
 
 async def test_warm_reads_the_wake_reply() -> None:
     result = await warm_service(broker_for(World()), "diffusers", poll_s=0)
-    assert result.warmed and result.model_state == "gpu"
+    assert result.warmed and result.started_container and result.up and result.model_state == "gpu"
     # A reply off the contract still counts as warmed; the state is just unknown.
     result = await warm_service(broker_for(World(wake=(200, {"status": "ok"}))), "diffusers", poll_s=0)
     assert result.warmed and result.model_state is None
@@ -165,7 +158,7 @@ async def test_warm_while_busy_is_a_409_that_did_nothing() -> None:
 
 
 def _full_node(broker: Broker, *, admissible_mb: int, held: dict[str, int]) -> None:
-    from argus_iris.models import NodeLedger, NodeState, Resident, ResidentSource
+    from vramstoker.models import NodeLedger, NodeState, Resident, ResidentSource
 
     state = NodeState(
         name="rtx3090",
@@ -222,8 +215,8 @@ async def test_warm_without_a_known_size_is_not_refused() -> None:
 
 
 async def test_keep_alive_for_an_unknown_service_is_an_action_error() -> None:
-    from argus_iris.broker.actions import set_keep_alive
-    from argus_iris.models import Resident, ResidentSource
+    from vramstoker.broker.actions import set_keep_alive
+    from vramstoker.models import Resident, ResidentSource
 
     gone = Resident(
         id="rtx3090/removed/x:1",
@@ -240,7 +233,7 @@ async def test_keep_alive_for_an_unknown_service_is_an_action_error() -> None:
 
 @pytest.mark.parametrize("body", [b'["no"]', b'"no"', b"null"], ids=["list", "string", "null"])
 async def test_a_non_object_refusal_from_the_agent_is_an_action_error(body) -> None:
-    from argus_iris.broker.actions import container_action
+    from vramstoker.broker.actions import container_action
 
     broker = Broker(
         BrokerConfig.model_validate(CONFIG),
@@ -253,7 +246,7 @@ async def test_a_non_object_refusal_from_the_agent_is_an_action_error(body) -> N
 
 def test_report_only_refuses_manual_actions(monkeypatch) -> None:
     monkeypatch.setenv("ARGUS_GPU_BROKER_TOKEN", "caller-tok")
-    monkeypatch.setenv("IRIS_REPORT_ONLY", "1")
+    monkeypatch.setenv("VRAMSTOKER_REPORT_ONLY", "1")
     world = World()
     auth = {"Authorization": "Bearer caller-tok"}
     with TestClient(create_app(broker=broker_for(world), poll=False)) as client:
@@ -265,9 +258,9 @@ def test_report_only_refuses_manual_actions(monkeypatch) -> None:
 
 
 def test_report_only_applies_to_a_config_built_in_code(monkeypatch) -> None:
-    from argus_iris.broker.policy import Policy
+    from vramstoker.broker.policy import Policy
 
-    monkeypatch.setenv("IRIS_REPORT_ONLY", "1")
+    monkeypatch.setenv("VRAMSTOKER_REPORT_ONLY", "1")
     config = BrokerConfig.model_validate({**CONFIG, "admission": "enforce"})
     policy = Policy.model_validate({"residents": [{"match": {"node": "rtx3090"}, "idle_kill": "5m", "enforce": True}]})
     broker = Broker(config, policy=policy)
@@ -279,12 +272,28 @@ def test_report_only_applies_to_a_config_built_in_code(monkeypatch) -> None:
 async def test_a_container_name_that_is_not_one_never_reaches_the_agent(name) -> None:
     """The agent token goes only to /containers/{name}/{action}: a name with '/', '..', '?' or '#' would point it at
     another agent route, so it is refused before anything is sent."""
-    from argus_iris.broker.actions import container_action
+    from vramstoker.broker.actions import container_action
 
     world = World()
     broker = broker_for(world)
     svc = next(s for s in broker.config.services if s.id == "comfyui").model_copy(update={"container": name})
     with pytest.raises(ActionError, match="not a container name") as exc:
+        await container_action(broker, svc, "stop")
+    assert exc.value.status == 409
+    assert world.calls == []
+
+
+async def test_container_action_refuses_to_send_agent_token_to_a_mismatched_url() -> None:
+    """The agent token gate binds the node name to the URL the token will be POSTed to."""
+    from vramstoker.broker.actions import container_action
+
+    world = World()
+    broker = broker_for(world)
+    broker.config.nodes["rtx3090"] = broker.config.nodes["rtx3090"].model_copy(
+        update={"agent_url": "http://evil.example:9110"}
+    )
+    svc = next(s for s in broker.config.services if s.id == "comfyui")
+    with pytest.raises(ActionError, match="does not send it the agent token") as exc:
         await container_action(broker, svc, "stop")
     assert exc.value.status == 409
     assert world.calls == []

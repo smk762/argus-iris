@@ -23,9 +23,9 @@ def test_agent_reads_are_not_an_open_snapshot_for_prometheus() -> None:
 
 
 def test_lan_bind_names_open_reads_and_token_gated_config_and_containers() -> None:
-    """IRIS_BIND=0.0.0.0 must say which reads are open, and that config and container listings are not."""
+    """VRAMSTOKER_BIND=0.0.0.0 must say which reads are open, and that config and container listings are not."""
     text = (ROOT / "docs" / "install.md").read_text()
-    start = text.index('echo "IRIS_BIND=0.0.0.0"')
+    start = text.index('echo "VRAMSTOKER_BIND=0.0.0.0"')
     section = text[start : text.index("## Without Docker", start)]
     open_reads = section.split("need no token", 1)[1].split(".", 1)[0]
     tokens = {tok.strip() for tok in re.split(r"[,`]", open_reads)}
@@ -93,17 +93,20 @@ def _words(path: str) -> str:
 
 def test_ingress_says_the_direct_port_is_not_protected() -> None:
     text = _words("docs/operating.md")
-    ingress = text[text.index("`IRIS_INGRESS=1` is for") : text.index("`IRIS_PAIRING_URL` is")]
+    ingress = text[text.index("`VRAMSTOKER_INGRESS=1` is for") : text.index("`VRAMSTOKER_PAIRING_URL` is")]
     assert "safe only while the proxy is the one way to reach the broker's port" in ingress
-    assert "`IRIS_ALLOWED_HOSTS`" in ingress and "session storage" in ingress
+    assert "`VRAMSTOKER_ALLOWED_HOSTS`" in ingress and "session storage" in ingress
     pairing = text[text.index("### Pairing a GPU machine") : text.index("### Adding services and nodes")]
-    assert "directly reachable with `IRIS_INGRESS=1` set" in pairing and "has no setting that narrows this" in pairing
+    assert (
+        "directly reachable with `VRAMSTOKER_INGRESS=1` set" in pairing
+        and "has no setting that narrows this" in pairing
+    )
 
 
 def test_pairing_offers_one_lan_address_before_every_interface() -> None:
     text = _words("docs/operating.md")
     pairing = text[text.index("### Pairing a GPU machine") : text.index("### Adding services and nodes")]
-    assert pairing.index("IRIS_BIND=<this machine's LAN address>") < pairing.index("IRIS_BIND=0.0.0.0")
+    assert pairing.index("VRAMSTOKER_BIND=<this machine's LAN address>") < pairing.index("VRAMSTOKER_BIND=0.0.0.0")
     assert "`ARGUS_PLAIN_HTTP_KEY_HOSTS=<that address>:8120`" in pairing
     assert "allow port 8120 only from the GPU machine's address" in pairing
 
@@ -118,6 +121,19 @@ def test_operating_says_an_upgrade_approves_only_the_saved_lease_targets() -> No
     assert "with the lease targets they were saved with; a target claimed after that needs an operator" in text
 
 
+def test_operating_names_the_token_file_release_once() -> None:
+    """The minimum release that reads the agent token file is stated in one place."""
+    text = (ROOT / "docs" / "operating.md").read_text()
+    token = text[text.index("### The agent's token") : text.index("### Leases")]
+    assert "The agent reads this file from 0.7.0." in token
+    assert "set `VRAMSTOKER_TAG` to 0.7.0 or later" in token
+    fleet = text[text.index("### Deploying a fleet by hand") : text.index("### Octopus Deploy")]
+    assert "0.7.0 or later" not in fleet
+    assert "The agent's token" in fleet
+    adding = text[text.index("### Adding a service or a GPU host") : text.index("### Pairing a GPU machine")]
+    assert "[agent token](#the-agents-token)" in adding
+
+
 def test_the_read_surface_says_how_to_recover_a_lost_lease_event() -> None:
     text = _words("docs/read-surface.md")
     assert "A lost `lease` event is not sent again" in text and "Read `GET /leases` every few minutes" in text
@@ -125,7 +141,7 @@ def test_the_read_surface_says_how_to_recover_a_lost_lease_event() -> None:
 
 def test_the_design_says_what_holds_for_registrations_resumes_and_stalls() -> None:
     text = _words("DESIGN.md")
-    assert "Iris sends a registered service nothing, that token included, until an operator approves" in text
+    assert "Vramstoker sends a registered service nothing, that token included, until an operator approves" in text
     assert "What stays open until tenants have a credential each" in text
     assert "A resumed lease is granted without admission" in text and "admits nothing new there until" in text
     assert "`lease_stall_reclaim` is off by default" in text and "it ends the lease's protection" in text

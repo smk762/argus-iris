@@ -7,8 +7,8 @@ from datetime import UTC, datetime, timedelta, timezone
 import httpx
 import pytest
 
-from argus_iris.broker.adapters.ollama import OllamaAdapter, _parse_time
-from argus_iris.broker.config import ServiceConfig
+from vramstoker.broker.adapters.ollama import OllamaAdapter, _parse_time
+from vramstoker.broker.config import ServiceConfig
 
 SERVICE = ServiceConfig.model_validate(
     {"id": "ollama", "node": "rtx4060", "adapter": "ollama", "base_url": "http://rtx4060:11434"}
@@ -70,7 +70,7 @@ async def test_a_well_formed_ps_body_still_reads() -> None:
     ids=["number", "bool", "mixed-names"],
 )
 async def test_a_malformed_tags_body_leaves_the_reading_up(tags, available) -> None:
-    """/api/ps answered, so the service is up; a /api/tags body iris cannot read is "unknown" (None), not a crash, and
+    """/api/ps answered, so the service is up; a /api/tags body vramstoker cannot read is "unknown" (None), not a crash, and
     a name that is not a string is dropped."""
     body = {"models": [{"name": "x:1", "size": 1 << 30, "size_vram": 1 << 30}]}
     async with _client(body, tags) as client:

@@ -1,0 +1,12 @@
+# Protects what steers CI, releases, deploys and agents here: the workflows and this file, the agent instructions,
+# the list of what enforces each rule, and the scripts that put a release on a host. A change to any of them asks its
+# owner for review.
+/.github/ @smk762
+/.github/CODEOWNERS @smk762
+/CLAUDE.md @smk762
+/AGENTS.md @smk762
+/.cursor/rules/ @smk762
+/INVARIANTS.md @smk762
+# These run as root on the broker and GPU hosts, by hand or from Octopus (.octopus/ calls them).
+/scripts/deploy/ @smk762
+/.octopus/ @smk762

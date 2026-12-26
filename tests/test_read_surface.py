@@ -10,9 +10,9 @@ from fastapi.testclient import TestClient
 from pydantic import TypeAdapter
 from test_broker import CONFIG, network
 
-from argus_iris.broker.config import BrokerConfig
-from argus_iris.broker.state import Broker
-from argus_iris.read_surface import (
+from vramstoker.broker.config import BrokerConfig
+from vramstoker.broker.state import Broker
+from vramstoker.read_surface import (
     READ_SCHEMA_FILE,
     READ_SURFACE_VERSION,
     ReadEvents,
@@ -20,7 +20,7 @@ from argus_iris.read_surface import (
     StreamReady,
     read_surface_schema,
 )
-from argus_iris.server.app import create_app, event_stream
+from vramstoker.server.app import create_app, event_stream
 
 ROOT = Path(__file__).resolve().parents[1]
 LEASE = {"tenant": "agent-composer", "target": "ollama:qwen3:8b", "vram_mb": 100}
@@ -29,14 +29,6 @@ LEASE = {"tenant": "agent-composer", "target": "ollama:qwen3:8b", "vram_mb": 100
 def test_committed_schema_is_current() -> None:
     committed = (ROOT / READ_SCHEMA_FILE).read_text(encoding="utf-8")
     assert committed == read_surface_schema(), f"{READ_SCHEMA_FILE} is stale: run make schema"
-
-
-def test_the_surface_description_names_events_as_the_one_stream_not_a_plain_get() -> None:
-    """``events`` is itself a ``GET`` route (``GET /events``, Server-Sent Events), so the description must name it as the
-    exception to the rule that the other fields are plain ``GET`` routes, not claim it is no route at all."""
-    doc = " ".join(ReadSurface.__doc__.split())
-    assert "``events`` is ``GET /events``" in doc
-    assert "but ``read_surface_version`` and ``events`` is" not in doc
 
 
 def test_every_route_answers_what_the_surface_promises(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -20,7 +20,7 @@ from croniter import croniter
 from hypothesis import assume, example, given
 from hypothesis import strategies as st
 
-from argus_iris.broker.policy import Cron, parse_duration
+from vramstoker.broker.policy import Cron, parse_duration
 
 RANGES = ((0, 59), (0, 23), (1, 31), (1, 12), (0, 7))  # the test's own copy of the five fields' bounds
 
@@ -159,7 +159,7 @@ def test_an_open_ended_step_runs_to_the_end_of_the_field(field: int, data: st.Da
 
 
 @given(expr=comparable_crons, now=local_times(), duration_s=durations)
-# The windows of test_policy.py's DST test: an hour's window opened 1h45m ago by elapsed time (45 minutes by the wall
+# Clock changes: an hour's window opened 1h45m ago by elapsed time (45 minutes by the wall
 # clock), and one opened 45 minutes ago across the spring change.
 @example(
     expr="30 0 * * *",

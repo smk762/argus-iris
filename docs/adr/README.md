@@ -1,14 +1,14 @@
 # Architecture decision records
 
-argus-iris's own decisions, one per file, in the MADR format that
+argus-vramstoker's own decisions, one per file, in the MADR format that
 [cortex ADR-0001](https://github.com/smk762/argus-cortex/blob/dev/docs/adr/0001-record-architecture-decisions.md) sets
 out. Suite-wide decisions live in [argus-cortex's `docs/adr/`](https://github.com/smk762/argus-cortex/tree/dev/docs/adr);
-iris's records build on these:
+vramstoker's records build on these:
 
 - [cortex ADR-0002](https://github.com/smk762/argus-cortex/blob/dev/docs/adr/0002-share-code-through-cortex-and-talk-over-http.md):
   share code through argus-cortex; talk across repos over HTTP. The lease and tenant-manifest wire models are cortex's.
 - [cortex ADR-0004](https://github.com/smk762/argus-cortex/blob/dev/docs/adr/0004-share-the-gpu-through-one-lease-contract.md):
-  share the GPU through one lease contract. iris is the broker behind it.
+  share the GPU through one lease contract. vramstoker is the broker behind it.
 - [cortex ADR-0005](https://github.com/smk762/argus-cortex/blob/dev/docs/adr/0005-dev-is-the-default-branch-main-only-takes-releases.md):
   `dev` is the default branch; `main` only takes releases.
 - [cortex ADR-0009](https://github.com/smk762/argus-cortex/blob/dev/docs/adr/0009-containers-read-a-root-owned-group-readable-suite-file.md):
@@ -17,6 +17,10 @@ iris's records build on these:
 Start a new record from [`0000-template.md`](0000-template.md) with the next free number, and add it to this table. An
 accepted ADR is never edited: a change of mind is a new ADR that supersedes it, and only the old one's `status` and
 `superseded-by` change.
+
+The project was called argus-iris until [ADR-0033](0033-rename-to-vramstoker-and-keep-reading-the-old-names.md).
+Records 0001 to 0032 say `iris`, `IRIS_*` and `src/argus_iris/` where the tree now says `vramstoker`, `VRAMSTOKER_*`
+and `src/vramstoker/`; they are left as accepted.
 
 The records below were backfilled from `CLAUDE.md`, `DESIGN.md` and merged PRs (#83), and accepted by smk762.
 
@@ -31,7 +35,7 @@ The records below were backfilled from `CLAUDE.md`, `DESIGN.md` and merged PRs (
 | [0007](0007-judge-room-by-the-most-a-service-was-seen-to-hold.md) | Judge a service's room by the most it was seen to hold, and refuse a warm without it | accepted | 2026-11-16 |
 | [0008](0008-place-a-registered-service-from-the-agents-inventory.md) | Place a registered service from the agents' inventory, never from what the caller says | accepted | 2026-11-23 |
 | [0009](0009-build-the-suites-service-directory-from-container-labels.md) | Build the suite's service directory from `argus.peer` container labels, read-only (amended by [0028](0028-serve-a-loopback-only-port-only-on-its-own-machine.md)) | accepted | 2026-11-23 |
-| [0010](0010-deploy-through-octopus-with-a-report-only-staging-broker.md) | Deploy through Octopus Deploy, staged through a report-only broker that holds no secrets | accepted | 2026-11-27 |
+| [0010](0010-deploy-through-octopus-with-a-report-only-staging-broker.md) | Deploy through Octopus Deploy, staged through a report-only broker that holds no secrets | superseded | 2026-11-27 |
 | [0011](0011-the-broker-reads-its-tokens-from-a-broker-only-file.md) | The broker reads its tokens from a broker-only file, never its container environment or the suite file | accepted | 2026-12-07 |
 | [0012](0012-an-announced-node-keeps-its-url-until-it-is-forgotten.md) | An announced node keeps its agent URL until an operator forgets it; a lapse does not free the name | accepted | 2026-12-13 |
 | [0013](0013-close-every-write-route-while-the-caller-token-is-unset.md) | Close every route that changes something while the caller token is unset | accepted | 2026-12-13 |
@@ -53,5 +57,8 @@ The records below were backfilled from `CLAUDE.md`, `DESIGN.md` and merged PRs (
 | [0029](0029-the-agent-reads-its-token-from-a-file.md) | The agent reads its token from a file, never its container environment | accepted | 2026-12-22 |
 | [0030](0030-a-policy-window-never-raises-a-lease-above-its-class-ceiling.md) | A policy window sets a lease's class, never above the ceiling its manifest or `unregistered_priority_ceiling` gives | accepted | 2026-12-22 |
 | [0031](0031-put-a-vllm-or-sglang-to-sleep-only-where-asked-and-wake-it-for-a-lease.md) | A vLLM or SGLang is put to sleep only with `evict_by: sleep`, and woken before a lease on it is reported granted | accepted | 2026-12-22 |
+| [0032](0032-a-benchmark-is-a-caller-that-takes-a-lease.md) | A benchmark is a caller that takes a lease, and the broker hosts one only when asked | accepted | 2026-12-25 |
+| [0033](0033-rename-to-vramstoker-and-keep-reading-the-old-names.md) | The project is vramstoker; the names it had as argus-iris are still read | accepted | 2026-12-25 |
+| [0034](0034-deploy-by-hand-and-keep-octopus-optional.md) | Deploy with the scripts in `scripts/deploy/`, run by hand; Octopus is an optional layer on top | accepted | 2026-12-26 |
 
 `0000-template.md` is cortex's template, not a decision; its link to ADR-0001 points at cortex's record.

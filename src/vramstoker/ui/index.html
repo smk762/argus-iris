@@ -1,0 +1,635 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <title>vramstoker · GPU broker</title>
+  <meta name="description" content="vramstoker: VRAM-aware GPU lease broker dashboard for NVIDIA GPUs running Ollama, ComfyUI, llama.cpp, vLLM, and SGLang.">
+  <link rel="icon" href="brand/favicon.ico" sizes="48x48">
+  <link rel="icon" href="brand/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="brand/apple-icon.png">
+  <script src="vendor/dh/dh-theme.js"></script>
+  <link rel="stylesheet" href="vendor/dh/dh-tokens.css">
+  <link rel="stylesheet" href="app.css">
+  <link rel="stylesheet" href="manage.css">
+  <script type="module" src="app.js"></script>
+  <script type="module" src="manage.js"></script>
+  <script type="module" src="pair.js"></script>
+  <script type="module" src="bench.js"></script>
+</head>
+<body>
+  <header class="bar">
+    <div class="brand">
+      <h1>
+        <img class="lockup lockup-light" src="brand/vramstoker-lockup-light.svg" alt="vramstoker" width="169" height="26">
+        <img class="lockup lockup-dark" src="brand/vramstoker-lockup-dark.svg" alt="vramstoker" width="169" height="26">
+      </h1>
+      <span class="chip" id="mode" title="admission mode">…</span>
+      <span class="chip warn" id="report-only" hidden title="VRAMSTOKER_REPORT_ONLY is set: every policy rule is unenforced, admission is observe and manual warm and evict are refused, whatever the config says">report-only</span>
+      <span class="meta" id="version"></span>
+    </div>
+    <div class="status">
+      <span class="pill" id="agents" data-state="unknown">agents …</span>
+      <span class="pill" id="live" data-state="connecting"><span class="dot" aria-hidden="true"></span><span>connecting</span></span>
+      <button type="button" class="btn ghost" id="token-btn" aria-describedby="token-state">Broker token</button>
+      <span class="sr-only" id="token-state">not set</span>
+      <button type="button" class="btn ghost" data-dh-theme-toggle aria-label="Dark theme">Theme</button>
+    </div>
+  </header>
+
+  <!-- What the header chips say on hover, for a touch screen (app.js fills them). -->
+  <div class="touch-only chip-notes">
+    <p id="mode-note"></p>
+    <p id="report-note" hidden></p>
+  </div>
+
+  <p class="notice" id="readonly" hidden>
+    <strong>Read-only.</strong> This broker has no <code>ARGUS_GPU_BROKER_TOKEN</code>, so leases, registrations and the
+    warm, evict and forget buttons are off. Everything else here is live. Set it in the broker's token file, or start
+    the broker with <code>VRAMSTOKER_GENERATE_CALLER_TOKEN=1</code> to have it make one, then read it with
+    <code>vramstoker token</code>.
+    <a href="https://github.com/smk762/vramstoker/blob/dev/docs/operating.md#tokens" target="_blank" rel="noopener">How to set it</a>
+  </p>
+
+  <div class="tabs">
+    <div class="tablist" role="tablist" aria-label="Dashboard views">
+      <button type="button" role="tab" id="tab-gpus" aria-selected="true">GPUs <span class="count" id="count-gpus"></span></button>
+      <button type="button" role="tab" id="tab-services" aria-selected="false" tabindex="-1">Services <span class="count" id="count-services"></span></button>
+      <button type="button" role="tab" id="tab-suite" aria-selected="false" tabindex="-1">Suite <span class="count" id="count-suite"></span></button>
+      <button type="button" role="tab" id="tab-bench" aria-selected="false" tabindex="-1">Benchmark</button>
+      <button type="button" role="tab" id="tab-connect" aria-selected="false" tabindex="-1">Connect</button>
+      <button type="button" role="tab" id="tab-manage" aria-selected="false" tabindex="-1">Manage</button>
+    </div>
+
+    <section role="tabpanel" id="panel-gpus" aria-labelledby="tab-gpus">
+      <div class="summary" id="summary" aria-live="polite"></div>
+      <div class="gpu-toolbar" id="gpu-toolbar" hidden>
+        <div class="gpu-toolbar-group">
+          <label for="gpu-sort">Sort
+            <select id="gpu-sort">
+              <option value="custom">Custom (drag order)</option>
+              <option value="vram-free">Most VRAM free</option>
+              <option value="pressure">Highest pressure</option>
+              <option value="name">Name (A–Z)</option>
+            </select>
+          </label>
+        </div>
+        <div class="gpu-toolbar-group">
+          <button type="button" class="btn ghost small" id="gpu-expand-all">Expand all</button>
+          <button type="button" class="btn ghost small" id="gpu-collapse-all">Collapse all</button>
+        </div>
+      </div>
+      <div id="nodes">
+        <p class="empty" id="placeholder">Loading…</p>
+      </div>
+      <div class="table-wrap" id="unplaced" tabindex="0" role="region" aria-label="Leases with no GPU" hidden>
+        <table class="leases">
+          <caption>Leases with no GPU: waiting for one, or for something vramstoker does not manage</caption>
+          <thead><tr><th scope="col">Tenant · kind</th><th scope="col">Target</th><th scope="col">Class</th>
+            <th scope="col" class="num">VRAM</th><th scope="col" class="num">Duration</th><th scope="col">Progress</th><th scope="col">State</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section role="tabpanel" id="panel-services" aria-labelledby="tab-services" hidden>
+      <div class="stack">
+        <p class="lede">Every service vramstoker reads. <strong>config</strong> entries come from <code>vramstoker.yaml</code>;
+          <strong>registered</strong> ones came from a tenant's <code>gpu-tenant.yaml</code> and were placed where a node
+          agent reports their container; ones <strong>added here</strong> came from the Manage tab. Config wins where
+          config and a tenant name the same container.</p>
+        <div class="table-wrap" tabindex="0" role="region" aria-labelledby="cap-services">
+          <table class="services-all">
+            <caption id="cap-services">Services</caption>
+            <thead><tr><th scope="col">Service</th><th scope="col">Node</th><th scope="col">Origin</th>
+              <th scope="col">Reached at</th><th scope="col">Status</th><th scope="col">Adapter · control</th>
+              <th scope="col"><span class="sr-only">Actions</span></th></tr></thead>
+            <tbody><tr><td colspan="7" class="none">loading…</td></tr></tbody>
+          </table>
+        </div>
+        <div class="table-wrap" tabindex="0" role="region" aria-labelledby="cap-tenants">
+          <table class="tenants">
+            <caption id="cap-tenants">Registered tenants</caption>
+            <thead><tr><th scope="col">Tenant</th><th scope="col">Residents</th><th scope="col">Lease kinds</th>
+              <th scope="col">Last seen</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead>
+            <tbody><tr><td colspan="5" class="none">loading…</td></tr></tbody>
+          </table>
+        </div>
+        <div class="table-wrap" tabindex="0" role="region" aria-labelledby="cap-nodes">
+          <table class="node-list">
+            <caption id="cap-nodes">Nodes</caption>
+            <thead><tr><th scope="col">Node</th><th scope="col">Origin</th><th scope="col">Agent</th>
+              <th scope="col" class="num">Containers</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead>
+            <tbody><tr><td colspan="5" class="none">loading…</td></tr></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <section role="tabpanel" id="panel-suite" aria-labelledby="tab-suite" hidden>
+      <div class="stack">
+        <p class="lede"><strong>Optional.</strong> A directory for services that find each other through vramstoker, as the
+          Argus suite does. A setup with only ComfyUI and Ollama can ignore this tab.</p>
+        <p class="lede">Every container labelled <code>argus.peer</code> on any node, and the peers the broker config names.
+          Reached at the node agent's address and the published port; health from each one's <code>/health</code>, read every
+          30 s. Label a service in its own compose file (<code>labels: {argus.peer: lens}</code>) to list it here.</p>
+        <div class="table-wrap" tabindex="0" role="region" aria-labelledby="cap-suite">
+          <table class="suite">
+            <caption id="cap-suite">Suite services</caption>
+            <thead><tr><th scope="col">Peer</th><th scope="col">Service · version</th><th scope="col">Node</th>
+              <th scope="col">Reached at</th><th scope="col">Health</th><th scope="col">Checked</th></tr></thead>
+            <tbody><tr><td colspan="6" class="none">loading…</td></tr></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <section role="tabpanel" id="panel-bench" aria-labelledby="tab-bench" hidden>
+      <div class="stack bench">
+        <p class="lede">Time a fixed text workload on a model you have already pulled: tokens per second, time to first
+          token, VRAM and power. The benchmark takes a lease like any other job, so it waits its turn and makes way for
+          higher-priority work. It downloads nothing, and the report stays on this broker.</p>
+        <article class="card">
+          <h2>Test my system</h2>
+          <form class="manage-form" id="bench-form">
+            <div class="field">
+              <label for="bench-target">Model</label>
+              <span class="hint" id="bench-target-hint">Ollama models for now. A model that is not loaded is loaded
+                first, which can push an idle one out; one that is loaded runs with the context it already has.</span>
+              <select id="bench-target" name="target" required aria-describedby="bench-target-hint"></select>
+            </div>
+            <button type="submit" class="btn" id="bench-run" data-act="bench">Run the benchmark</button>
+          </form>
+          <p class="meta" id="bench-none" hidden>Nothing to benchmark yet: no Ollama service that is up has a pulled
+            model. Add one on the <a href="#connect">Connect</a> tab, or pull a model.</p>
+          <p class="result" id="bench-status" role="status"></p>
+        </article>
+        <article class="card" id="bench-report" hidden>
+          <h2 id="bench-report-title"></h2>
+          <p class="meta" id="bench-report-meta"></p>
+          <div class="tiles" id="bench-tiles"></div>
+          <ul class="meta" id="bench-notes"></ul>
+          <details>
+            <summary>The whole report</summary>
+            <div class="snippet">
+              <pre tabindex="0"><code id="bench-json"></code></pre>
+              <span class="copy"><button type="button" class="btn ghost copy-button" data-copy="bench-json" aria-label="Copy the benchmark report">Copy</button><span class="copy-tip" role="status"></span></span>
+            </div>
+          </details>
+        </article>
+        <article class="card" id="bench-history" hidden>
+          <h2 id="cap-bench-history">Earlier runs</h2>
+          <p class="meta">Kept until the broker restarts.</p>
+          <div class="table-wrap" tabindex="0" role="region" aria-labelledby="cap-bench-history">
+            <table>
+              <thead><tr><th scope="col">Model</th><th scope="col">GPU</th><th scope="col" class="num">Tokens/s</th>
+                <th scope="col" class="num">First token</th><th scope="col" class="num">Model VRAM</th>
+                <th scope="col" class="num">Power</th><th scope="col" class="num">Tokens/Wh</th><th scope="col">When</th></tr></thead>
+              <tbody id="bench-rows"></tbody>
+            </table>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <section role="tabpanel" id="panel-connect" aria-labelledby="tab-connect" hidden>
+      <div class="stack connect">
+        <article class="card">
+          <h2>Add ComfyUI, Ollama or another service</h2>
+          <p>List it under <code>services</code> in the broker's <code>vramstoker.yaml</code>, on the node whose GPU it uses, then
+            restart the broker. <code>container</code> is its Docker container's name, so vramstoker can tell its GPU memory
+            apart; leave it out for a service that does not run in Docker.</p>
+          <div class="snippet">
+            <pre tabindex="0"><code id="snippet-yaml"></code></pre>
+            <span class="copy"><button type="button" class="btn ghost copy-button" data-copy="snippet-yaml" aria-label="Copy vramstoker.yaml services example">Copy</button><span class="copy-tip" role="status"></span></span>
+          </div>
+          <p class="meta">Any other HTTP service (LM Studio, say) works with <code>adapter: external</code> and
+            its health path: vramstoker then shows it up or down and counts its memory.
+            <a href="https://github.com/smk762/vramstoker/blob/dev/docs/compatibility.md#workloads-without-their-own-adapter" target="_blank" rel="noopener">More</a></p>
+          <p>Or add it from <a href="#manage" data-show="add-service">Manage</a>, with no restart: it tests the address
+            from the broker first (needs the operator token).</p>
+        </article>
+        <article class="card" id="add-host" tabindex="-1">
+          <h2>Add a GPU host</h2>
+          <p>Run this on the machine with the GPU. It starts <code>vramstoker-agent</code> in Docker, the agent announces itself
+            to this broker, and the GPU shows up on the <a href="#gpus">GPUs</a> tab within a minute, with no restart.</p>
+          <p class="meta">The machine needs Docker, the NVIDIA driver and the
+            <a href="https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html" target="_blank" rel="noopener">NVIDIA Container Toolkit</a>.
+            The broker must reach its port 9110. Anyone who can reach that port can read the machine's GPU and container
+            list, so keep it on your own network.</p>
+          <p class="meta">An agent reports to one broker. If the machine already runs one, for this broker or another,
+            don't run the command: leave it where it is. Two brokers over one GPU would each hand out the same VRAM.</p>
+          <form class="manage-form" id="pair-form">
+            <div class="field">
+              <label for="pair-node">Name</label>
+              <span class="hint" id="pair-node-hint">A short name for this GPU that no other one has.</span>
+              <input id="pair-node" name="node" required pattern="[a-z0-9][a-z0-9._\-]{0,62}" autocomplete="off"
+                spellcheck="false" aria-describedby="pair-node-hint" data-error="pair-node-error">
+              <span class="error-msg" id="pair-node-error">Error: use lower-case letters, digits, dots and dashes, starting with a letter or digit.</span>
+            </div>
+            <div class="field">
+              <label for="pair-address">The GPU machine's address on your network</label>
+              <span class="hint" id="pair-address-hint">The agent listens on this address only. It holds the Docker socket, so never
+                use a public one.</span>
+              <input id="pair-address" name="address" required autocomplete="off" spellcheck="false"
+                pattern="(?!0\.|127\.)((25[0-5]|2[0-4][0-9]|1?[0-9]{1,2})\.){3}(25[0-5]|2[0-4][0-9]|1?[0-9]{1,2})"
+                placeholder="192.168.1.20" aria-describedby="pair-address-hint" data-error="pair-address-error">
+              <span class="error-msg" id="pair-address-error">Error: enter the machine's IPv4 address, like 192.168.1.20.</span>
+            </div>
+            <div class="field">
+              <label for="pair-broker">This broker's address, as the GPU machine reaches it</label>
+              <input id="pair-broker" name="broker" required autocomplete="off" spellcheck="false" inputmode="url"
+                pattern="https?://(?!localhost|127\.|\[::1\])([A-Za-z0-9.\-]+|\[[0-9A-Fa-f:]+\])(:[0-9]{1,5})?(/[A-Za-z0-9._~\-]+)*/?"
+                placeholder="http://192.168.1.10:8120" data-error="pair-broker-error">
+              <span class="error-msg" id="pair-broker-error">Error: enter an http address another machine can reach, like http://192.168.1.10:8120. localhost is only this machine.</span>
+            </div>
+          </form>
+          <p class="notice" id="pair-loopback" hidden><strong>Enter this machine's network address.</strong> You opened this
+            page on localhost, which the GPU machine cannot use. A standalone broker also listens on this machine only: put
+            <code>VRAMSTOKER_BIND=0.0.0.0</code> in the <code>.env</code> file beside its <code>compose.yaml</code> and run
+            <code>docker compose up -d</code>.
+            <a href="https://github.com/smk762/vramstoker/blob/dev/docs/operating.md#pairing-a-gpu-machine" target="_blank" rel="noopener">What that opens</a></p>
+          <p class="notice" id="pair-ingress" hidden><strong>Open the add-on's port first.</strong> It is closed by default, so
+            no agent can reach the broker. In Home Assistant, open the add-on's <strong>Configuration</strong>, and under
+            <strong>Network</strong> set 8120 and save. Then check that the address above is Home Assistant's own address on
+            your network, not a remote-access one.</p>
+          <p class="notice" id="pair-closed" hidden><strong>Open the add-on's port first.</strong> No agent can reach
+            the broker yet. In Home Assistant, open the add-on's <strong>Configuration</strong>, under
+            <strong>Network</strong> set 8120, save and restart the add-on. The command then appears here.</p>
+          <div id="pair-run">
+          <p><button type="button" class="btn" id="pair-token">Put the agent token in the command</button></p>
+          <p class="result" id="pair-status" role="status"></p>
+          <div class="snippet wrap">
+            <pre tabindex="0"><code id="snippet-agent"></code></pre>
+            <span class="copy"><button type="button" class="btn ghost copy-button" data-copy="snippet-agent" aria-label="Copy the agent command">Copy</button><span class="copy-tip" role="status"></span></span>
+          </div>
+          </div>
+          <p class="meta">The agent token lets an agent announce itself. It is not the token services use, and not the
+            operator token; the command never holds those. Add <code>-e VRAMSTOKER_AGENT_MANAGE_LABEL=1</code> to the second line, before the image name, to let vramstoker start
+            and stop containers on that machine labelled <code>vramstoker.manage=true</code>.</p>
+          <p class="meta">If the machine will run services with an admin token, press Approve for it under
+            <a href="#services">Services</a> once it shows up. Until then vramstoker sends it none.</p>
+          <p class="meta">A second card on the same machine, or an agent you run another way: add it from
+            <a href="#manage" data-show="add-node">Manage</a>, or list it under <code>nodes</code> in <code>vramstoker.yaml</code>.
+            <a href="https://github.com/smk762/vramstoker/blob/dev/docs/operating.md#pairing-a-gpu-machine" target="_blank" rel="noopener">If it does not show up</a></p>
+        </article>
+        <article class="card">
+          <h2>Register an Argus service</h2>
+          <p class="meta">Optional: for services built on the argus-cortex client, which register themselves.</p>
+          <ol class="steps">
+            <li>Give the service its broker URL and token; with argus-cortex 0.20 or later and a plain
+              <code>http://</code> broker that is not on the same host, also allow it in
+              <code>ARGUS_PLAIN_HTTP_KEY_HOSTS</code>, or the client never sends its token. The client then finds
+              <code>gpu-tenant.yaml</code>, registers it at startup and renews it.</li>
+          </ol>
+          <div class="snippet">
+            <pre tabindex="0"><code id="snippet-env"></code></pre>
+            <span class="copy"><button type="button" class="btn ghost copy-button" data-copy="snippet-env" aria-label="Copy service environment">Copy</button><span class="copy-tip" role="status"></span></span>
+          </div>
+          <ol class="steps" start="2">
+            <li>List what it keeps loaded in its manifest. vramstoker finds the container on whichever node runs it and uses
+              that node's address with the container's published port (<code>port</code> picks one when it publishes
+              several). An <code>admin_auth</code> resident gets the service's own <code>ARGUS_ADMIN_TOKEN</code>.</li>
+          </ol>
+          <div class="snippet">
+            <pre tabindex="0"><code id="snippet-manifest">tenant: my-service
+residents:
+  - name: my-model
+    adapter: argus-http
+    container: my-service-engine
+    port: 8000
+    vram_mb: 4000
+    unload_path: /admin/unload
+    warm_path: /admin/wake
+    admin_auth: true</code></pre>
+            <span class="copy"><button type="button" class="btn ghost copy-button" data-copy="snippet-manifest" aria-label="Copy manifest example">Copy</button><span class="copy-tip" role="status"></span></span>
+          </div>
+          <ol class="steps" start="3">
+            <li>Optional: let vramstoker start and restart it. Label the container in its own compose file
+              (<code>labels: {vramstoker.manage: "true"}</code>) on a host whose agent sets
+              <code>VRAMSTOKER_AGENT_MANAGE_LABEL=1</code>. Without it, vramstoker still reads, evicts and warms it over HTTP.</li>
+          </ol>
+          <p class="meta">Removing it: stop the service. It signs off on shutdown; vramstoker keeps it while its container
+            exists (so a warm can start it) and drops it once the container is removed, or at once with Forget.</p>
+        </article>
+      </div>
+    </section>
+    <section role="tabpanel" id="panel-manage" aria-labelledby="tab-manage" hidden>
+      <div class="stack manage">
+        <p class="lede">Add services and GPU hosts without editing <code>vramstoker.yaml</code> or restarting. The broker keeps
+          them and they survive a restart; what <code>vramstoker.yaml</code> names wins and is not editable here. Test each
+          address from the broker before saving: it says what is in the way when the broker cannot reach it.</p>
+
+        <p class="notice" id="manage-closed" hidden>
+          <strong>Off on this broker.</strong> Managing services and hosts needs <code>VRAMSTOKER_OPERATOR_TOKEN</code> on the
+          broker, a separate token from the one services use. A standalone broker started with
+          <code>VRAMSTOKER_GENERATE_CALLER_TOKEN=1</code> makes one; elsewhere, add it to the broker's token file and restart.
+          <a href="https://github.com/smk762/vramstoker/blob/dev/docs/operating.md#adding-services-and-nodes-without-editing-the-config" target="_blank" rel="noopener">How</a>
+        </p>
+
+        <div class="card" id="manage-locked" hidden>
+          <h2>Operator token</h2>
+          <p>Changes here need the broker's operator token. On a standalone install, print it with
+            <code>docker compose exec broker vramstoker token --operator</code>.</p>
+          <button type="button" class="btn" id="manage-unlock">Enter the operator token</button>
+        </div>
+
+        <div id="manage-body" hidden>
+          <p class="result" id="manage-status" role="status"></p>
+          <div class="manage-head">
+            <h2 id="cap-manage-services">Services</h2>
+            <button type="button" class="btn" id="add-service">Add a service</button>
+          </div>
+          <div class="table-wrap" tabindex="0" role="region" aria-labelledby="cap-manage-services">
+            <table>
+              <thead><tr><th scope="col">Service</th><th scope="col">Host</th><th scope="col">Adapter</th>
+                <th scope="col">Address</th><th scope="col">Token</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead>
+              <tbody id="manage-services"></tbody>
+            </table>
+          </div>
+          <div class="manage-head">
+            <h2 id="cap-manage-nodes">GPU hosts</h2>
+            <button type="button" class="btn" id="add-node">Add a GPU host</button>
+          </div>
+          <div class="table-wrap" tabindex="0" role="region" aria-labelledby="cap-manage-nodes">
+            <table>
+              <thead><tr><th scope="col">Host</th><th scope="col">Agent</th><th scope="col" class="num">GPU</th>
+                <th scope="col"><span class="sr-only">Actions</span></th></tr></thead>
+              <tbody id="manage-nodes"></tbody>
+            </table>
+          </div>
+          <p class="meta" id="manage-file"></p>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <dialog id="token-dialog" aria-labelledby="token-title" aria-describedby="token-help">
+    <form method="dialog" id="token-form">
+      <h2 id="token-title">Broker token</h2>
+      <p class="meta" id="token-help">Manual actions (warm, evict, forget) send <code>ARGUS_GPU_BROKER_TOKEN</code> as a
+        bearer token (on a standalone install, <code>vramstoker token</code> prints it). It is kept in this tab's session
+        storage only.</p>
+      <label for="token-input">Token</label>
+      <input id="token-input" type="password" autocomplete="off" spellcheck="false" autofocus>
+      <div class="actions">
+        <button type="button" class="btn ghost" id="token-clear">Clear</button>
+        <button type="button" class="btn ghost" id="token-cancel">Cancel</button>
+        <button type="submit" class="btn" value="save">Save</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="confirm-dialog" aria-labelledby="confirm-title" aria-describedby="confirm-body">
+    <form method="dialog">
+      <h2 id="confirm-title">Forget?</h2>
+      <p id="confirm-body"></p>
+      <div class="actions">
+        <button type="submit" class="btn danger" value="confirm" id="confirm-go">Forget</button>
+        <button type="submit" class="btn ghost" value="cancel" autofocus>Cancel</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="service-dialog" aria-labelledby="service-title">
+    <form class="manage-form" id="service-form">
+      <h1 id="service-title">Add a service</h1>
+      <div class="field">
+        <label for="svc-id">Name</label>
+        <span class="hint" id="svc-id-hint">Lower-case letters, digits, dots, dashes; leases can ask for it by this name.</span>
+        <input id="svc-id" name="id" required pattern="[a-z0-9][a-z0-9._\-]{0,62}" autocomplete="off" spellcheck="false"
+          aria-describedby="svc-id-hint" data-error="svc-id-error" autofocus>
+        <span class="error-msg" id="svc-id-error">Error: use lower-case letters, digits, dots and dashes, starting with a letter or digit.</span>
+      </div>
+      <div class="field">
+        <label for="svc-adapter">Kind</label>
+        <select id="svc-adapter" name="adapter" required data-error="svc-adapter-error">
+          <option value="ollama">Ollama</option>
+          <option value="comfyui">ComfyUI</option>
+          <option value="llama-cpp">llama.cpp server</option>
+          <option value="vllm">vLLM</option>
+          <option value="sglang">SGLang</option>
+          <option value="argus-http">Argus service (resident contract)</option>
+          <option value="external">Other HTTP service (up or down only)</option>
+        </select>
+        <span class="error-msg" id="svc-adapter-error">Error: choose what kind of service it is.</span>
+      </div>
+      <div class="field">
+        <label for="svc-node">GPU host</label>
+        <select id="svc-node" name="node" required data-error="svc-node-error"></select>
+        <span class="error-msg" id="svc-node-error">Error: add the GPU host first, then the service on it.</span>
+      </div>
+      <fieldset class="address">
+        <legend>Address, as the broker reaches it</legend>
+        <span class="hint" id="svc-host-hint">An IP address or a name. Paste a whole URL to fill all three.</span>
+        <div class="address-row">
+          <div class="field">
+            <label for="svc-scheme">Scheme</label>
+            <select id="svc-scheme" name="scheme"><option>http</option><option>https</option></select>
+          </div>
+          <div class="field grow">
+            <label for="svc-host">Host</label>
+            <input id="svc-host" name="host" required pattern="[A-Za-z0-9\[\]:.\-]+|[a-zA-Z]+://.+" autocomplete="off"
+              spellcheck="false" inputmode="url" aria-describedby="svc-host-hint" data-error="svc-host-error"
+              placeholder="192.168.1.20">
+            <span class="error-msg" id="svc-host-error">Error: enter an IP address or host name, like 192.168.1.20 or gpu-box.lan.</span>
+          </div>
+          <div class="field">
+            <label for="svc-port">Port</label>
+            <input id="svc-port" name="port" type="number" required min="1" max="65535" inputmode="numeric"
+              data-error="svc-port-error" placeholder="11434">
+            <span class="error-msg" id="svc-port-error">Error: a port from 1 to 65535.</span>
+          </div>
+        </div>
+      </fieldset>
+      <div class="field" id="svc-path-row" hidden>
+        <label for="svc-path">Health path</label>
+        <input id="svc-path" name="health_path" pattern="/\S*" value="/health" spellcheck="false" data-error="svc-path-error">
+        <span class="error-msg" id="svc-path-error">Error: a path starting with /, like /health.</span>
+      </div>
+      <details class="more">
+        <summary>More</summary>
+        <div class="field">
+          <label for="svc-container">Docker container</label>
+          <span class="hint" id="svc-container-hint">Its container name, so vramstoker can tell its GPU memory apart. Leave empty outside Docker.</span>
+          <input id="svc-container" name="container" autocomplete="off" spellcheck="false" aria-describedby="svc-container-hint">
+        </div>
+        <div class="field">
+          <label for="svc-warm">VRAM once warm (MB)</label>
+          <span class="hint" id="svc-warm-hint">Optional. Empty: vramstoker uses the most it has seen the service hold.</span>
+          <input id="svc-warm" name="warm_mb" type="number" min="0" step="1" inputmode="numeric"
+            aria-describedby="svc-warm-hint" data-error="svc-warm-error">
+          <span class="error-msg" id="svc-warm-error">Error: a whole number of MB, 0 or more.</span>
+        </div>
+      </details>
+      <div class="field">
+        <label for="svc-token">Service token</label>
+        <span class="hint" id="svc-token-hint"></span>
+        <input id="svc-token" name="token" type="password" autocomplete="off" spellcheck="false" aria-describedby="svc-token-hint">
+        <label class="check" id="svc-token-clear-row" hidden><input type="checkbox" name="token_clear"> Remove the token</label>
+      </div>
+      <div class="probe" id="svc-probe" role="status" hidden></div>
+      <p class="form-error" id="svc-error" role="alert" tabindex="-1" hidden></p>
+      <div class="actions">
+        <button type="button" class="btn ghost" id="svc-test">Test from the broker</button>
+        <button type="button" class="btn ghost" data-close>Cancel</button>
+        <button type="submit" class="btn" value="save">Save</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="host-dialog" aria-labelledby="host-title">
+    <form class="manage-form" id="host-form">
+      <h1 id="host-title">Add a GPU host</h1>
+      <p class="meta">Run <code>vramstoker-agent</code> on the host first (the Connect tab has its settings). One agent covers
+        every GPU on its host: add the host once per card, with its GPU number.</p>
+      <div class="field">
+        <label for="host-name">Name</label>
+        <span class="hint" id="host-name-hint">A short name for this GPU, like gpu1 or rtx3090.</span>
+        <input id="host-name" name="name" required pattern="[a-z0-9][a-z0-9._\-]{0,62}" autocomplete="off" spellcheck="false"
+          aria-describedby="host-name-hint" data-error="host-name-error" autofocus>
+        <span class="error-msg" id="host-name-error">Error: use lower-case letters, digits, dots and dashes, starting with a letter or digit.</span>
+      </div>
+      <fieldset class="address">
+        <legend>Its agent's address, as the broker reaches it</legend>
+        <span class="hint" id="host-host-hint">An IP address or a name. Paste a whole URL to fill all three.</span>
+        <div class="address-row">
+          <div class="field">
+            <label for="host-scheme">Scheme</label>
+            <select id="host-scheme" name="scheme"><option>http</option><option>https</option></select>
+          </div>
+          <div class="field grow">
+            <label for="host-host">Host</label>
+            <input id="host-host" name="host" required pattern="[A-Za-z0-9\[\]:.\-]+|[a-zA-Z]+://.+" autocomplete="off"
+              spellcheck="false" inputmode="url" aria-describedby="host-host-hint" data-error="host-host-error"
+              placeholder="192.168.1.20">
+            <span class="error-msg" id="host-host-error">Error: enter an IP address or host name, like 192.168.1.20 or gpu-box.lan.</span>
+          </div>
+          <div class="field">
+            <label for="host-port">Port</label>
+            <input id="host-port" name="port" type="number" required min="1" max="65535" value="9110" inputmode="numeric"
+              data-error="host-port-error">
+            <span class="error-msg" id="host-port-error">Error: a port from 1 to 65535.</span>
+          </div>
+        </div>
+      </fieldset>
+      <div class="address-row">
+        <div class="field">
+          <label for="host-gpu">GPU number</label>
+          <input id="host-gpu" name="gpu" type="number" min="0" step="1" value="0" inputmode="numeric" data-error="host-gpu-error">
+          <span class="error-msg" id="host-gpu-error">Error: 0 or more, as nvidia-smi -L numbers them.</span>
+        </div>
+        <div class="field grow">
+          <label for="host-reserve">Keep free (MB)</label>
+          <input id="host-reserve" name="reserve_mb" type="number" min="0" step="1" inputmode="numeric"
+            aria-describedby="host-reserve-hint" data-error="host-reserve-error">
+          <span class="hint" id="host-reserve-hint">VRAM vramstoker never hands out, e.g. what the desktop display uses.</span>
+          <span class="error-msg" id="host-reserve-error">Error: a whole number of MB, 0 or more.</span>
+        </div>
+      </div>
+      <div class="field">
+        <label class="check"><input type="checkbox" name="same_machine" aria-describedby="host-same-hint"> This agent runs on the same machine as vramstoker</label>
+        <span class="hint" id="host-same-hint">Lets vramstoker use services published only on 127.0.0.1. Leave it off for another machine, even one reached through a tunnel.</span>
+      </div>
+      <div class="probe" id="host-probe" role="status" hidden></div>
+      <p class="form-error" id="host-error" role="alert" tabindex="-1" hidden></p>
+      <div class="actions">
+        <button type="button" class="btn ghost" id="host-test">Test from the broker</button>
+        <button type="button" class="btn ghost" data-close>Cancel</button>
+        <button type="submit" class="btn" value="save">Save</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="manage-confirm" aria-labelledby="manage-confirm-title" aria-describedby="manage-confirm-body">
+    <form method="dialog">
+      <h1 id="manage-confirm-title">Remove?</h1>
+      <p id="manage-confirm-body"></p>
+      <div class="actions">
+        <button type="submit" class="btn danger" value="confirm">Remove</button>
+        <button type="submit" class="btn ghost" value="cancel" autofocus>Cancel</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div class="tip" id="tip" role="tooltip" hidden></div>
+
+  <dialog id="solo-dialog" class="solo-dialog" aria-labelledby="solo-title"></dialog>
+
+  <template id="card-tpl">
+    <section class="node" draggable="true">
+      <div class="io-bracket" aria-hidden="true"><span></span><span></span></div>
+      <header class="node-head">
+        <span class="drag-handle" title="Drag to reorder GPU card" aria-hidden="true"></span>
+        <div class="die-badge" aria-hidden="true"></div>
+        <button type="button" class="node-title-btn" aria-expanded="true">
+          <h2 class="node-name"></h2>
+          <span class="node-sub">
+            <span class="node-ip"></span>
+            <span class="gpu meta"></span>
+            <span class="pill reach"></span>
+            <span class="chip origin" hidden>announced</span>
+            <span class="meta seen"></span>
+          </span>
+        </button>
+        <button type="button" class="icon-btn node-solo" aria-label="Open solo view" title="Open solo view modal"></button>
+        <button type="button" class="icon-btn node-toggle" aria-label="Collapse card" title="Collapse card">▾</button>
+      </header>
+      <div class="node-error" hidden></div>
+      <div class="vram" hidden>
+        <div class="seg-wrap">
+          <div class="seg-bar" role="img"></div>
+          <div class="vram-inline-label" aria-hidden="true"><span></span></div>
+        </div>
+        <ul class="legend" hidden></ul>
+      </div>
+      <div class="pcb-well">
+        <div class="tiles"></div>
+        <div class="stoker-deck"></div>
+        <details class="detail-tables">
+          <summary>Detailed tables</summary>
+          <div class="tables">
+            <div class="table-wrap" tabindex="0" role="region">
+              <table class="residents">
+                <caption>Residents</caption>
+                <thead><tr><th scope="col">Service</th><th scope="col">Model</th><th scope="col">Source</th>
+                  <th scope="col" class="num">VRAM</th><th scope="col" class="num">Idle</th><th scope="col">State</th>
+                  <th scope="col"><span class="sr-only">Actions</span></th></tr></thead>
+                <tbody></tbody>
+              </table>
+            </div>
+            <div class="table-wrap" tabindex="0" role="region">
+              <table class="services">
+                <caption>Services</caption>
+                <thead><tr><th scope="col">Service</th><th scope="col">Adapter</th><th scope="col">Status</th>
+                  <th scope="col" class="num">Queue</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead>
+                <tbody></tbody>
+              </table>
+            </div>
+            <div class="table-wrap wide" tabindex="0" role="region">
+              <table class="leases">
+                <caption>Leases</caption>
+                <thead><tr><th scope="col">Tenant · kind</th><th scope="col">Target</th><th scope="col">Class</th>
+                  <th scope="col" class="num">VRAM</th><th scope="col" class="num">Duration</th><th scope="col">Progress</th><th scope="col">State</th></tr></thead>
+                <tbody></tbody>
+              </table>
+            </div>
+          </div>
+        </details>
+        <footer class="node-foot">
+          <span class="node-id"></span>
+          <button type="button" class="icon-btn node-solo-foot" aria-label="Open solo view" title="Open solo view modal"></button>
+        </footer>
+      </div>
+      <div class="pcie-edge" aria-hidden="true">
+        <div class="pin-group"><span class="pin"></span><span class="pin"></span><span class="pin"></span><span class="pin"></span><span class="pin"></span></div>
+        <div class="notch"></div>
+        <div class="pin-group"><span class="pin"></span><span class="pin"></span><span class="pin"></span><span class="pin"></span><span class="pin"></span><span class="pin"></span><span class="pin"></span><span class="pin"></span><span class="pin"></span><span class="pin"></span><span class="pin"></span></div>
+        <div class="notch"></div>
+        <div class="pin-group"><span class="pin"></span><span class="pin"></span><span class="pin"></span><span class="pin"></span></div>
+      </div>
+    </section>
+  </template>
+</body>
+</html>

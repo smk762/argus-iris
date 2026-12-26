@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 import shutil
 import subprocess
 from importlib import resources
@@ -8,9 +9,9 @@ from importlib import resources
 import pytest
 from fastapi.testclient import TestClient
 
-from argus_iris.broker.config import BrokerConfig
-from argus_iris.broker.state import Broker
-from argus_iris.server.app import create_app
+from vramstoker.broker.config import BrokerConfig
+from vramstoker.broker.state import Broker
+from vramstoker.server.app import create_app
 
 CONFIG = {"nodes": {"rtx3090": {"agent_url": "http://rtx3090:9110"}}}
 
@@ -30,18 +31,29 @@ def test_dashboard_is_served() -> None:
             "manage.js",
             "manage.css",
             "pair.js",
+            "bench.js",
             "vendor/dh/dh-tokens.css",
             "vendor/dh/dh-theme.js",
             "brand/icon.svg",
             "brand/favicon.ico",
             "brand/apple-icon.png",
-            "brand/argus-iris-lockup-light.svg",
-            "brand/argus-iris-lockup-dark.svg",
+            "brand/vramstoker-lockup-light.svg",
+            "brand/vramstoker-lockup-dark.svg",
         ):
             assert f'"{asset}"' in page.text
             assert client.get(f"/ui/{asset}").status_code == 200, asset
         # The API routes are not shadowed by the mount.
         assert client.get("/health").json()["mode"] == "observe-only"
+
+
+def test_the_header_logo_is_named_in_either_theme() -> None:
+    """Only one lockup shows at a time, and it is the heading's only content."""
+    page = (resources.files("vramstoker") / "ui" / "index.html").read_text(encoding="utf-8")
+    for theme in ("light", "dark"):
+        assert f'src="brand/vramstoker-lockup-{theme}.svg" alt="vramstoker"' in page
+
+
+HASS = "https://ha.local:8123/api/hassio_ingress/abc/ui/"
 
 
 def _js_function(src: str, start: str) -> str:
@@ -53,7 +65,7 @@ def _js_function(src: str, start: str) -> str:
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="needs node to run app.js's colour code")
 def test_no_named_service_shares_the_other_colour() -> None:
-    src = (resources.files("argus_iris") / "ui" / "app.js").read_text()
+    src = (resources.files("vramstoker") / "ui" / "app.js").read_text()
     script = "\n".join(
         [
             _js_function(src, "const SLOTS"),
@@ -75,7 +87,7 @@ def test_no_named_service_shares_the_other_colour() -> None:
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="needs node to run app.js's event stream code")
 def test_a_closed_event_stream_is_reopened_with_backoff() -> None:
-    src = (resources.files("argus_iris") / "ui" / "app.js").read_text()
+    src = (resources.files("vramstoker") / "ui" / "app.js").read_text()
     script = "\n".join(
         [
             "const api = (p) => p;",
@@ -121,7 +133,7 @@ def test_a_closed_event_stream_is_reopened_with_backoff() -> None:
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="needs node to run app.js's registry reads")
 def test_a_stale_registry_read_neither_drops_a_new_node_nor_overwrites_newer_data() -> None:
-    src = (resources.files("argus_iris") / "ui" / "app.js").read_text()
+    src = (resources.files("vramstoker") / "ui" / "app.js").read_text()
     body = src[src.index("let registryTimer") : src.index("function scheduleRegistry")]
     handler = src[src.index("    node: (e) => {") : src.index("  });\n}\nboot();")]
     script = "\n".join(
@@ -161,7 +173,7 @@ def test_a_stale_registry_read_neither_drops_a_new_node_nor_overwrites_newer_dat
 @pytest.mark.skipif(shutil.which("node") is None, reason="needs node to run app.js's registry reads")
 def test_forgetting_the_last_node_clears_the_summary() -> None:
     # The summary was refreshed only through renderNode, so with no node left the forgotten one's card stayed.
-    src = (resources.files("argus_iris") / "ui" / "app.js").read_text()
+    src = (resources.files("vramstoker") / "ui" / "app.js").read_text()
     body = src[src.index("let registryTimer") : src.index("function scheduleRegistry")]
     script = "\n".join(
         [
@@ -185,34 +197,44 @@ def test_forgetting_the_last_node_clears_the_summary() -> None:
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="needs node to run app.js's snippets")
 @pytest.mark.parametrize(
-    ("page", "broker"),
+    ("page", "health", "broker", "port_closed"),
     [
-        ("http://192.0.2.10:8120/ui/?x=1#connect", "http://192.0.2.10:8120"),
-        ("https://lan.example/iris/ui/", "https://lan.example/iris"),
+        ("http://192.0.2.10:8120/ui/?x=1#connect", {}, "http://192.0.2.10:8120", False),
+        ("https://lan.example/vramstoker/ui/", {}, "https://lan.example/vramstoker", False),
+        ("http://localhost:8120/ui/", {}, "http://localhost:8120", False),  # right for a service on this machine
+        # Never Home Assistant's own URL, which answers only a signed-in browser (ADR-0019 says it of the agent command).
+        (HASS, {"ingress": True}, "http://ha.local:8120", True),
+        (HASS, {"ingress": True, "pairing_url": "http://192.0.2.9:8120"}, "http://192.0.2.9:8120", False),
+        (HASS, {"ingress": True, "pairing_url": "none"}, "http://BROKER-ADDRESS:8120", True),
+        ("http://localhost:8123/api/hassio_ingress/abc/ui/", {"ingress": True}, "http://BROKER-ADDRESS:8120", True),
     ],
 )
-def test_connect_snippets_keep_the_brokers_path_prefix(page: str, broker: str) -> None:
-    src = (resources.files("argus_iris") / "ui" / "app.js").read_text()
+def test_connect_snippets_give_an_address_a_service_can_use(
+    page: str, health: dict, broker: str, port_closed: bool
+) -> None:
+    src = (resources.files("vramstoker") / "ui" / "app.js").read_text()
     script = "\n".join(
         [
             f"const location = {{ href: {json.dumps(page)} }};",
             _js_function(src, "const api ="),
             "const els = {}, $ = (s) => (els[s] ??= {}), order = ['gpu7'];",
+            (resources.files("vramstoker") / "ui" / "address.js").read_text().replace("export ", ""),
             _js_function(src, "function renderSnippets"),
-            "renderSnippets();",
+            f"renderSnippets({json.dumps(health)});",
             "console.log(JSON.stringify(Object.values(els).map((e) => e.textContent)));",
         ]
     )
     res = subprocess.run(["node", "-e", script], capture_output=True, text=True, check=True)
     env, services = json.loads(res.stdout)
-    assert "node: gpu7," in services  # the iris.yaml example names this broker's first node
+    assert "node: gpu7," in services  # the vramstoker.yaml example names this broker's first node
     assert f"ARGUS_GPU_BROKER_URL={broker}" in env.splitlines()
+    assert ("open port 8120" in env) is port_closed
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="needs node to run app.js's forget")
 def test_forgetting_a_node_sends_the_operator_token_and_a_tenant_the_callers() -> None:
     """ADR-0020: the token dialog and the request both use the operator kind for a node, the caller's otherwise."""
-    src = (resources.files("argus_iris") / "ui" / "app.js").read_text()
+    src = (resources.files("vramstoker") / "ui" / "app.js").read_text()
     script = "\n".join(
         [
             "const api = (p) => p, seen = [], lastResult = new Map(), loadRegistry = () => {};",
@@ -222,7 +244,8 @@ def test_forgetting_a_node_sends_the_operator_token_and_a_tenant_the_callers() -
             "  return { ok: true, json: async () => ({}) }; };",
             "const confirmForget = async () => true;",
             "const el = () => ({ cloneNode: () => ({}) });",
-            "const btn = { setAttribute() {}, removeAttribute() {} }, cell = { querySelector: () => null, append() {} };",
+            "const btn = { childNodes: [], setAttribute() {}, removeAttribute() {}, replaceChildren() {} };",
+            "const cell = { querySelector: () => null, append() {} }, document = { querySelectorAll: () => [] };",
             src[src.index("async function runAction") : src.index("const confirmDlg")],
             src[src.index("async function forget") : src.index("// ---------- token")],
             "(async () => {",
@@ -249,7 +272,7 @@ def test_forgetting_a_node_sends_the_operator_token_and_a_tenant_the_callers() -
 @pytest.mark.parametrize("status", [200, 409])
 def test_approving_a_node_sends_its_address_with_the_operator_token(status: int) -> None:
     """ADR-0021: the body names the address on the row, and the registry is read again whatever the answer."""
-    src = (resources.files("argus_iris") / "ui" / "app.js").read_text()
+    src = (resources.files("vramstoker") / "ui" / "app.js").read_text()
     script = "\n".join(
         [
             "const api = (p) => p, seen = [], lastResult = new Map();",
@@ -260,7 +283,8 @@ def test_approving_a_node_sends_its_address_with_the_operator_token(status: int)
             "  seen.push([init.method, p, kind, init.headers?.['Content-Type'], JSON.parse(init.body)]);",
             f"  return {{ ok: {str(status == 200).lower()}, status: {status}, json: async () => ({{}}) }}; }};",
             "const el = () => ({ cloneNode: () => ({}) });",
-            "const btn = { setAttribute() {}, removeAttribute() {} }, cell = { querySelector: () => null, append() {} };",
+            "const btn = { childNodes: [], setAttribute() {}, removeAttribute() {}, replaceChildren() {} };",
+            "const cell = { querySelector: () => null, append() {} }, document = { querySelectorAll: () => [] };",
             src[src.index("async function runAction") : src.index("const confirmDlg")],
             src[src.index("async function approveNode") : src.index("// ---------- token")],
             "(async () => { await approveNode({ name: 'gpu1', agent_url: 'http://192.0.2.12:9110' }, btn, cell);",
@@ -295,12 +319,12 @@ def test_approving_a_node_sends_its_address_with_the_operator_token(status: int)
             "/api/tags",
         ),  # the probe path itself is not a prefix
         ("argus-http", "http://lab:8100/v1/health", "http://lab:8100", "/v1/health"),
-        ("ollama", "http://lab:11434", "http://lab:11434", ""),
+        ("ollama", "http://lab:11434", "http://lab:11434", "/health"),
     ],
 )
 def test_a_pasted_urls_path_is_kept(adapter: str, pasted: str, base_url: str, health_path: str) -> None:
     """A fixed-probe adapter has no path field, so a pasted path is the service's prefix behind a reverse proxy."""
-    src = (resources.files("argus_iris") / "ui" / "manage.js").read_text()
+    src = (resources.files("vramstoker") / "ui" / "manage.js").read_text()
 
     def part(start: str, end: str) -> str:
         i = src.index(start)
@@ -312,7 +336,7 @@ def test_a_pasted_urls_path_is_kept(adapter: str, pasted: str, base_url: str, he
             "const field = (value = '') => ({ value, listeners: [], disabled: false,",
             "  addEventListener(_, fn) { this.listeners.push(fn); }, dispatchEvent() {} });",
             f"const elements = {{ host: field({json.dumps(pasted)}), scheme: field('http'), port: field(),",
-            f"  health_path: field(), adapter: field({json.dumps(adapter)}) }};",
+            f"  health_path: field('/health'), adapter: field({json.dumps(adapter)}) }};",
             "const svcForm = { elements, dataset: {} };",
             part("const PROBE_PATH", "\n") + ";",
             part("function hostPart", "// A URL pasted into the host field"),
@@ -332,18 +356,14 @@ def test_a_pasted_urls_path_is_kept(adapter: str, pasted: str, base_url: str, he
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="needs node to run pair.js's refresh")
 def test_pair_refresh_still_renders_when_nodes_is_an_error() -> None:
-    src = (resources.files("argus_iris") / "ui" / "pair.js").read_text()
+    src = (resources.files("vramstoker") / "ui" / "pair.js").read_text()
     script = "\n".join(
         [
             "const api = (path) => path;",
             "globalThis.fetch = async (path) => path === 'health'",
             "  ? { ok: true, json: async () => ({ version: '1.2.3' }) }",
             "  : { ok: false, json: async () => ({ detail: 'nope' }) };",
-            "const nameField = { value: '', validity: { valid: true } };",
             "const state = { version: '', token: null };",
-            "const typed = new Set();",
-            "function suggest(field, value) { if (!typed.has(field)) field.value = value; }",
-            "function freeName(taken) { for (let i = 0; ; i++) if (!taken.includes('gpu' + i)) return 'gpu' + i; }",
             "let rendered = 0; function render() { rendered++; }",
             "function broker() {}",
             src[src.index("async function refresh") : src.index("\n}\n", src.index("async function refresh")) + 3],
@@ -354,43 +374,13 @@ def test_pair_refresh_still_renders_when_nodes_is_an_error() -> None:
     assert out == {"version": "1.2.3", "rendered": 1}
 
 
-@pytest.mark.skipif(shutil.which("node") is None, reason="needs node to run manage.js's pasted URL")
-def test_pasting_an_ollama_url_keeps_the_base_path() -> None:
-    src = (resources.files("argus_iris") / "ui" / "manage.js").read_text()
-    script = "\n".join(
-        [
-            "globalThis.Event = class { constructor(type) { this.type = type; } };",
-            "const DEFAULT_PORT = { http: '80', https: '443' };",
-            "const PROBE_PATH = { ollama: '/api/tags', comfyui: '/system_stats' };",
-            "const svcForm = {",
-            "  elements: {",
-            "    adapter: { value: 'ollama' },",
-            "    host: { value: '', addEventListener(_ev, fn) { this.change = fn; }, dispatchEvent() {} },",
-            "    scheme: { value: 'http' }, port: { value: '' }, health_path: { value: '/health' },",
-            "  },",
-            "  dataset: { base: '' },",
-            "};",
-            "const svcPathed = () => !PROBE_PATH[svcForm.elements.adapter.value];",
-            _js_function(src, "function splitUrl"),
-            _js_function(src, "const basePath"),
-            _js_function(src, "function acceptPastedUrl"),
-            "acceptPastedUrl(svcForm, 'health_path');",
-            "svcForm.elements.host.value = 'http://host/ollama';",
-            "svcForm.elements.host.change();",
-            "console.log(JSON.stringify({ base: svcForm.dataset.base, health: svcForm.elements.health_path.value }));",
-        ]
-    )
-    out = json.loads(subprocess.run(["node", "-e", script], capture_output=True, text=True, check=True).stdout)
-    assert out == {"base": "/ollama", "health": "/ollama"}
-
-
 @pytest.mark.skipif(shutil.which("node") is None, reason="needs node to run manage.js's base URL")
 @pytest.mark.parametrize(
     ("adapter", "base", "want"),
     [("vllm", "/v1", ""), ("ollama", "/proxy/v1", "/proxy"), ("sglang", "/v1/models", ""), ("comfyui", "/v1", "/v1")],
 )
 def test_a_pasted_openai_base_url_loses_its_v1(adapter: str, base: str, want: str) -> None:
-    src = (resources.files("argus_iris") / "ui" / "manage.js").read_text()
+    src = (resources.files("vramstoker") / "ui" / "manage.js").read_text()
     probes = "{ ollama: '/api/tags', comfyui: '/system_stats', vllm: '/v1/models', sglang: '/v1/models' }"
     fields = f"{{ adapter: {{ value: '{adapter}' }}, scheme: {{}}, host: {{}}, port: {{}} }}"
     script = "\n".join(
@@ -408,7 +398,7 @@ def test_a_pasted_openai_base_url_loses_its_v1(adapter: str, base: str, want: st
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="needs node to run pair.js's command")
 def test_the_pair_command_publishes_the_agent_on_one_address_only() -> None:
-    src = (resources.files("argus_iris") / "ui" / "pair.js").read_text()
+    src = (resources.files("vramstoker") / "ui" / "pair.js").read_text()
     script = "\n".join(
         [
             _js_function(src, "function pairCommand"),
@@ -420,14 +410,14 @@ def test_the_pair_command_publishes_the_agent_on_one_address_only() -> None:
         subprocess.run(["node", "-e", script], capture_output=True, text=True, check=True).stdout
     )
     assert "-p 192.168.1.20:9110:9110 " in filled
-    assert "-e IRIS_AGENT_URL=http://192.168.1.20:9110 " in filled
+    assert "-e VRAMSTOKER_AGENT_URL=http://192.168.1.20:9110 " in filled
     assert "-p GPU-MACHINE-ADDRESS:9110:9110 " in blank and "-p 9110:9110" not in blank
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="needs node to run app.js's registry read")
 @pytest.mark.parametrize(("held", "sent"), [({"caller": "c"}, ["Bearer c"]), ({}, [None])])
 def test_the_registry_is_read_with_whichever_token_the_tab_holds(held: dict, sent: list) -> None:
-    src = (resources.files("argus_iris") / "ui" / "app.js").read_text()
+    src = (resources.files("vramstoker") / "ui" / "app.js").read_text()
     script = "\n".join(
         [
             f"const held = {json.dumps(held)}; const getToken = (k) => held[k] ?? null; const api = (p) => p;",
@@ -439,3 +429,68 @@ def test_the_registry_is_read_with_whichever_token_the_tab_holds(held: dict, sen
         ]
     )
     assert json.loads(subprocess.run(["node", "-e", script], capture_output=True, text=True, check=True).stdout) == sent
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="needs node to run app.js's warm summary")
+def test_a_warm_reply_without_a_wait_still_says_what_happened() -> None:
+    src = (resources.files("vramstoker") / "ui" / "app.js").read_text()
+    summary = src[src.index("const warmSummary") : src.index("async function runAction")]
+    script = summary + "console.log(JSON.stringify([warmSummary({ up: true, warmed: true }), "
+    script += "warmSummary({ up: true, warmed: true, waited_s: 2 })]));"
+    out = json.loads(subprocess.run(["node", "-e", script], capture_output=True, text=True, check=True).stdout)
+    assert out == ["warmed", "warmed, up after 2.0s"]
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="needs node to run app.js's event stream code")
+def test_leaving_the_page_cancels_the_waiting_reconnect() -> None:
+    src = (resources.files("vramstoker") / "ui" / "app.js").read_text()
+    pagehide = next(line for line in src.splitlines() if line.startswith('window.addEventListener("pagehide"'))
+    script = "\n".join(
+        [
+            "const api = (p) => p, streams = [], pending = new Map(), on = {};",
+            "class EventSource {",
+            "  static CLOSED = 2;",
+            "  constructor() { this.readyState = 2; this.on = {}; streams.push(this); }",
+            "  addEventListener(n, fn) { this.on[n] = fn; }",
+            "  close() {}",
+            "}",
+            "const setTimeout = (fn) => (pending.set(pending.size + 1, fn), pending.size);",
+            "const clearTimeout = (id) => pending.delete(id);",
+            "const window = { addEventListener: (n, fn) => { on[n] = fn; } };",
+            "let stream = null, retry = null;",
+            _js_function(src, "function connectEvents"),
+            pagehide,
+            "connectEvents(() => {}, {});",
+            "streams[0].on.error();",
+            "on.pagehide();",
+            "for (const fn of pending.values()) fn();",
+            "console.log(streams.length);",
+        ]
+    )
+    assert subprocess.run(["node", "-e", script], capture_output=True, text=True, check=True).stdout.strip() == "1"
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="needs node to run app.js's colour code")
+def test_segment_labels_take_the_theme_colour_that_contrasts_more() -> None:
+    src = (resources.files("vramstoker") / "ui" / "app.js").read_text()
+    script = "\n".join(
+        [
+            "const document = { body: 'body' };",
+            "const seg = (fill) => ({ fill, dataset: {} });",
+            "let theme;",
+            "const getComputedStyle = (el) => el === 'body' ? theme : { backgroundColor: el.fill };",
+            _js_function(src, "function inkFor"),
+            "const out = [['rgb(251, 251, 249)', 'rgb(28, 31, 34)'], ['rgb(18, 20, 22)', 'rgb(230, 232, 234)']]",
+            "  .map(([backgroundColor, color]) => {",
+            "    theme = { backgroundColor, color };",
+            "    const segs = [seg('rgb(33, 79, 141)'), seg('rgb(208, 242, 255)')];",  # a dark fill, a light one
+            "    inkFor({ querySelectorAll: () => segs });",
+            "    return segs.map((s) => s.dataset.ink);",
+            "  });",
+            "console.log(JSON.stringify(out));",
+        ]
+    )
+    out = json.loads(subprocess.run(["node", "-e", script], capture_output=True, text=True, check=True).stdout)
+    assert out == [["bg", "text"], ["text", "bg"]]
+    css = (resources.files("vramstoker") / "ui" / "app.css").read_text()
+    assert not re.search(r"\.seg[^{]*\{[^}]*#[0-9a-fA-F]{3}", css)

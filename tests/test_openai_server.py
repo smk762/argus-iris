@@ -9,12 +9,12 @@ import httpx
 import pytest
 from argus_cortex.gpu_wire import LeaseRequest
 
-from argus_iris.broker.actions import ActionError, evict_resident
-from argus_iris.broker.adapters import build_adapter
-from argus_iris.broker.config import BrokerConfig, ServiceConfig
-from argus_iris.broker.policy import Policy
-from argus_iris.broker.state import Broker
-from argus_iris.models import GpuInfo, GpuProcess, NodeSnapshot, ResidentSource
+from vramstoker.broker.actions import ActionError, evict_resident
+from vramstoker.broker.adapters import build_adapter
+from vramstoker.broker.config import BrokerConfig, ServiceConfig
+from vramstoker.broker.policy import Policy
+from vramstoker.broker.state import Broker
+from vramstoker.models import GpuInfo, GpuProcess, NodeSnapshot, ResidentSource
 
 T0 = datetime(2026, 12, 20, tzinfo=UTC)
 ENGINES = ["vllm", "sglang"]
@@ -173,7 +173,7 @@ async def test_no_model_list_is_down_and_not_idle(adapter, reply):
 
 @pytest.mark.parametrize("adapter", ENGINES)
 async def test_freed_only_by_stopping_it_and_never_told_to_release(adapter, monkeypatch):
-    monkeypatch.setenv("IRIS_AGENT_TOKEN", "t")
+    monkeypatch.setenv("VRAMSTOKER_AGENT_TOKEN", "t")
     world = World()
     broker = await broker_for(world, adapter)
     (r,) = broker.nodes["gpu0"].residents
@@ -264,8 +264,8 @@ async def test_a_lease_goes_to_the_server_that_serves_its_model(adapter):
 
 @pytest.mark.parametrize(("sleep_level", "calls"), [(1, []), (None, ["http://agent:9110/containers/llm/stop"])])
 async def test_unload_after_does_not_stop_a_sleeping_vllm(sleep_level, calls, monkeypatch):
-    monkeypatch.setenv("IRIS_AGENT_TOKEN", "t")
-    monkeypatch.setattr("argus_iris.broker.actions.EVICT_POLL_S", 0.01)
+    monkeypatch.setenv("VRAMSTOKER_AGENT_TOKEN", "t")
+    monkeypatch.setattr("vramstoker.broker.actions.EVICT_POLL_S", 0.01)
     rule = {"match": {"resident": "gpu0/llm"}, "idle_kill": 60, "unload_after": 60, "enforce": True}
     world = World()
     world.sleep_level = sleep_level  # awake, it is idle-killed: the rule does reach it

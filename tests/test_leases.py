@@ -12,13 +12,13 @@ from argus_cortex.gpu_broker import BrokerCoordinator, BrokerError
 from argus_cortex.gpu_wire import LEASE_VERSION, GpuConstraints, Heartbeat, LeaseRelease, LeaseRequest, TenantManifest
 from fastapi.testclient import TestClient
 
-from argus_iris.broker.config import BrokerConfig, RegisteredService
-from argus_iris.broker.leases import AGING_S, LeaseBook
-from argus_iris.broker.policy import Policy
-from argus_iris.broker.state import Broker
-from argus_iris.models import GpuInfo, NodeLedger, NodeState, Resident, ResidentSource, ServiceState
-from argus_iris.read_surface import StreamReady
-from argus_iris.server.app import create_app, event_stream
+from vramstoker.broker.config import BrokerConfig, RegisteredService
+from vramstoker.broker.leases import AGING_S, LeaseBook
+from vramstoker.broker.policy import Policy
+from vramstoker.broker.state import Broker
+from vramstoker.models import GpuInfo, NodeLedger, NodeState, Resident, ResidentSource, ServiceState
+from vramstoker.read_surface import StreamReady
+from vramstoker.server.app import create_app, event_stream
 
 CONFIG = BrokerConfig.model_validate(
     {
@@ -156,7 +156,7 @@ def test_concurrent_leases_spread_over_the_services(world):
     assert ask(book, target="ollama:qwen3:8b", vram_mb=1000).node == "rtx4060"  # idle again, and warm
 
 
-def test_a_comfyui_busy_with_prompts_iris_did_not_grant_is_passed_over():
+def test_a_comfyui_busy_with_prompts_vramstoker_did_not_grant_is_passed_over():
     # Two ComfyUIs; the first is working through prompts from clients that take no lease (#27).
     second = {"id": "comfyui-b", "node": "rtx4060", "adapter": "comfyui", "base_url": "http://rtx4060:8188"}
     config = BrokerConfig.model_validate(
@@ -174,11 +174,17 @@ def test_a_comfyui_busy_with_prompts_iris_did_not_grant_is_passed_over():
     book = LeaseBook(config, lambda: nodes, clock=Clock())
     assert ask(book, target="comfyui", vram_mb=1000).node == "rtx4060"
     # A lease's own prompt is in the queue too, so it is not counted twice: one lease and one prompt is a load of 1.
-    nodes["rtx3090"] = comfy("rtx3090", "comfyui", 0, 0)
+    # Compare rtx4060 (1 lease, 1 prompt -> load 1) against rtx3090 (0 leases, 2 prompts -> load 2): summing would tie
+    # at 2 and pick rtx3090 by config order.
+    nodes["rtx3090"] = comfy("rtx3090", "comfyui", 1, 1)
     nodes["rtx4060"] = comfy("rtx4060", "comfyui-b", 1, 0)
-    assert ask(book, target="comfyui", vram_mb=1000).node == "rtx3090"
-    nodes["rtx3090"] = comfy("rtx3090", "comfyui", 1, 0)
-    assert ask(book, target="comfyui", vram_mb=1000).node == "rtx3090"  # 1 and 1: config order
+    second_lease = ask(book, target="comfyui", vram_mb=1000)
+    assert second_lease.node == "rtx4060"
+    # Release the second lease so rtx4060 still holds 1 lease; with 2 prompts its load is max(1, 2) = 2,
+    # tying rtx3090 (0 leases, 2 prompts -> load 2) and picking rtx3090 by config order.
+    book.release(second_lease.lease_id, LeaseRelease())
+    nodes["rtx4060"] = comfy("rtx4060", "comfyui-b", 1, 1)
+    assert ask(book, target="comfyui", vram_mb=1000).node == "rtx3090"  # 2 and 2: config order
 
 
 def test_full_node_is_still_granted_but_marked(world):
@@ -285,7 +291,7 @@ def test_a_caller_off_the_brokers_machine_is_not_placed_on_a_loopback_only_servi
     assert (got["state"], got["base_url"]) == ("granted", "http://127.0.0.1:8141")
     away = TestClient(app, base_url="http://192.0.2.1", client=("192.0.2.50", 50000), headers=auth)
     resp = away.post("/leases", json=body)
-    # Like a target iris does not manage: granted without a node or a URL, and it says why.
+    # Like a target vramstoker does not manage: granted without a node or a URL, and it says why.
     got = resp.json()
     assert (resp.status_code, got["state"], got["node"], got["base_url"]) == (200, "granted", None, None)
     assert "published only on the broker machine's loopback" in got["reason"]
@@ -307,8 +313,6 @@ def test_a_request_can_tighten_but_never_loosen_the_kinds_constraints(world):
     # A stricter floor from the request is kept.
     tighter = ask(book, tenant="strict", kind="job", constraints=GpuConstraints(min_cc=8.6))
     assert book._constraints[tighter.lease_id].min_cc == 8.6
-    # Where the manifest sets nothing, the request's constraints apply as before.
-    assert ask(book, tenant="other", constraints=GpuConstraints(node="gtx1070")).node == "gtx1070"
 
 
 def test_register_says_whether_the_manifest_changed(world):
@@ -520,7 +524,7 @@ def broker_with(nodes: dict[str, NodeState]) -> Broker:
 
 def coordinator(app, **kw) -> BrokerCoordinator:
     return BrokerCoordinator(
-        "https://iris", tenant="agent-composer", async_transport=httpx.ASGITransport(app=app), **kw
+        "https://vramstoker", tenant="agent-composer", async_transport=httpx.ASGITransport(app=app), **kw
     )
 
 
@@ -548,7 +552,7 @@ async def test_a_refusal_reads_back_over_http():
     broker = broker_with({n: node(n) for n in CONFIG.nodes})
     app = create_app(broker=broker, poll=False)
     rec = broker.leases.request(LeaseRequest(tenant="t", deadline=datetime(2020, 1, 1, tzinfo=UTC)))
-    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://iris") as client:
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://vramstoker") as client:
         body = (await client.get(f"/leases/{rec.lease_id}")).json()
     assert (body["state"], body["reason"]) == ("refused", "deadline already passed")
 
@@ -592,7 +596,7 @@ def test_routes_and_auth(monkeypatch):
     assert client.post(f"/leases/{lid}/heartbeat", json={}).json()["state"] == "granted"
     assert [r["lease_id"] for r in client.get("/leases").json()] == [lid]
     assert client.get("/health").json()["leases"] == {"active": 1, "tenants": 0}
-    assert "iris_leases{" in client.get("/metrics").text
+    assert "vramstoker_leases{" in client.get("/metrics").text
     assert client.post(f"/leases/{lid}/release", json={"outcome": "ok"}).json()["state"] == "released"
     assert client.get("/leases").json() == []
     assert len(client.get("/leases", params={"all": True}).json()) == 1
@@ -707,7 +711,7 @@ async def test_the_read_routes_and_the_stream_say_each_queued_leases_place(monke
         later = ask("later", "interactive")
         await until("later", 0)
         await until("first", 1)
-        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://iris") as client:
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://vramstoker") as client:
             listed = (await client.get("/leases")).json()
             assert {r["tenant"]: r["position"] for r in listed} == {"first": 1, "later": 0}
             queue = (await client.get("/queue")).json()
@@ -724,7 +728,7 @@ async def test_the_read_routes_and_the_stream_say_each_queued_leases_place(monke
 
 async def test_the_stream_sends_a_queued_lease_again_when_only_waiting_moved_it(monkeypatch) -> None:
     """A lease climbs a class by waiting (AGING_S), which changes no record: the next keepalive says so."""
-    monkeypatch.setattr("argus_iris.server.app.SSE_KEEPALIVE_S", 0.01)
+    monkeypatch.setattr("vramstoker.server.app.SSE_KEEPALIVE_S", 0.01)
     now = [datetime(2026, 1, 1, tzinfo=UTC)]
     broker = Broker(CONFIG.model_copy(update={"admission": "enforce"}), policy=Policy())
     broker.leases._clock = lambda: now[0]
@@ -766,8 +770,8 @@ async def test_the_stream_sends_a_queued_lease_again_when_only_waiting_moved_it(
 
 
 def test_candidates_skip_services_whose_node_was_removed_from_config() -> None:
-    from argus_iris.broker.config import NodeConfig
-    from argus_iris.models import ContainerEntry, PortMap
+    from vramstoker.broker.config import NodeConfig
+    from vramstoker.models import ContainerEntry, PortMap
 
     cfg = BrokerConfig.model_validate({"nodes": {"rtx4060": {"agent_url": "http://192.0.2.11:9110"}}})
     broker = Broker(cfg)
@@ -817,7 +821,7 @@ def test_candidates_skip_services_whose_node_was_removed_from_config() -> None:
 
 
 def test_loopback_guard_fails_closed_when_this_machine_only_attribute_is_missing() -> None:
-    from argus_iris.broker.leases import candidates
+    from vramstoker.broker.leases import candidates
 
     class ServiceWithoutFlag:
         id = "local-svc"

@@ -1,8 +1,114 @@
 # Changelog
 
-Notable changes to `argus-iris`. Versions come from git tags via `hatch-vcs`.
+Notable changes to `vramstoker`, which was `argus-iris` up to 0.7.0. Versions come from git tags via `hatch-vcs`.
+Entries up to 0.7.0 use the names of their time (`argus-iris`, `IRIS_*`, `iris.yaml`).
 
 ## [Unreleased]
+
+## [0.8.0] - 2026-12-26
+
+### Renamed: argus-iris is now vramstoker
+
+- The project, the package (`pip install vramstoker`), the command, the image (`ghcr.io/smk762/vramstoker`), the
+  config file (`vramstoker.yaml`), the environment variables (`VRAMSTOKER_*`), the metrics (`vramstoker_*`), the
+  managed-container label (`vramstoker.manage`), the zeroconf type (`_vramstoker._tcp`) and the container, volume and
+  path names (ADR-0033). The routes, the config format, the lease contract and the ports are unchanged.
+- **An install you do not touch keeps working.** Each release is also pushed as `ghcr.io/smk762/argus-iris`; in it
+  the `argus-iris` command still exists, `IRIS_*` variables are read as `VRAMSTOKER_*`, `argus.iris.manage` still opts
+  a container in, every metric is also served as `iris_*`, and the broker is advertised as `_argus-iris._tcp` too.
+  The broker and agent say at start which old names they were given. These will be removed in a later release,
+  announced here one release before.
+- **Running the installer again, or deploying with `scripts/deploy/`, moves a host over** and keeps its config, tokens
+  and registrations: the state volume is copied to the new compose project and the old containers are replaced.
+  **If you run the compose files from a checkout by hand, follow
+  [docs/upgrading-from-argus-iris.md](docs/upgrading-from-argus-iris.md) before `docker compose up`**: the compose
+  project and volume have new names, so starting it without those steps gives a second broker with no state.
+- `/health` still reports `"service": "argus-iris"`, which the Home Assistant integration checks.
+- No `argus_iris` import alias: the Python module is `vramstoker`. The `argus-iris` package on PyPI gets no further
+  releases.
+- The project page, the docs and the guided demo have new addresses (`dragonhound.dev/packages/vramstoker/`,
+  `docs.dragonhound.dev/packages/vramstoker/`, `vramstoker.dragonhound.dev`), and the README's picture shows the renamed
+  dashboard.
+- Set `VRAMSTOKER_LEGACY_METRICS=0` to stop serving the `iris_*` metric names once nothing reads them.
+
+### Added
+
+- **Test my system** (#318, ADR-0032): the dashboard's Benchmark tab and `vramstoker bench` time a fixed text workload
+  on an Ollama model you have already pulled, and report tokens per second, time to first token, load time, VRAM and
+  power. The benchmark takes a lease like any other caller, so it waits its turn and makes way for higher classes; it
+  downloads nothing, and the report stays on the broker (`GET /bench`, the last 10, until a restart). Starting one
+  needs the caller token and is refused on a report-only broker.
+- The agent reports each card's power draw: `gpu.power_w` on `/nodes` (read surface 1.2), `null` where the card or
+  driver has no sensor. The dashboard shows it per GPU. Agents older than 0.8.0 send none, so a benchmark on their
+  node has no power figure.
+
+### Changed
+
+- Every variable the broker, the agent and the command read is declared in one place, and `.env.example` at the
+  repository root lists them all (argus-cortex#409). No variable changes its name, and `IRIS_*` is still read.
+  `deploy/.env.example` stays the one to copy for the compose files.
+- **A `VRAMSTOKER_REPORT_ONLY` that is not a yes or a no (`1`/`true`/`yes`/`on`, `0`/`false`/`no`/`off`) stops the broker
+  from starting.** It was read as off, so a typo made a broker that acts.
+- A variable that is set but blank is unset everywhere: a blank `VRAMSTOKER_AGENT_POLL_S`, `VRAMSTOKER_AGENT_PORT` or other
+  agent number gives the default, where the agent used to stop with an error. Spaces around a value are dropped.
+- CI calls argus-ci v1.5.0 and runs the tests in four processes (`test-workers: 4`), so a PR waits less for them.
+- `docs/operating.md` names 0.7.0 as the first release that reads the agent token file in "The agent's token",
+  and the fleet-deploy steps point there instead of repeating a version of their own.
+- The standalone installer's LAN finish prints the next GPU machine's join command with the pairing token in
+  `VRAMSTOKER_AGENT_TOKEN`, not on `--token`, so the secret stays off argv. `--token` still works.
+- CI checks the branch rules: PRs into `dev`, and `main` following `dev` (`.github/workflows/branch-rules.yml`).
+
+### Fixed
+
+- A `registrations.json` of the wrong shape no longer stops the broker from starting. A bad row is skipped and logged;
+  a bad section is left out and the file is kept beside the new one. The file is also flushed to disk when saved.
+- **The config refuses `poll_s` and `agent_timeout_s` that are not above 0, and a `registration_ttl_s` over ten years
+  or `.inf`.** `poll_s: 0` polled without a pause, and `.inf` made every registration fail with a 500.
+- `scripts/deploy/deploy-agent.sh` no longer overrides settings kept in `deploy/.env` with empty ones, the container
+  allowlist among them. `deploy-broker.sh` ignores a token that is only whitespace instead of saving it.
+- One service with a health reply the broker cannot read no longer ends the service directory's round for the others.
+- When Docker fails while the agent reads a container's label, the answer is Docker's error, not "not on this agent's
+  allowlist".
+- `vramstoker agent --port` announces that port to the broker, not the one in `VRAMSTOKER_AGENT_PORT`.
+- The benchmark sends a failed heartbeat again, says why it stopped, and starts no further run once its lease has gone
+  unrenewed for its whole ttl.
+- The Octopus runbooks evict-resident, warm-service and restart-agent fail when no machine matches, instead of
+  succeeding without doing anything.
+- One service can no longer stop polling for every node. A port that is not one, a token no HTTP header can carry, a
+  newer `resident_version` or a deeply nested reply used to end the whole round, each time, and leave every node's
+  state stale. Now that service alone reads as down (a newer `resident_version` as up, off contract) and
+  `service_read_failed` is logged once. The service directory's round is held to the same.
+- Adding a service from the dashboard refuses a bad port and a token that is not printable ASCII.
+- `scripts/deploy/render-config.sh` removes the files it staged when it fails or the check refuses them. They stayed,
+  and `deploy-broker.sh` run after it by hand put the refused config live. It also stops on a missing config instead
+  of rendering an empty one.
+- A changed operator-service token takes effect at once. Polling kept sending the old one until something else about
+  the service changed.
+- An SGLang whose reply to `/release_memory_occupation` was lost is resumed before the next lease there. It was taken
+  for awake, so the lease was granted on a server with its memory released.
+- Enter in the token, service and GPU host dialogs saves. It pressed Cancel and dropped what was typed.
+- `vramstoker bench` finds the caller token in the file `ARGUS_ENV_FILE` names, as the broker does. On an install that
+  keeps its tokens in `broker.env` it sent none, and the broker refused it.
+- A container whose `stop_grace_period` is longer than the default is no longer reported as a failed stop or restart
+  while Docker is still stopping it. The agent waits for the container's own stop timeout, up to 2 minutes, and past
+  that says the stop may still complete. Update the agent and the broker for this.
+- A change in a card's power draw alone no longer sends a `node` event. Nearly every poll of every node sent one.
+- The dashboard re-reads `/nodes` every 10 seconds, so load, power, free RAM and "seen … ago" stay current on a quiet
+  node. They kept the figures of the last event.
+- A warm or evict stays busy on the dashboard until it ends, on the table, the card and the single-GPU view alike, and
+  its result shows on all of them. Any update in between made the button clickable again and lost the result, and the
+  card's button lost its icon.
+- Under Home Assistant, the Connect tab's service environment names the broker's own address instead of Home
+  Assistant's ingress URL, which no service can use.
+- The Benchmark tab keeps trying after a failed read. One failure stopped it, with its button stuck on "Running…".
+- "Add a service" and "Add a GPU host" refuse a name already added instead of replacing it. The two `PUT` routes answer
+  412 for one when sent `If-None-Match: *`; without it they add or change, as before.
+- The dashboard shows a node called `host`, `port`, `gpu` or any other name its own page used as an id.
+- The dashboard opened while the broker restarts recovers by itself: it asks again until the broker answers, where the
+  version, the mode and every control stayed missing until a reload.
+- The dashboard lists leases that are on no GPU, in a table of their own while there are any.
+- The Manage tab says when the broker cannot be reached instead of staying empty, and its checkboxes are no longer
+  stretched across the form.
 
 ## [0.7.0] - 2026-12-24
 

@@ -1,5 +1,5 @@
 # vLLM and SGLang started the way `evict_by: sleep` needs (docs/compatibility.md, "Sleep and wake"). An example to
-# copy from, and what the adapters were tried against. iris does not need this file.
+# copy from, and what the adapters were tried against. vramstoker does not need this file.
 #
 #   docker compose -f llm-servers.compose.yaml --profile vllm up -d
 #   SGLANG_ADMIN_API_KEY=$(openssl rand -hex 16) docker compose -f llm-servers.compose.yaml --profile sglang up -d
@@ -7,8 +7,11 @@
 # The images are large: about 36 GB (vLLM v0.35.0) and 60 GB (SGLang v1.0.1) on disk once unpacked.
 #
 # Both listen on 127.0.0.1 only. Keep it so for vLLM: sleep mode needs VLLM_SERVER_DEV_MODE=1, which turns on
-# development routes that no API key covers. A broker on this machine's host network (deploy/standalone/) reaches them
-# there; in iris.yaml:
+# development routes that no API key covers. Because any local user or host-network container can reach 127.0.0.1,
+# the vllm profile is safe only on a single-user host with no untrusted local processes or containers; on a shared
+# host, isolate it on a dedicated Docker network reachable only by the broker container instead of publishing to
+# loopback. A broker on this machine's host network (deploy/standalone/) reaches them
+# there; in vramstoker.yaml:
 #
 #   - { id: vllm, node: gpu0, adapter: vllm, base_url: "http://127.0.0.1:8000", container: vllm, evict_by: sleep }
 #   - { id: sglang, node: gpu0, adapter: sglang, base_url: "http://127.0.0.1:30000", container: sglang,
@@ -19,7 +22,9 @@
 
 x-gpu: &gpu
   restart: unless-stopped
-  ipc: host            # both servers share tensors between their processes through /dev/shm
+  # Both servers share tensors between their processes through /dev/shm, and Docker's 64 MB is too small for that.
+  # Their own IPC namespace with a larger one does it: `ipc: host` would open the host's shared memory to them.
+  shm_size: 8gb        # raise it if a server says it ran out of shared memory
   volumes:
     - hf-cache:/root/.cache/huggingface
   deploy:
@@ -52,7 +57,7 @@ services:
     container_name: sglang
     environment:
       HF_TOKEN: ${HF_TOKEN:-}
-      # The release and resume routes answer only to an admin key. Unset, the server runs and iris cannot sleep it.
+      # The release and resume routes answer only to an admin key. Unset, the server runs and vramstoker cannot sleep it.
       SGLANG_ADMIN_API_KEY: ${SGLANG_ADMIN_API_KEY:-}
     ports:
       - "127.0.0.1:${SGLANG_PORT:-30000}:30000"
@@ -66,7 +71,7 @@ services:
       - --mem-fraction-static=${LLM_GPU_FRACTION:-0.2}
       - --context-length=${LLM_CONTEXT:-8192}
       - --enable-memory-saver            # release and resume need it
-      - --enable-weights-cpu-backup      # without it a resume brings back empty weights; iris refuses to release
+      - --enable-weights-cpu-backup      # without it a resume brings back empty weights; vramstoker refuses to release
 
 volumes:
   hf-cache:

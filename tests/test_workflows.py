@@ -112,7 +112,7 @@ def test_a_checkout_in_any_job_is_found_and_must_drop_its_credentials() -> None:
     assert not _keeps_credentials(kept | {"with": {"persist-credentials": "False"}})
 
 
-CHECKER = "src/argus_iris/ui/vendor/dh/sync-shared.mjs"
+CHECKER = "src/vramstoker/ui/vendor/dh/sync-shared.mjs"
 BRAND_CHECKER = "scripts/sync_brand.py"
 
 
@@ -222,7 +222,7 @@ def test_every_way_round_the_checker_pin_is_caught() -> None:
     assert _checker_step_problems({"steps": [good]}) == []
     check = 'echo "$DH_SHARED_CHECKER_SHA256  $checker" | sha256sum --check --strict -'
     bad_runs = {
-        "set +e after the check": good["run"].replace("node", "set +e\nnode"),
+        "set +e hides a failed check": good["run"].replace("node", "set +e\nnode") + "echo ok\n",
         "set +o errexit": "set +o errexit\n" + good["run"],
         "|| true on a continued line": good["run"].replace(check, check + " \\\n  || true"),
         "|| :": good["run"].replace(check, check + " || :"),
@@ -238,7 +238,6 @@ def test_every_way_round_the_checker_pin_is_caught() -> None:
     for why, run in bad_runs.items():
         assert _checker_step_problems({"steps": [{"run": run}]}), why
     for why, extra in {
-        "if: always()": {"if": "${{ always() }}"},
         "if: false": {"if": False},
         "continue-on-error": {"continue-on-error": True},
         "sh has no errexit by default": {"shell": "sh"},

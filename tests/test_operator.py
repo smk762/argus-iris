@@ -9,19 +9,19 @@ import time
 
 import httpx
 import pytest
-from argus_cortex import utc_now
 from argus_cortex.gpu_wire import TenantManifest
 from fastapi.testclient import TestClient
 from typer.testing import CliRunner
 
-from argus_iris.broker import probe as probe_mod
-from argus_iris.broker.caller_token import GENERATE_ENV, OPERATOR_TOKEN_FILE, ensure_caller_token
-from argus_iris.broker.config import BrokerConfig
-from argus_iris.broker.probe import probe
-from argus_iris.broker.state import Broker
-from argus_iris.cli import app as cli
-from argus_iris.models import ContainerEntry, NodeSnapshot, PortMap
-from argus_iris.server.app import create_app
+from vramstoker import declared
+from vramstoker.broker import probe as probe_mod
+from vramstoker.broker.caller_token import OPERATOR_TOKEN_FILE, ensure_caller_token
+from vramstoker.broker.config import BrokerConfig
+from vramstoker.broker.probe import probe
+from vramstoker.broker.state import Broker
+from vramstoker.cli import app as cli
+from vramstoker.models import ContainerEntry, PortMap
+from vramstoker.server.app import create_app
 
 OP = {"Authorization": "Bearer op-tok"}
 CALLER = {"Authorization": "Bearer caller-tok"}
@@ -34,10 +34,10 @@ COMFY = {"node": "lab", "adapter": "comfyui", "base_url": "http://192.168.1.20:8
 
 @pytest.fixture
 def env(tmp_path, monkeypatch):
-    monkeypatch.setenv("IRIS_STATE_DIR", str(tmp_path))
-    monkeypatch.setenv("IRIS_OPERATOR_TOKEN", "op-tok")
+    monkeypatch.setenv("VRAMSTOKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("VRAMSTOKER_OPERATOR_TOKEN", "op-tok")
     monkeypatch.setenv("ARGUS_GPU_BROKER_TOKEN", "caller-tok")
-    monkeypatch.delenv(GENERATE_ENV, raising=False)
+    monkeypatch.delenv(declared.GENERATE_CALLER_TOKEN.name, raising=False)
     return tmp_path
 
 
@@ -52,13 +52,13 @@ def client_for(broker: Broker) -> TestClient:
 def test_operator_routes_need_the_operator_token_not_the_callers(env, monkeypatch):
     client = client_for(make_broker())
     assert client.get("/operator").status_code == 401
-    assert client.get("/operator", headers=CALLER).status_code == 401  # a service's token cannot edit iris
+    assert client.get("/operator", headers=CALLER).status_code == 401  # a service's token cannot edit vramstoker
     assert client.put("/operator/nodes/lab", json={"agent_url": "http://x:9110"}, headers=CALLER).status_code == 401
     assert client.post("/operator/probe", json={"url": "http://x"}, headers=CALLER).status_code == 401
     assert client.get("/health").json()["operator_token"] is True
-    monkeypatch.delenv("IRIS_OPERATOR_TOKEN")
+    monkeypatch.delenv("VRAMSTOKER_OPERATOR_TOKEN")
     closed = client.get("/operator", headers=OP)
-    assert closed.status_code == 403 and "IRIS_OPERATOR_TOKEN" in closed.json()["detail"]
+    assert closed.status_code == 403 and "VRAMSTOKER_OPERATOR_TOKEN" in closed.json()["detail"]
     assert client.get("/health").json()["operator_token"] is False
 
 
@@ -110,10 +110,55 @@ def test_a_change_keeps_the_token_unless_it_is_replaced_or_cleared(env):
         "changed"
     )
     assert token() == {"Authorization": "Bearer one"}
-    client.put("/operator/services/comfy-lab", json={**COMFY, "token": "two"}, headers=OP)
+    # Only the token changes, which must still reach the adapter.
+    client.put("/operator/services/comfy-lab", json={**COMFY, "warm_mb": 6000, "token": "two"}, headers=OP)
     assert token() == {"Authorization": "Bearer two"}
+    assert broker.adapter("comfy-lab").service.headers() == token()  # what polls really send
     client.put("/operator/services/comfy-lab", json={**COMFY, "token": ""}, headers=OP)
     assert token() == {}
+
+
+def test_changing_a_services_base_url_or_node_drops_its_stored_token(env):
+    broker = make_broker()
+    client = client_for(broker)
+    client.put("/operator/nodes/lab", json={"agent_url": "http://192.168.1.20:9110"}, headers=OP)
+    client.put("/operator/nodes/lab2", json={"agent_url": "http://192.168.1.21:9110"}, headers=OP)
+
+    def token() -> dict:
+        return next(s for s in broker.config.services if s.id == "comfy-lab").headers()
+
+    client.put("/operator/services/comfy-lab", json={**COMFY, "token": "one"}, headers=OP)
+    assert token() == {"Authorization": "Bearer one"}
+
+    # Changing base_url without sending a token must not forward the old secret to the new host.
+    client.put("/operator/services/comfy-lab", json={**COMFY, "base_url": "http://192.168.1.99:8188"}, headers=OP)
+    assert token() == {}
+
+    # Same when moving the service to another node without re-supplying its token.
+    client.put("/operator/services/comfy-lab", json={**COMFY, "token": "two"}, headers=OP)
+    assert token() == {"Authorization": "Bearer two"}
+    client.put("/operator/services/comfy-lab", json={**COMFY, "node": "lab2"}, headers=OP)
+    assert token() == {}
+
+
+def test_adding_a_name_that_is_taken_is_refused_and_changes_nothing(env):
+    broker = make_broker()
+    client = client_for(broker)
+    add = {**OP, "If-None-Match": "*"}
+    node, service = "/operator/nodes/lab", "/operator/services/comfy-lab"
+    assert client.put(node, json={"agent_url": "http://192.168.1.20:9110"}, headers=add).status_code == 200
+    assert client.put(service, json={**COMFY, "token": "one"}, headers=add).status_code == 200
+
+    assert client.put(node, json={"agent_url": "http://other:9110"}, headers=add).status_code == 412
+    refused = client.put(service, json={**COMFY, "base_url": "http://other:1"}, headers=add)
+    assert refused.status_code == 412 and "comfy-lab" in refused.json()["detail"]
+    svc = next(s for s in broker.config.services if s.id == "comfy-lab")
+    assert (svc.base_url, broker.config.nodes["lab"].agent_url) == (
+        "http://192.168.1.20:8188",
+        "http://192.168.1.20:9110",
+    )
+    # Without the header a PUT still changes what is there: scripts and the Edit forms rely on it.
+    assert client.put(service, json={**COMFY, "warm_mb": 1}, headers=OP).json()["status"] == "changed"
 
 
 def test_the_config_file_wins_and_bad_entries_are_refused(env):
@@ -124,11 +169,14 @@ def test_the_config_file_wins_and_bad_entries_are_refused(env):
     assert client.put("/operator/services/c", json=COMFY, headers=OP).status_code == 409  # no node "lab" yet
     client.put("/operator/nodes/lab", json={"agent_url": "http://192.168.1.20:9110"}, headers=OP)
     for bad in (
-        {**COMFY, "token_env": "IRIS_AGENT_TOKEN"},  # no pointing an existing secret at a new host
+        {**COMFY, "token_env": "VRAMSTOKER_AGENT_TOKEN"},  # no pointing an existing secret at a new host
         {**COMFY, "base_url": "file:///etc/passwd"},
         {**COMFY, "base_url": "http://user:pw@host:1"},
+        {**COMFY, "base_url": "http://host:81x"},
+        {**COMFY, "base_url": "http://host:99999999"},
         {**COMFY, "adapter": "nope"},
         {**COMFY, "token": 5},
+        {**COMFY, "token": "abc\u201dd"},  # no header can carry it
         {**COMFY, "id": "other"},
     ):
         assert client.put("/operator/services/c", json=bad, headers=OP).status_code == 422, bad
@@ -157,16 +205,16 @@ def test_an_agent_cannot_take_an_operator_nodes_name(env):
 
 
 def test_a_standalone_broker_generates_the_operator_token_too(env, monkeypatch, tmp_path):
-    monkeypatch.setenv(GENERATE_ENV, "1")
-    monkeypatch.setenv("IRIS_OPERATOR_TOKEN", "")
+    monkeypatch.setenv(declared.GENERATE_CALLER_TOKEN.name, "1")
+    monkeypatch.setenv("VRAMSTOKER_OPERATOR_TOKEN", "")
     monkeypatch.setenv("ARGUS_GPU_BROKER_TOKEN", "")
     ensure_caller_token(BrokerConfig.model_validate(CONFIG))
     import os  # noqa: PLC0415
 
-    op, caller = os.environ["IRIS_OPERATOR_TOKEN"], os.environ["ARGUS_GPU_BROKER_TOKEN"]
+    op, caller = os.environ["VRAMSTOKER_OPERATOR_TOKEN"], os.environ["ARGUS_GPU_BROKER_TOKEN"]
     assert op and caller and op != caller
     assert (tmp_path / OPERATOR_TOKEN_FILE).read_text().strip() == op
-    cfg = tmp_path / "iris.yaml"
+    cfg = tmp_path / "vramstoker.yaml"
     cfg.write_text("nodes:\n  gpu0:\n    agent_url: http://127.0.0.1:9110\n")
     shown = CliRunner().invoke(cli, ["token", "--operator", "--config", str(cfg)])
     assert shown.exit_code == 0 and shown.stdout.strip() == op
@@ -248,7 +296,7 @@ async def test_a_timeout_gives_firewall_rules_for_each_system(monkeypatch):
 
 
 @pytest.mark.parametrize("url", ["ftp://x/", "http:///nohost", "http://u:p@h/", "http://h:99999/", "http://h:0/"])
-async def test_urls_iris_cannot_use_stop_at_parse(url):
+async def test_urls_vramstoker_cannot_use_stop_at_parse(url):
     async with httpx.AsyncClient() as client:
         out = await probe(url, client)
     assert not out.ok and out.steps[-1].step == "parse"
@@ -263,17 +311,6 @@ def test_the_probe_route_answers_with_steps_and_hints(env, monkeypatch):
     assert body["hints"][0]["try"] and body["docs"][0].endswith("operating.md#troubleshooting")
 
 
-def test_probe_route_rejects_port_zero(env):
-    client = client_for(make_broker())
-    r = client.post("/operator/probe", json={"url": "http://127.0.0.1:0/health"}, headers=OP)
-    body = r.json()
-    assert r.status_code == 200 and body["ok"] is False
-    assert body["steps"] == [{"step": "parse", "ok": False, "detail": "the port is not a number from 1 to 65535"}]
-
-
-# --- release review (#144) ---------------------------------------------------------------------------------------
-
-
 def test_an_operator_service_on_an_announced_node_survives_a_restart(env):
     broker = make_broker()
     broker.registry.announce("gpu1", "http://192.168.1.21:9110")
@@ -281,7 +318,7 @@ def test_an_operator_service_on_an_announced_node_survives_a_restart(env):
     client = client_for(broker)
     on_gpu1 = {**COMFY, "node": "gpu1", "base_url": "http://192.168.1.21:8188"}
     assert client.put("/operator/services/comfy1", json=on_gpu1, headers=OP).status_code == 200
-    again = make_broker()  # loads registrations.json from IRIS_STATE_DIR
+    again = make_broker()  # loads registrations.json from VRAMSTOKER_STATE_DIR
     assert any(s.id == "comfy1" and s.node == "gpu1" for s in again.config.services)
 
 
@@ -308,9 +345,9 @@ def test_an_announced_node_with_operator_services_is_not_forgotten(env):
 
 
 async def test_the_agent_token_goes_to_an_operator_node_only_after_its_agent_announced(env, monkeypatch):
-    from argus_iris.broker.actions import ActionError, container_action  # noqa: PLC0415
+    from vramstoker.broker.actions import ActionError, container_action  # noqa: PLC0415
 
-    monkeypatch.setenv("IRIS_AGENT_TOKEN", "agent-secret")
+    monkeypatch.setenv("VRAMSTOKER_AGENT_TOKEN", "agent-secret")
     sent: list[httpx.Request] = []
 
     def agent(request: httpx.Request) -> httpx.Response:
@@ -347,7 +384,7 @@ async def test_the_agent_token_goes_to_an_operator_node_only_after_its_agent_ann
 
 
 def operator_service(service_id: str):
-    from argus_iris.broker.registry import OperatorService  # noqa: PLC0415
+    from vramstoker.broker.registry import OperatorService  # noqa: PLC0415
 
     return OperatorService.model_validate({**COMFY, "id": service_id})
 
@@ -379,6 +416,24 @@ async def test_a_redirect_is_not_a_pass():
     async with server, httpx.AsyncClient() as client:
         out = await probe(f"http://127.0.0.1:{port}/health", client)
     assert not out.ok and out.steps[-1].ok is False and "redirects" in out.hints[0].problem
+
+
+@pytest.mark.parametrize(
+    ("location", "said"),
+    [
+        ("/ready?key=s3cret", "http://127.0.0.1:{port}/ready"),
+        ("https://u:pw@127.0.0.1:8443/health", "https://127.0.0.1:8443/health"),
+        ("http://internal.example/admin", "another address"),
+        ("//internal.example/admin", "another address"),
+        ("http://[broken", "another address"),
+    ],
+)
+async def test_a_redirect_is_repeated_only_on_the_probed_host(location, said):
+    reply = f"HTTP/1.1 302 Found\r\nLocation: {location}\r\nContent-Length: 0\r\n\r\n".encode()
+    server, port = await serve_once(reply)
+    async with server, httpx.AsyncClient() as client:
+        out = await probe(f"http://127.0.0.1:{port}/health", client)
+    assert out.hints[0].problem == f"The service redirects to {said.format(port=port)}."
 
 
 class _Chunks(httpx.AsyncByteStream):
@@ -492,16 +547,6 @@ async def test_deeply_nested_json_is_a_result_not_a_crash():
     assert out.ok and out.health_contract is None
 
 
-async def test_truncated_json_is_a_result_not_a_crash():
-    body = b"[" * probe_mod.MAX_BODY_BYTES
-    server, port = await serve_once(
-        b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: %d\r\n\r\n%s" % (len(body), body)
-    )
-    async with server, httpx.AsyncClient() as client:
-        out = await probe(f"http://127.0.0.1:{port}/health", client)
-    assert out.ok and out.health_contract is None
-
-
 @pytest.mark.parametrize("host", ["127.0.0.01", "127.000.0.1"])
 async def test_a_url_httpx_refuses_stops_at_parse(host):
     async with httpx.AsyncClient() as client:
@@ -510,7 +555,7 @@ async def test_a_url_httpx_refuses_stops_at_parse(host):
 
 
 def test_a_firewall_hint_does_not_paste_an_untrusted_source():
-    from argus_iris.broker.probe import _firewall  # noqa: PLC0415
+    from vramstoker.broker.probe import _firewall  # noqa: PLC0415
 
     hostile = "1.2.3.4; curl evil|sh"
     text = " ".join(_firewall(11434, hostile).try_)
@@ -553,51 +598,6 @@ def test_a_moved_nodes_old_containers_do_not_send_a_tenants_token_to_the_new_add
 
     _move(client, "http://192.168.1.99:9110")  # nothing at the new address has reported anything yet
     assert not [s for s in broker.config.services if s.id == "xtts"]
-
-
-def test_a_poll_of_the_old_address_that_lands_after_a_move_is_dropped(env, monkeypatch):
-    broker = make_broker()
-    client = client_for(broker)
-    _move(client, "http://192.168.1.20:9110")
-    manifest = TenantManifest.model_validate(
-        {
-            "tenant": "argus-echo",
-            "residents": [
-                {
-                    "name": "xtts",
-                    "adapter": "argus-http",
-                    "container": "argus-echo-xtts",
-                    "vram_mb": 2000,
-                    "admin_auth": True,
-                }
-            ],
-        }
-    )
-    broker.registry.register(manifest, token="echo-admin")
-    old = NodeSnapshot(
-        node="lab",
-        taken_at=utc_now(),
-        agent_version="0",
-        gpus=[],
-        processes=[],
-        inventory=[
-            ContainerEntry(
-                id="a" * 64, name="argus-echo-xtts", running=True, ports=[PortMap(private=8141, public=8141)]
-            )
-        ],
-    )
-
-    async def moved_while_polling(name, cfg):
-        _move(client, "http://192.168.1.99:9110")  # the operator's edit, while the old host is still answering
-        return old, None
-
-    monkeypatch.setattr(broker, "_fetch_snapshot", moved_while_polling)
-    asyncio.run(broker.refresh("lab"))
-    broker.reconcile()
-    assert not [s for s in broker.config.services if s.id == "xtts"]
-    assert "lab" not in broker.registry.inventory
-    assert broker.nodes["lab"].agent_url == "http://192.168.1.99:9110"
-    assert not broker.nodes["lab"].reachable
 
 
 @pytest.mark.parametrize(

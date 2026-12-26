@@ -5,7 +5,7 @@ environment_scope = "Specified"
 environments = ["production"]
 
 connectivity_policy {
-    allow_deployments_to_no_targets = true
+    allow_deployments_to_no_targets = false
 }
 
 process {

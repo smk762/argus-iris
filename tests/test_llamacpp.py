@@ -10,13 +10,13 @@ import httpx
 import pytest
 from argus_cortex.gpu_wire import LeaseRequest
 
-from argus_iris.broker.actions import ActionError, evict_resident
-from argus_iris.broker.adapters import build_adapter
-from argus_iris.broker.config import BrokerConfig, ServiceConfig
-from argus_iris.broker.policy import Policy
-from argus_iris.broker.resident_facts import no_unload
-from argus_iris.broker.state import Broker
-from argus_iris.models import GpuInfo, GpuProcess, NodeSnapshot, ResidentSource
+from vramstoker.broker.actions import ActionError, evict_resident
+from vramstoker.broker.adapters import build_adapter
+from vramstoker.broker.config import BrokerConfig, ServiceConfig
+from vramstoker.broker.policy import Policy
+from vramstoker.broker.resident_facts import no_unload
+from vramstoker.broker.state import Broker
+from vramstoker.models import GpuInfo, GpuProcess, NodeSnapshot, ResidentSource
 
 T0 = datetime(2026, 12, 20, tzinfo=UTC)
 NOT_SUPPORTED = {"error": {"code": 501, "message": "Start it with `--metrics`", "type": "not_supported_error"}}
@@ -249,7 +249,7 @@ async def test_a_model_gone_since_the_poll_is_not_a_failure():
 
 
 async def test_a_single_model_server_is_freed_only_by_stopping_it(monkeypatch):
-    monkeypatch.setenv("IRIS_AGENT_TOKEN", "t")
+    monkeypatch.setenv("VRAMSTOKER_AGENT_TOKEN", "t")
     world = World(router=False)
     broker = await broker_for(world)
     with pytest.raises(ActionError, match="not a llama.cpp router") as err:
@@ -264,7 +264,9 @@ async def test_a_single_model_server_is_freed_only_by_stopping_it(monkeypatch):
     assert (result.action, result.confirmed) == ("stop", True)
 
 
-@pytest.mark.parametrize(("router", "note"), [(False, "due, but iris has no adapter for it"), (True, "idle-kill due")])
+@pytest.mark.parametrize(
+    ("router", "note"), [(False, "due, but vramstoker has no adapter for it"), (True, "idle-kill due")]
+)
 async def test_idle_kill_reports_before_it_acts(router, note):
     policy = Policy.model_validate({"residents": [{"match": {"resident": "gpu0/llama"}, "idle_kill": 60}]})
     world = World(router=router)
@@ -276,7 +278,7 @@ async def test_idle_kill_reports_before_it_acts(router, note):
 
 
 async def test_a_server_that_stops_answering_is_not_idle(monkeypatch):
-    monkeypatch.setenv("IRIS_AGENT_TOKEN", "t")
+    monkeypatch.setenv("VRAMSTOKER_AGENT_TOKEN", "t")
     world = World(router=False)
     handler = world.handler
 

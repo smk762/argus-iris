@@ -53,9 +53,9 @@ def test_a_missing_flag_is_not_accepted_as_a_substring():
     assert not flags._flags_are_arguments(hidden, "-v")
     assert flags.shlex.split(hidden)[:2] != ["run", "-d"]
 
-    sample = '    "-e IRIS_AGENT_NODE=$node",\n'
-    assert flags._PAIR_FLAGS.findall(sample) == ["-e IRIS_AGENT_NODE=$node"]
-    assert flags._PAIR_FLAGS.findall((flags.ROOT / "src/argus_iris/ui/pair.js").read_text())
+    sample = '    "-e VRAMSTOKER_AGENT_NODE=$node",\n'
+    assert flags._PAIR_FLAGS.findall(sample) == ["-e VRAMSTOKER_AGENT_NODE=$node"]
+    assert flags._PAIR_FLAGS.findall((flags.ROOT / "src/vramstoker/ui/pair.js").read_text())
 
 
 def test_dashboard_test_body_exact_extraction(monkeypatch, tmp_path):

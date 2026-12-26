@@ -9,13 +9,13 @@ import httpx
 import pytest
 from argus_cortex.gpu_wire import LeaseRequest
 
-from argus_iris.broker import actions
-from argus_iris.broker.actions import ActionError, evict_resident
-from argus_iris.broker.config import BrokerConfig
-from argus_iris.broker.leases import LeaseBook
-from argus_iris.broker.policy import Policy
-from argus_iris.broker.state import Broker
-from argus_iris.models import GpuInfo, GpuProcess, NodeLedger, NodeSnapshot, NodeState, Resident, ResidentSource
+from vramstoker.broker import actions
+from vramstoker.broker.actions import ActionError, evict_resident
+from vramstoker.broker.config import BrokerConfig
+from vramstoker.broker.leases import LeaseBook
+from vramstoker.broker.policy import Policy
+from vramstoker.broker.state import Broker
+from vramstoker.models import GpuInfo, GpuProcess, NodeLedger, NodeSnapshot, NodeState, Resident, ResidentSource
 
 T0 = datetime(2026, 11, 20, tzinfo=UTC)
 IMMICH = {
@@ -124,7 +124,7 @@ async def test_evict_is_refused_without_evict_by():
 
 
 async def test_evict_by_stop_stops_the_container_and_confirms_on_nvml(monkeypatch):
-    monkeypatch.setenv("IRIS_AGENT_TOKEN", "t")
+    monkeypatch.setenv("VRAMSTOKER_AGENT_TOKEN", "t")
     world, broker = await broker_for(cfg(evict_by="stop"))
     with pytest.raises(ActionError) as err:
         await evict_resident(broker, "rtx4060/immich-ml", mode="evict")  # no CPU stage
@@ -134,6 +134,23 @@ async def test_evict_by_stop_stops_the_container_and_confirms_on_nvml(monkeypatc
     assert world.calls == ["http://rtx4060:9110/containers/immich_machine_learning/stop"]
     assert (result.action, result.confirmed, result.before_mb, result.after_mb) == ("stop", True, 380, 0)
     assert broker.stopped == {}  # a manual stop is not warmed again by residency
+
+
+async def test_a_stop_the_agent_is_still_waiting_for_is_not_called_unreachable(monkeypatch):
+    monkeypatch.setenv("VRAMSTOKER_AGENT_TOKEN", "t")
+    world, broker = await broker_for(cfg(evict_by="stop"))
+    waited = []
+
+    def agent(request: httpx.Request) -> httpx.Response:
+        if request.method != "POST":
+            return world.handler(request)
+        waited.append(request.extensions["timeout"]["read"])
+        raise httpx.ReadTimeout("", request=request)
+
+    monkeypatch.setattr(broker, "_client", httpx.AsyncClient(transport=httpx.MockTransport(agent)))
+    with pytest.raises(ActionError, match="the stop of immich_machine_learning may still complete"):
+        await evict_resident(broker, "rtx4060/immich-ml")
+    assert waited == [170.0]
 
 
 async def test_residency_view_says_what_admission_would_do():
@@ -149,7 +166,7 @@ async def test_residency_view_says_what_admission_would_do():
     assert (await view(report, evict_by="stop")).note == "would stop for a lease"
     assert (await view(ENFORCED, evict_by="stop")).note == "stopped when a lease needs the room"
     killing = Policy.model_validate({"residents": [{"match": {"resident": "rtx4060/immich-ml"}, "idle_kill": 60}]})
-    assert (await view(killing)).note == "due, but iris has no adapter for it"
+    assert (await view(killing)).note == "due, but vramstoker has no adapter for it"
     assert (await view(killing, evict_by="stop")).next == "evict"
 
 
@@ -185,7 +202,7 @@ def book_for(config: BrokerConfig, policy: Policy) -> tuple[LeaseBook, list]:
     [
         ({"evict_by": "stop"}, ENFORCED, True),
         ({"evict_by": "stop"}, Policy(), False),  # observe first: no enforced rule, no stop
-        ({}, ENFORCED, False),  # no evict_by: iris cannot free it
+        ({}, ENFORCED, False),  # no evict_by: vramstoker cannot free it
     ],
 )
 def test_admission_stops_it_only_when_allowed(svc, policy, stops):
@@ -199,7 +216,7 @@ def test_admission_stops_it_only_when_allowed(svc, policy, stops):
 
 
 async def test_admission_stop_is_warmed_again_once_no_lease_is_active(monkeypatch):
-    monkeypatch.setenv("IRIS_AGENT_TOKEN", "t")
+    monkeypatch.setenv("VRAMSTOKER_AGENT_TOKEN", "t")
     monkeypatch.setattr(actions, "WARM_POLL_S", 0.01)
     world, broker = await broker_for(cfg(evict_by="stop"), ENFORCED)
 

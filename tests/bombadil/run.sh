@@ -32,7 +32,6 @@ trap cleanup EXIT
 run() {
   local mode="$1" ready url status=0
   ready="$(mktemp)"
-  rm -f "$ready"
   "$python" serve.py --mode "$mode" --ready-file "$ready" >"$here/out/$mode.server.log" 2>&1 &
   server=$!
   for _ in $(seq 1 150); do [[ -s "$ready" ]] && break; sleep 0.1; done
@@ -41,7 +40,7 @@ run() {
   echo "== $mode: $url ($time_limit)"
   # shellcheck disable=SC2086 # BOMBADIL_ARGS is a list of flags
   "$bombadil" browser test --headless --exit-on-violation --time-limit "$time_limit" \
-    --output-path "$here/out/$mode" --output-path-overwrite --cookie "iris-fixture=$mode" ${BOMBADIL_ARGS:-} \
+    --output-path "$here/out/$mode" --output-path-overwrite --cookie "vramstoker-fixture=$mode" ${BOMBADIL_ARGS:-} \
     "$url" dashboard.spec.ts || status=$?
   kill "$server" 2>/dev/null || true
   wait "$server" 2>/dev/null || true

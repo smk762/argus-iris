@@ -8,8 +8,8 @@ from argus_cortex.gpu_wire import LeaseRelease, LeaseRequest
 from test_evict import SINGGUARD
 from test_policy import make, view
 
-from argus_iris.broker import residency
-from argus_iris.broker.policy import Policy
+from vramstoker.broker import residency
+from vramstoker.broker.policy import Policy
 
 RID = f"rtx4060/ollama/{SINGGUARD}"
 PIN = {"match": {"ollama": "hf.co/inclusionAI/SingGuard-*"}, "keepalive": "always", "enforce": True}
@@ -30,7 +30,7 @@ async def pinned(rule: dict = PIN):
 
 
 def drop(rtx4060) -> None:
-    """Something other than iris unloads SingGuard (a manual unload, a spill test, a restart)."""
+    """Something other than vramstoker unloads SingGuard (a manual unload, a spill test, a restart)."""
     rtx4060.ollama_models.remove(SINGGUARD)
     rtx4060.context.pop(SINGGUARD)
     rtx4060.vram["ollama"] = 300
@@ -151,3 +151,119 @@ async def test_a_pinned_argus_http_resident_left_unloaded_is_warmed():
     assert rtx4060.calls == ["POST http://rtx4060:9150/r/xtts/admin/wake"]
     await broker.poll_once()
     assert view(broker, "rtx4060/xtts").note == "pinned (restored)"
+
+
+async def test_restore_uses_post_await_clock_and_clears_missed(monkeypatch):
+    from datetime import UTC, datetime
+
+    from vramstoker.broker import actions
+
+    rtx4060, broker = await pinned()
+    drop(rtx4060)
+    await gone(broker)
+
+    t = datetime(2026, 12, 25, 12, 0, tzinfo=UTC)
+    broker.residency._clock = lambda: t
+
+    async def slow_keep_alive(*args, **kwargs):
+        nonlocal t
+        t = t + timedelta(seconds=residency.RESTORE_STAY_S + 30)
+
+    monkeypatch.setattr(actions, "set_keep_alive", slow_keep_alive)
+    await broker.residency.step()
+    memo = broker.residency.pins[RID]
+    assert memo.missed == 0
+    assert memo.restored_at == t
+    assert memo.next_try is None
+
+    # Failure path: backoff is anchored to the post-await clock too.
+    memo.missed = residency.RESTORE_AFTER_POLLS
+
+    async def slow_fail(*args, **kwargs):
+        nonlocal t
+        t = t + timedelta(seconds=residency.COOLDOWN_S + 30)
+        raise actions.ActionError("boom")
+
+    monkeypatch.setattr(actions, "set_keep_alive", slow_fail)
+    await broker.residency.step()
+    assert memo.fails == 1
+    assert memo.next_try == t + broker.residency._backoff(1)
+
+
+async def test_restore_and_rewarm_skip_unapproved_service():
+    from vramstoker.broker.config import RegisteredService
+
+    rule = {"match": {"resident": "rtx4060/xtts"}, "keepalive": "always", "enforce": True}
+    rtx4060, broker = await make([rule])
+    svc = next(s for s in broker.config.services if s.id == "xtts")
+    svc.warm_path = "/admin/wake"
+    rtx4060.vram["whisper"] = 0
+    await broker.poll_once()
+    assert "rtx4060/xtts" in broker.residency.pins
+
+    rtx4060.state["xtts"], rtx4060.vram["xtts"] = "unloaded", 140
+    await gone(broker)
+    pending_svc = RegisteredService(
+        id=svc.id,
+        node=svc.node,
+        adapter=svc.adapter,
+        base_url=svc.base_url,
+        container=svc.container,
+        warm_path=svc.warm_path,
+        tenant="t",
+        resident="xtts",
+        approved=False,
+    )
+    broker.config.services = [pending_svc if s.id == "xtts" else s for s in broker.config.services]
+    broker.stopped["xtts"] = 100
+    await broker.residency.step()
+    assert rtx4060.calls == []
+    assert broker.residency.actions[("rtx4060", "restore", "ok")] == 0
+    assert broker.residency.actions[("rtx4060", "restore", "failed")] == 0
+    assert broker.residency.actions[("rtx4060", "rewarm", "ok")] == 0
+    assert broker.residency.actions[("rtx4060", "rewarm", "failed")] == 0
+    assert broker.residency.pins["rtx4060/xtts"].fails == 0
+
+
+async def test_shared_container_restart_refuses_while_unloaded_pin_exists():
+    from vramstoker.models import ResidentPolicy
+
+    rtx4060, broker = await pinned()
+    svc = next(s for s in broker.config.services if s.id == "ollama")
+    drop(rtx4060)
+    await gone(broker)
+    assert RID in broker.residency.pins
+
+    # A sibling resident on the same Ollama container wants a restart.
+    other = broker.residents()[0].model_copy(
+        update={
+            "id": "rtx4060/ollama/other:latest",
+            "model": "other:latest",
+            "policy": ResidentPolicy(rule=0, pinned=False, enforce=True, next="restart", note="residual"),
+        }
+    )
+    assert broker.residency._restart_shared(other, svc.container) is True
+
+
+async def test_idle_kill_evict_skips_when_lease_starts_after_poll(monkeypatch):
+    from vramstoker.broker import actions
+    from vramstoker.models import ResidentPolicy
+
+    rtx4060, broker = await pinned()
+    target = next(r for r in broker.residents() if r.id == RID)
+    target.policy = ResidentPolicy(rule=0, pinned=False, enforce=True, next="evict", note="idle")
+
+    evicted: list[str] = []
+
+    async def fake_evict(_broker, rid, **kwargs):
+        evicted.append(rid)
+        raise AssertionError("should not evict while leased")
+
+    async def fake_refresh(_node):
+        return None
+
+    monkeypatch.setattr(actions, "evict_resident", fake_evict)
+    monkeypatch.setattr(broker, "refresh", fake_refresh)
+    monkeypatch.setattr(broker.leases, "in_use", lambda r: r.id == RID)
+    await broker.residency.step()
+    assert evicted == []

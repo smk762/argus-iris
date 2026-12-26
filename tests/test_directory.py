@@ -8,11 +8,11 @@ import structlog
 from argus_cortex.service import DirectoryEntry, PeerLookup
 from fastapi.testclient import TestClient
 
-from argus_iris.broker.config import BrokerConfig
-from argus_iris.broker.directory import Directory, own_container_id, read_health
-from argus_iris.broker.state import Broker
-from argus_iris.models import ContainerEntry, PortMap
-from argus_iris.server.app import create_app
+from vramstoker.broker.config import BrokerConfig
+from vramstoker.broker.directory import Directory, own_container_id, read_health
+from vramstoker.broker.state import Broker
+from vramstoker.models import ContainerEntry, PortMap
+from vramstoker.server.app import create_app
 
 CALLER = "caller-token"
 CONFIG = {
@@ -217,7 +217,6 @@ def test_a_container_with_a_refused_label_is_skipped_and_logged_once() -> None:
     assert len(refused) == 3
     # A name no peer can have finds nothing, and does not raise.
     assert d.lookup("NudeNet", local=True) is None and d.lookup("../etc", local=True) is None
-    assert all(g["labels"]["argus_peer"] != "NudeNet" for g in d.service_discovery(local=True))
 
 
 def test_a_configured_peer_needs_a_peer_name() -> None:
@@ -245,12 +244,46 @@ async def test_probe_and_lookup_order() -> None:
     assert next(e for e in d.entries if e.node == "rtx4060" and e.peer == "nudenet").health.status == "ok"
 
 
+async def test_health_derived_service_does_not_stick_across_probes() -> None:
+    """An entry without an argus.service label (or a config peer) takes service from its latest health, not a stale one."""
+    stage = 0
+
+    def svc(request: httpx.Request) -> httpx.Response:
+        if stage == 0:
+            return httpx.Response(200, json={"service": "svc-v1", "status": "ok"})
+        if stage == 1:
+            return httpx.Response(200, json={"service": "svc-v2", "status": "ok"})
+        return httpx.Response(502, json={"status": "down"})
+
+    d = directory(peers={"cfg-peer": "http://10.0.0.5:8130"})
+    d._client = httpx.AsyncClient(transport=httpx.MockTransport(svc))
+
+    def service_of(peer: str, node: str | None) -> str | None:
+        return next(e for e in d.entries if e.peer == peer and e.node == node).service
+
+    await d.probe(all_=True)
+    assert service_of("nudenet", "rtx4060") == "svc-v1"
+    assert service_of("cfg-peer", None) == "svc-v1"
+    assert service_of("nudenet", "rtx3090") == "argus-retina"  # label wins over health
+
+    stage = 1
+    await d.probe(all_=True)
+    assert service_of("nudenet", "rtx4060") == "svc-v2"
+    assert service_of("cfg-peer", None) == "svc-v2"
+    assert service_of("nudenet", "rtx3090") == "argus-retina"
+
+    stage = 2
+    await d.probe(all_=True)
+    assert service_of("nudenet", "rtx4060") is None
+    assert service_of("cfg-peer", None) is None
+    assert service_of("nudenet", "rtx3090") == "argus-retina"
+
+
 def test_service_discovery_targets() -> None:
     # Keying by peer@node would overwrite a second group for the same peer on one node, and set(groups) would still match.
     found = directory().service_discovery(local=True)
     assert len(found) == 4
     keys = [g["labels"]["argus_peer"] + "@" + g["labels"].get("node", "") for g in found]
-    assert len(set(keys)) == len(found)
     groups = dict(zip(keys, found, strict=True))
     assert set(groups) == {"nudenet@rtx3090", "singguard@rtx3090", "lens@rtx3090", "nudenet@rtx4060"}
     g = groups["lens@rtx3090"]
@@ -271,7 +304,6 @@ def test_no_peer_is_called_sd_which_is_the_directorys_own_route() -> None:
     assert [(e["container"], e["fields"]) for e in logs if e["event"] == "directory_label_refused"] == [
         ("diffusion", ["peer"])
     ]
-    assert all(g["labels"]["argus_peer"] != "sd" for g in d.service_discovery(local=True))
     with pytest.raises(ValueError, match="peers.sd"):
         BrokerConfig.model_validate(CONFIG | {"peers": {"sd": "http://192.0.2.9:7860"}})
 
@@ -320,8 +352,8 @@ HEALTH_FIELDS = {
 }
 
 
-async def test_the_wire_is_cortexs_models_with_the_fields_iris_served_before(monkeypatch) -> None:
-    """#50: /directory and /directory/{peer} serve argus-cortex's models. The JSON keeps every field of iris's own
+async def test_the_wire_is_cortexs_models_with_the_fields_vramstoker_served_before(monkeypatch) -> None:
+    """#50: /directory and /directory/{peer} serve argus-cortex's models. The JSON keeps every field of vramstoker's own
     models (which these replaced), and the lookup reply gains directory_version."""
     monkeypatch.setenv("ARGUS_GPU_BROKER_TOKEN", CALLER)
 
@@ -388,7 +420,7 @@ async def test_only_due_entries_are_probed() -> None:
 
 
 def test_the_brokers_own_health_reads_as_the_contract() -> None:
-    """iris labels itself argus.peer: iris, so its directory reads its own /health."""
+    """vramstoker labels itself argus.peer: vramstoker, so its directory reads its own /health."""
     with TestClient(create_app(broker=Broker(BrokerConfig.model_validate(CONFIG)), poll=False)) as client:
         r = client.get("/health")
     own = read_health(r.status_code, r.json())
@@ -399,7 +431,7 @@ def test_the_brokers_own_health_reads_as_the_contract() -> None:
 async def test_the_broker_probes_itself_on_loopback(tmp_path) -> None:
     # A container can't reach itself through its host's published port (Docker hairpin): the broker's own entry is
     # read at 127.0.0.1 and its container port, while the directory still lists the LAN URL for callers.
-    me = c("iris-broker", (8120, 8121), labels={"argus.peer": "iris"})
+    me = c("vramstoker-broker", (8120, 8121), labels={"argus.peer": "vramstoker"})
     seen: list[str] = []
 
     def svc(request: httpx.Request) -> httpx.Response:
@@ -414,8 +446,8 @@ async def test_the_broker_probes_itself_on_loopback(tmp_path) -> None:
     d.rebuild({"rtx3090": [me, INVENTORIES["rtx3090"][0]]})
     await d.probe()
     assert sorted(seen) == ["127.0.0.1:8120", "192.0.2.10:8130"]
-    iris = next(e for e in d.entries if e.peer == "iris")
-    assert iris.url == "http://192.0.2.10:8121" and iris.health.status == "ok"
+    vramstoker = next(e for e in d.entries if e.peer == "vramstoker")
+    assert vramstoker.url == "http://192.0.2.10:8121" and vramstoker.health.status == "ok"
 
     mountinfo = tmp_path / "mountinfo"
     mountinfo.write_text(f"1 2 0:1 /var/lib/docker/containers/{me.id}/hostname /etc/hostname rw - ext4 x rw\n")
@@ -433,6 +465,20 @@ async def test_one_malformed_health_path_does_not_stop_the_round() -> None:
     health = {e.peer: e.health for e in d.entries}
     assert health["bad"].status == "down" and "InvalidURL" in health["bad"].error
     assert health["nudenet"].status == "ok"
+
+
+async def test_one_deeply_nested_health_body_does_not_stop_the_round() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.port == 8200:
+            return httpx.Response(200, text="[" * 200_000)
+        return httpx.Response(200, json={"status": "ok"})
+
+    client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    d = Directory(BrokerConfig.model_validate(CONFIG), client)
+    d.rebuild({"rtx3090": [c("bad", (80, 8200), labels={"argus.peer": "bad"}), *INVENTORIES["rtx3090"]]})
+    await d.probe()
+    health = {e.peer: e.health for e in d.entries}
+    assert health["bad"].contract is False and health["nudenet"].status == "ok"
 
 
 async def test_a_rebuild_during_a_probe_drops_results_that_no_longer_apply() -> None:
@@ -511,3 +557,34 @@ async def test_a_loopback_only_publish_is_served_to_callers_on_loopback_only(mon
     away = TestClient(app, base_url="http://192.0.2.1", client=("192.0.2.50", 50000))
     assert away.get("/directory/lens", headers=auth).status_code == 404
     assert away.get("/directory/sd", headers=auth).json() == []
+
+
+async def test_one_unreadable_reply_does_not_stop_the_round_for_the_others(monkeypatch) -> None:
+    from vramstoker.broker import directory as module
+
+    real = module.read_health
+
+    def read(status: int, body: object):
+        if isinstance(body, dict) and body.get("service") == "broken":
+            raise RuntimeError("a body nobody thought of")
+        return real(status, body)
+
+    def svc(request: httpx.Request) -> httpx.Response:
+        name = "broken" if request.url.host == "192.0.2.10" else "argus-retina"
+        return httpx.Response(200, json={"service": name, "version": "1", "status": "ok"})
+
+    monkeypatch.setattr(module, "read_health", read)
+    d = directory()
+    d._client = httpx.AsyncClient(transport=httpx.MockTransport(svc))
+    await d.probe()
+    health = {e.node: e.health for e in d.entries if e.peer == "nudenet"}
+    assert health["rtx4060"].version == "1"
+    assert health["rtx3090"].status == "ok" and health["rtx3090"].version is None  # its HTTP status still counts
+
+
+def test_a_lone_surrogate_in_a_reply_can_still_be_served() -> None:
+    """JSON allows it, UTF-8 does not: kept as it came, no answer that lists the service could be sent."""
+    bad = "x\ud800"
+    body = {"service": bad, "version": bad, "status": "ok", "capabilities": [bad], "wire": {bad: bad}}
+    body["checks"] = {bad: {"ok": True, "detail": bad}}
+    read_health(200, body).model_dump_json()

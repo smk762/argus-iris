@@ -1,5 +1,11 @@
 # Deploying iris with Octopus Deploy
 
+> iris is now **vramstoker** ([ADR-0033](../docs/adr/0033-rename-to-vramstoker-and-keep-reading-the-old-names.md)).
+> This Octopus project keeps the names it was created with, because they are state in an Octopus instance: the
+> `argus-iris` project and package, the `iris-broker` and `iris-agent` target tags, and the `IRIS_*` variables its
+> steps export. `scripts/deploy/` reads those variables as `VRAMSTOKER_*` and moves each host to the new container
+> and volume names on its next deployment. "iris" below means vramstoker.
+
 Optional. iris needs no Octopus: these scripts read plain environment variables and run the same by hand
 ([docs/operating.md](../docs/operating.md#deploying-a-fleet-by-hand)). Octopus adds a staging gate, approvals and
 runbooks on top.
@@ -13,12 +19,9 @@ Why it was done, what was tested against production and what it cost:
 | Path | What | Managed by |
 |---|---|---|
 | `terraform/` | Space, environments, lifecycle, GHCR and GitHub feeds, Git credential, project, release trigger | Terraform |
-| `project/` | Deployment process, runbooks, non-sensitive variables (OCL) | Octopus Config as Code: edit in the UI, it commits to a branch, PR to `dev` |
+| `project/` | Deployment process, runbooks, non-sensitive variables (OCL) | Octopus Config as Code: edit the files here, PR to `dev`. Not in the UI: a save there publishes your name and login email (below) |
 | [`../scripts/deploy/`](../scripts/deploy/) | What each deployment step does; they need no Octopus | This repo |
 | `runbooks/` | What each runbook does | This repo |
-
-The scripts read environment variables only, so each one runs the same by hand as in a step. Each step's inline
-script exports the variables and calls one of them (see [Steps](#steps)).
 
 ## Setup, in order
 

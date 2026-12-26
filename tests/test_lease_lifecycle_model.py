@@ -30,9 +30,9 @@ from hypothesis import settings
 from hypothesis import strategies as st
 from hypothesis.stateful import RuleBasedStateMachine, invariant, precondition, rule, run_state_machine_as_test
 
-from argus_iris.broker.config import BrokerConfig
-from argus_iris.broker.leases import LeaseBook, LeaseConflict
-from argus_iris.models import GpuInfo, NodeLedger, NodeState, Resident, ResidentSource
+from vramstoker.broker.config import BrokerConfig
+from vramstoker.broker.leases import LeaseBook, LeaseConflict
+from vramstoker.models import GpuInfo, NodeLedger, NodeState, Resident, ResidentSource
 
 START = datetime(2026, 11, 16, 12, tzinfo=UTC)
 # The model's own copies of the rules, not the code's constants.
@@ -294,7 +294,7 @@ class LeaseLifecycle(RuleBasedStateMachine):
         elif ask["not_before"] is not None:
             assert rec.state == "queued"
         elif PLACES.get(wants) == ():
-            assert rec.state == "granted" and rec.node is None  # nothing iris manages: nothing to wait for
+            assert rec.state == "granted" and rec.node is None  # nothing vramstoker manages: nothing to wait for
         elif self.never_fits(self.known[rec.lease_id]) and not self.blind:
             assert rec.state == "refused"  # rather than queued for ever
         self.after(Step("request", rec.lease_id))
@@ -505,7 +505,6 @@ def test_a_queued_lease_is_not_granted_after_its_deadline() -> None:
     m.request(**ask, not_before=None, deadline=None)  # serves the queue; no tick since the deadline passed
     assert m.book.leases[late].state == "refused"
     check(m)
-    m.teardown()
 
 
 def test_a_retried_request_keeps_its_lease_when_another_with_its_id_is_forgotten() -> None:
@@ -534,7 +533,6 @@ def test_a_retried_request_keeps_its_lease_when_another_with_its_id_is_forgotten
     m.request(**ask)  # the retry is answered with the second lease (the model checks it is not a third)
     assert set(m.book.leases) == {second}
     check(m)
-    m.teardown()
 
 
 def test_a_plan_outlives_its_forgotten_lease_until_the_evictor_reports() -> None:
@@ -562,7 +560,6 @@ def test_a_plan_outlives_its_forgotten_lease_until_the_evictor_reports() -> None
     m.evictions_done(Draw(), confirmed=False)  # nothing was freed
     assert first not in m.book._evicting
     check(m)
-    m.teardown()
 
 
 def test_a_model_being_evicted_does_not_count_as_loaded() -> None:
@@ -586,7 +583,6 @@ def test_a_model_being_evicted_does_not_count_as_loaded() -> None:
     m.evictions_done(Draw(), confirmed=True)
     assert (m.book.leases[head].state, m.book.leases[later].state) == ("granted", "queued")
     check(m)
-    m.teardown()
 
 
 def test_a_reclaimed_lease_cannot_be_resumed() -> None:
@@ -622,7 +618,6 @@ def test_a_reclaimed_lease_cannot_be_resumed() -> None:
     m.resume(Draw(), as_owner=True)
     assert m.book.leases[holder].state == "refused" and not m.book.leases[holder].active
     check(m)
-    m.teardown()
 
 
 def test_a_model_stays_leaving_when_the_lease_it_is_evicted_for_is_resumed() -> None:
@@ -652,4 +647,3 @@ def test_a_model_stays_leaving_when_the_lease_it_is_evicted_for_is_resumed() -> 
     m.evictions_done(Draw(), confirmed=True)  # gone: n2 is free, and the model is loaded from scratch
     assert (m.book.leases[last].state, m.book.leases[last].node) == ("granted", "n2")
     check(m)
-    m.teardown()

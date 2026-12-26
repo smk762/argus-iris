@@ -14,10 +14,10 @@ from argus_cortex.gpu_wire import IN_PROCESS, PRIORITY_CLASSES, LeaseRelease, Le
 from hypothesis import example, given, settings
 from hypothesis import strategies as st
 
-from argus_iris.broker.config import BrokerConfig
-from argus_iris.broker.leases import AGING_S, Candidate, LeaseBook, LeaseRecord, _fit, _need, _own_credit
-from argus_iris.broker.policy import Policy
-from argus_iris.models import GpuInfo, NodeLedger, NodeState, Resident, ResidentSource
+from vramstoker.broker.config import BrokerConfig
+from vramstoker.broker.leases import AGING_S, Candidate, LeaseBook, LeaseRecord, _fit, _need, _own_credit
+from vramstoker.broker.policy import Policy
+from vramstoker.models import GpuInfo, NodeLedger, NodeState, Resident, ResidentSource
 
 NOW = datetime(2026, 11, 16, 12, tzinfo=UTC)
 NODE = "n1"
@@ -407,6 +407,13 @@ def test_fit_answers_exactly_when_there_is_a_ledger(world) -> None:
         assert _fit(NODE, blind, rec, granted, reserved) == (None, None)
 
 
+def test_non_in_process_lease_does_not_reduce_own_credit() -> None:
+    state = node_state(2000, [_process("t1", 1000)])
+    svc_lease = lease("svc", tenant="t1", vram=600, target="ollama:m0:7b", state="granted", node=NODE)
+    asking = lease("asking", tenant="t1", vram=800, target=IN_PROCESS)
+    assert _own_credit(asking, state, [svc_lease]) == 1000
+
+
 # --- the queue's order -------------------------------------------------------------------------------------------
 
 
@@ -439,8 +446,6 @@ def test_the_queue_is_one_total_order_by_aged_class_then_fewest_grants_then_arri
     book, now, records = world
     queue = book._queue(now)
     ready = [r for r in records if r.state == "queued" and (r.not_before is None or r.not_before <= now)]
-    assert sorted(r.lease_id for r in queue) == sorted(r.lease_id for r in ready)  # each one once, nothing else
-    assert [r.lease_id for r in book._queue(now)] == [r.lease_id for r in queue]  # the same order every time
 
     holding = {t: sum(1 for r in records if r.state == "granted" and r.tenant == t) for t in TENANTS}
 

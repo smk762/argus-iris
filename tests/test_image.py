@@ -38,42 +38,52 @@ def test_the_image_ends_on_a_non_root_user() -> None:
     text = (ROOT / "Dockerfile").read_text()
     users = [u.split()[0] for u in _instructions("USER")]
     assert users, "the Dockerfile sets no USER, so the image runs as root"
-    assert users[-1].split(":")[0] not in ("root", "0"), f"the image ends on USER {users[-1]}"
-    assert users[-1] == "iris"
-    # uid 8120 in the suite file's group (gid 8120), owning the state directory a new iris-state volume copies.
+    # The bare name, or with its own group: any other group, gid 0 included, is refused.
+    assert users[-1] in ("vramstoker", "vramstoker:argus"), f"the image ends on USER {users[-1]}"
+    # uid 8120 in the suite file's group (gid 8120), owning the state directory a new vramstoker-state volume copies.
     assert re.search(r"groupadd --system --gid 8120 argus", text)
     assert re.search(r"useradd --uid 8120 --gid argus ", text)
-    assert "chown iris:argus /var/lib/argus-iris" in text
+    assert "chown vramstoker:argus /var/lib/vramstoker" in text
 
 
 def test_brokers_do_not_override_the_image_user() -> None:
     for name, service in (
-        ("broker.compose.yaml", "argus-iris"),
-        ("broker.staging.compose.yaml", "argus-iris-staging"),
+        ("broker.compose.yaml", "vramstoker"),
+        ("broker.staging.compose.yaml", "vramstoker-staging"),
         ("standalone/compose.yaml", "broker"),
     ):
         spec = _compose(name)[service]
         assert "user" not in spec, f"{name} runs {service} as {spec.get('user')}"
-        assert spec["environment"]["IRIS_STATE_DIR"] == "/var/lib/argus-iris"
+        assert spec["environment"]["VRAMSTOKER_STATE_DIR"] == "/var/lib/vramstoker"
 
 
 def test_the_staging_broker_publishes_only_on_loopback() -> None:
-    spec = _compose("broker.staging.compose.yaml")["argus-iris-staging"]
-    assert spec["ports"] == ["127.0.0.1:${IRIS_STAGING_PORT:-8121}:8120"]
+    spec = _compose("broker.staging.compose.yaml")["vramstoker-staging"]
+    assert spec["ports"] == ["127.0.0.1:${VRAMSTOKER_STAGING_PORT:-8121}:8120"]
     verify = (ROOT / "scripts" / "deploy" / "verify.sh").read_text()
     assert 'if [ "$env_name" = staging ]; then url="http://127.0.0.1:$port"' in verify
 
 
-IRIS_IMAGE = "ghcr.io/smk762/argus-iris:"
+VRAMSTOKER_IMAGE = "ghcr.io/smk762/vramstoker:"
 SOCKETS = ("/var/run/docker.sock", "/run/docker.sock")  # /var/run is a link to /run
 
 
+def _is_vramstoker_build(build: object) -> bool:
+    if isinstance(build, str):
+        return (ROOT / build / "Dockerfile").resolve() == (ROOT / "Dockerfile").resolve()
+    if isinstance(build, dict):
+        ctx = Path(str(build.get("context") or "."))
+        df = str(build.get("dockerfile") or "Dockerfile")
+        return (ROOT / ctx / df).resolve() == (ROOT / "Dockerfile").resolve()
+    return False
+
+
 def _root(spec: dict) -> bool:
-    """The service runs as root. With no ``user`` it runs as its image's USER: the Dockerfile's last for iris's own
+    """The service runs as root. With no ``user`` it runs as its image's USER: the Dockerfile's last for vramstoker's own
     image, and root for any other, since that is Docker's default."""
     user = str(spec.get("user") or "").strip()
     if not user:
-        ours = spec.get("build") or str(spec.get("image") or "").startswith(IRIS_IMAGE)
+        ours = _is_vramstoker_build(spec.get("build")) or str(spec.get("image") or "").startswith(VRAMSTOKER_IMAGE)
         user = _instructions("USER")[-1].split()[0] if ours else "root"
     return user.split(":")[0] in ("root", "0")
 
@@ -98,7 +108,7 @@ def _docker_socket(spec: dict) -> bool:
 
 
 def test_only_the_agent_runs_as_root_and_it_holds_the_docker_socket() -> None:
-    agents = {("agent.compose.yaml", "iris-agent"), ("standalone/compose.yaml", "agent")}
+    agents = {("agent.compose.yaml", "vramstoker-agent"), ("standalone/compose.yaml", "agent")}
     for file, service in agents:
         spec = _compose(file)[service]
         assert spec["user"] == "root"
@@ -113,23 +123,24 @@ def test_only_the_agent_runs_as_root_and_it_holds_the_docker_socket() -> None:
 
 
 def test_the_standalone_agent_stays_on_loopback() -> None:
-    """IRIS_BIND puts the broker on the LAN. The agent holds the Docker socket, so it must not follow, and a `:ro`
+    """VRAMSTOKER_BIND puts the broker on the LAN. The agent holds the Docker socket, so it must not follow, and a `:ro`
     socket must not be mistaken for a restriction: it protects the file, not the API behind it."""
     spec = _compose("standalone/compose.yaml")["agent"]
-    assert spec["environment"]["IRIS_AGENT_HOST"] == "127.0.0.1"
-    assert "IRIS_AGENT_TOKEN" not in spec["environment"]  # without one the agent refuses every container action
+    assert spec["environment"]["VRAMSTOKER_AGENT_HOST"] == "127.0.0.1"
+    assert "VRAMSTOKER_AGENT_TOKEN" not in spec["environment"]  # without one the agent refuses every container action
     sockets = [v for v in spec["volumes"] if _docker_socket({"volumes": [v]})]
     assert sockets == ["/var/run/docker.sock:/var/run/docker.sock"]
-    nodes = yaml.safe_load((ROOT / "deploy/standalone/iris.yaml").read_text())["nodes"]
+    nodes = yaml.safe_load((ROOT / "deploy/standalone/vramstoker.yaml").read_text())["nodes"]
     assert [n["agent_url"] for n in nodes.values()] == ["http://127.0.0.1:9110"]
 
 
 def test_the_example_llm_servers_stay_on_loopback_and_carry_what_sleep_needs() -> None:
     """vLLM's sleep routes come with development routes no API key covers, so the example must not publish them."""
-    # Under docs/, not deploy/: these are other projects' images, which run as root, and nothing iris deploys.
+    # Under docs/, not deploy/: these are other projects' images, which run as root, and nothing vramstoker deploys.
     servers = yaml.safe_load((ROOT / "docs/examples/llm-servers.compose.yaml").read_text())["services"]
     for name, spec in servers.items():
         assert all(p.startswith("127.0.0.1:") for p in spec["ports"]), name
+        assert "ipc" not in spec and spec["shm_size"], f"{name} needs its own, larger /dev/shm, not the host's"
     vllm, sglang = servers["vllm"], servers["sglang"]
     assert vllm["environment"]["VLLM_SERVER_DEV_MODE"] == "1" and "--enable-sleep-mode" in vllm["command"]
     assert {"--enable-memory-saver", "--enable-weights-cpu-backup"} <= set(sglang["command"])
@@ -185,9 +196,9 @@ def test_the_pin_check_reads_flags_args_and_continuations(dockerfile: str, unpin
 
 
 def test_continued_lines_are_not_instructions_of_their_own() -> None:
-    text = "RUN echo one \\\n    USER root \\\n    && true\nUSER iris\n"
+    text = "RUN echo one \\\n    USER root \\\n    && true\nUSER vramstoker\n"
     assert _instructions("RUN", text) == ["echo one USER root && true"]
-    assert _instructions("USER", text) == ["iris"]
+    assert _instructions("USER", text) == ["vramstoker"]
 
 
 @pytest.mark.parametrize(
@@ -196,8 +207,8 @@ def test_continued_lines_are_not_instructions_of_their_own() -> None:
         ({"image": "postgres:17"}, True),  # Docker's default user
         ({"image": "postgres:17", "user": ""}, True),
         ({"image": "postgres:17", "user": "999:999"}, False),
-        ({"image": IRIS_IMAGE + "latest"}, False),  # the image's own USER iris
-        ({"image": IRIS_IMAGE + "latest", "user": "0:0"}, True),
+        ({"image": VRAMSTOKER_IMAGE + "latest"}, False),  # the image's own USER vramstoker
+        ({"image": VRAMSTOKER_IMAGE + "latest", "user": "0:0"}, True),
     ],
 )
 def test_a_service_without_a_user_runs_as_its_images(spec: dict, root: bool) -> None:
@@ -214,7 +225,10 @@ def test_a_service_without_a_user_runs_as_its_images(spec: dict, root: bool) -> 
         (["/:/host"], True),
         (["/srv/sock:/var/run/docker.sock"], True),
         ([{"type": "bind", "source": "/run", "target": "/r"}], True),
-        (["/sys/fs/cgroup:/sys/fs/cgroup:ro", "iris-state:/var/lib/argus-iris", "/etc/argus:/etc/argus:ro"], False),
+        (
+            ["/sys/fs/cgroup:/sys/fs/cgroup:ro", "vramstoker-state:/var/lib/vramstoker", "/etc/argus:/etc/argus:ro"],
+            False,
+        ),
         (["/var/runner:/x"], False),
     ],
 )

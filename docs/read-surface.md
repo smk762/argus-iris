@@ -1,4 +1,4 @@
-# The read surface: what a client outside iris may rely on
+# The read surface: what a client outside vramstoker may rely on
 
 A dashboard, a Home Assistant integration or a script can read the broker over plain HTTP. This page lists the routes
 and fields that are a promise, how the promise is versioned, and what a client should do when the broker is newer
@@ -14,7 +14,7 @@ Reading needs no token. Memory is MiB (`*_mb`), durations are seconds (`*_s`), a
 `GET /health` carries the version of this surface in its `wire` block:
 
 ```json
-{"service": "argus-iris", "version": "0.4.0", "wire": {"read_surface_version": "1.1", "lease_version": "1.1"}}
+{"service": "argus-iris", "version": "0.4.0", "wire": {"read_surface_version": "1.2", "lease_version": "1.1"}}
 ```
 
 `read_surface_version` is `MAJOR.MINOR`. It is not the package version: it moves only when this surface does.
@@ -46,7 +46,7 @@ shapes, but nothing checked them.
 | `GET /residents` | list of `Resident` | Every node's residents; `?node=` filters. |
 | `GET /services` | list of `ServiceEntry` | What is configured. Whether a service is up is on its node. |
 | `GET /leases` | list of `LeaseRecord` | Queued or granted now. `?all=true` adds recently ended ones; `?node=`, `?tenant=` filter. |
-| `GET /queue` | list of `LeaseRecord` | Queued leases, oldest first (`position` is the serving order). |
+| `GET /queue` | list of `LeaseRecord` | Queued leases, listed oldest first. That is not always the serving order, which priority and aging decide: it is `position`, so sort by that. |
 | `GET /events` | Server-Sent Events | See below. |
 | `GET /auth/caller` | nothing (204) | Checks a caller token. See below. |
 
@@ -60,8 +60,9 @@ and the lease write routes follow argus-cortex's `tenant_version`, `directory_ve
   and `operator_token` (whether each is set, never the value), `leases.active`, and `agents` (node name to whether
   its agent answered the last poll).
 - **`NodeState`:** `name`, `reachable`, `last_seen`, `error`; `gpu` (`name`, `total_mb`, `free_mb`, `used_mb`,
-  `util_pct`); `host` (`total_mb`, `available_mb`); `ledger` (`admissible_mb`: what a new lease could get without
-  evicting anything); `residents`; `services` (each with `id`, `up`, `error`, `need_mb`, `crowded_out`). `gpu`, `host`
+  `util_pct`, and since 1.2 `power_w`: the card's draw in watts, `null` where the card or driver reports none);
+  `host` (`total_mb`, `available_mb`); `ledger` (`admissible_mb`: what a new lease could get without evicting
+  anything); `residents`; `services` (each with `id`, `up`, `error`, `need_mb`, `crowded_out`, `queue_running`). `gpu`, `host`
   and `ledger` are `null` until the agent has answered once.
 - **`Resident`:** `id` (what `POST /residents/{id}/evict` takes), `node`, `service`, `source`, `model`, `vram_mb`,
   `idle_s`, `busy`, and `policy` (`pinned`, `idle_s`, `due_in_s`, `next`) when a policy rule matches it.
@@ -90,7 +91,7 @@ matches.
 
 | Event | Body | Sent when |
 |---|---|---|
-| `node` | `NodeState` | The node changed: a resident came or went, its memory moved, a service went up or down, its agent became reachable or not. A poll that changed nothing sends nothing. |
+| `node` | `NodeState` | The node changed: a resident came or went, its memory moved, a service went up or down, its agent became reachable or not. A poll that changed nothing sends nothing, and `last_seen`, `idle_s`, `util_pct`, `power_w` and `host.available_mb` moving on their own do not count: read `/nodes` for those. |
 | `lease` | `LeaseRecord` | The lease was queued, granted, moved in the queue (its `position` or what it waits for changed), heartbeat with new figures, or ended. |
 | `ready` | `StreamReady` | Once, after the replay on connect. |
 

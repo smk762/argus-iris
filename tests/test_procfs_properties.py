@@ -1,7 +1,7 @@
 """Property tests for the procfs readers (#110): whatever a /proc or cgroup file holds, each reader answers with a
 value or ``None`` and never raises, because one raise fails the agent's whole poll.
 
-Example tests (``test_procfs.py``) cover the lines seen on real hosts; these generate the rest: arbitrary text and
+The few example tests in ``test_procfs.py`` cover what these cannot. These generate arbitrary text and
 bytes, every container runtime's way of writing an id, and host paths that carry none.
 """
 
@@ -13,8 +13,8 @@ import pytest
 from hypothesis import example, given
 from hypothesis import strategies as st
 
-from argus_iris.agent import procfs
-from argus_iris.models import MIB
+from vramstoker.agent import procfs
+from vramstoker.models import MIB
 
 text = st.text(max_size=200)
 hex64 = st.text("0123456789abcdef", min_size=64, max_size=64)
@@ -53,8 +53,6 @@ def test_the_cgroup_parsers_never_raise(raw: str) -> None:
     cid = procfs.container_id_from_cgroup(raw)
     assert cid is None or (len(cid) == 64 and set(cid) <= set("0123456789abcdef"))
     path = procfs.cgroup_v2_path(raw)
-    # Blank is not a usable path: the contract is None, not "". ``path and ...`` is the wrong check — ``""`` is
-    # falsy, so that assert fails even when the return has no ".." step.
     assert path is None or path != ""
     assert path is None or ".." not in path.split("/")
 

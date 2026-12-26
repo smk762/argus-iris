@@ -10,11 +10,13 @@ from argus_cortex.service import ServiceHealth
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
-import argus_iris
-from argus_iris.broker.config import BrokerConfig, load_config
-from argus_iris.broker.state import Broker
-from argus_iris.models import GpuInfo, GpuProcess, NodeSnapshot
-from argus_iris.server.app import create_app
+import vramstoker
+from vramstoker.broker.adapters.http import parse_health
+from vramstoker.broker.config import BrokerConfig, load_config
+from vramstoker.broker.policy import Policy
+from vramstoker.broker.state import Broker
+from vramstoker.models import GpuInfo, GpuProcess, NodeSnapshot
+from vramstoker.server.app import create_app
 
 T0 = datetime(2026, 11, 15, tzinfo=UTC)
 GIB = 1024**3
@@ -230,6 +232,24 @@ async def test_events_published_only_on_change() -> None:
         assert queue.qsize() == 2
 
 
+async def test_a_change_in_power_draw_alone_is_not_an_event() -> None:
+    """It moves on every poll, as util_pct does, so it would send every node to every subscriber each time."""
+    watts = iter([18.0, 18.4, 17.9])
+
+    def agent(request: httpx.Request) -> httpx.Response:
+        body = snapshot("rtx3090", 24576, 13000, [])
+        body["gpus"][0]["power_w"] = next(watts)
+        return httpx.Response(200, json=body)
+
+    config = BrokerConfig.model_validate({"nodes": {"rtx3090": {"agent_url": "http://rtx3090:9110"}}})
+    broker = Broker(config, client=httpx.AsyncClient(transport=httpx.MockTransport(agent)))
+    async with broker.subscribe() as queue:
+        for _ in range(3):
+            await broker.poll_once()
+        assert queue.qsize() == 1
+        assert broker.nodes["rtx3090"].gpu.power_w == 17.9  # and /nodes still has the latest
+
+
 def test_http_api() -> None:
     broker = Broker(BrokerConfig.model_validate(CONFIG), client=network())
     with TestClient(create_app(broker=broker, poll=False)) as client:
@@ -237,7 +257,7 @@ def test_http_api() -> None:
         health = client.get("/health").json()
         assert health["agents"] == {"rtx3090": True, "rtx4060": True} and health["mode"] == "observe-only"
         # Every field /health had before argus-cortex's ServiceHealth, with the same meaning.
-        assert health["status"] == "ok" and health["version"] == argus_iris.__version__
+        assert health["status"] == "ok" and health["version"] == vramstoker.__version__
         assert {"polls", "leases", "pins_missing", "crowded_out", "registered"} <= set(health)
         assert health["report_only"] is False
         assert health["leases"] == {"active": 0, "tenants": 0}
@@ -264,8 +284,8 @@ def test_http_api() -> None:
         assert client.get("/nodes/gtx1070").status_code == 404
         assert [r["node"] for r in client.get("/residents", params={"node": "rtx4060"}).json()] == ["rtx4060"]
         metrics = client.get("/metrics").text
-        assert 'iris_agent_up{node="rtx3090"} 1.0' in metrics
-        assert 'iris_resident_vram_mb{model="",node="rtx3090",resident="rtx3090/comfyui"' in metrics
+        assert 'vramstoker_agent_up{node="rtx3090"} 1.0' in metrics
+        assert 'vramstoker_resident_vram_mb{model="",node="rtx3090",resident="rtx3090/comfyui"' in metrics
         # The write guard is installed: a cross-site write is refused before any route.
         r = client.post("/leases", headers={"Origin": "https://evil.example"})
         assert r.status_code == 403
@@ -279,7 +299,7 @@ def test_config_validation(tmp_path: Path) -> None:
     with pytest.raises(ValidationError, match="duplicate service ids"):
         BrokerConfig.model_validate(dupe)
 
-    path = tmp_path / "iris.yaml"
+    path = tmp_path / "vramstoker.yaml"
     path.write_text("nodes:\n  gtx1070: { agent_url: 'http://gtx1070:9110/' }\n")
     cfg = load_config(path)
     assert cfg.nodes["gtx1070"].agent_url == "http://gtx1070:9110"
@@ -287,18 +307,18 @@ def test_config_validation(tmp_path: Path) -> None:
 
 
 def test_report_only_forces_observe(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    path = tmp_path / "iris.yaml"
+    path = tmp_path / "vramstoker.yaml"
     path.write_text("admission: enforce\nnodes:\n  gtx1070: { agent_url: 'http://gtx1070:9110' }\n")
-    monkeypatch.delenv("IRIS_REPORT_ONLY", raising=False)
+    monkeypatch.delenv("VRAMSTOKER_REPORT_ONLY", raising=False)
     assert load_config(path).admission == "enforce"
-    monkeypatch.setenv("IRIS_REPORT_ONLY", "1")
+    monkeypatch.setenv("VRAMSTOKER_REPORT_ONLY", "1")
     assert load_config(path).admission == "observe"
-    monkeypatch.setenv("IRIS_REPORT_ONLY", "0")
+    monkeypatch.setenv("VRAMSTOKER_REPORT_ONLY", "0")
     assert load_config(path).admission == "enforce"
 
 
 def test_example_config_loads() -> None:
-    load_config(Path(__file__).parent.parent / "deploy" / "iris.example.yaml")
+    load_config(Path(__file__).parent.parent / "deploy" / "vramstoker.example.yaml")
 
 
 def test_standalone_example_matches_its_compose_file() -> None:
@@ -306,22 +326,20 @@ def test_standalone_example_matches_its_compose_file() -> None:
     and nothing is enforced."""
     import yaml  # noqa: PLC0415
 
-    from argus_iris.broker.policy import load_policy  # noqa: PLC0415
+    from vramstoker.broker.policy import load_policy  # noqa: PLC0415
 
     root = Path(__file__).parent.parent / "deploy" / "standalone"
-    cfg = load_config(root / "iris.yaml")
+    cfg = load_config(root / "vramstoker.yaml")
     agent = yaml.safe_load((root / "compose.yaml").read_text())["services"]["agent"]["environment"]
     assert cfg.admission == "observe"
-    assert list(cfg.nodes) == [agent["IRIS_AGENT_NODE"]]
-    assert cfg.nodes[agent["IRIS_AGENT_NODE"]].agent_url == "http://127.0.0.1:9110"
-    assert agent["IRIS_AGENT_PORT"] == "${IRIS_AGENT_PORT:-9110}"
+    assert list(cfg.nodes) == [agent["VRAMSTOKER_AGENT_NODE"]]
+    assert cfg.nodes[agent["VRAMSTOKER_AGENT_NODE"]].agent_url == "http://127.0.0.1:9110"
+    assert agent["VRAMSTOKER_AGENT_PORT"] == "${VRAMSTOKER_AGENT_PORT:-9110}"
     policy = load_policy(root / "policy.yaml")
     assert policy.residents and not any(r.enforce for r in policy.residents)
 
 
 def test_parse_health_reads_the_resident_contract() -> None:
-    from argus_iris.broker.adapters.http import parse_health
-
     # ResidentHealth (argus-cortex 0.7): imagegen image-gen-diffusers, agent-composer's sidecars, extras kept
     r = parse_health(
         {"status": "ok", "model_state": "gpu", "busy": False, "idle_s": 3.5, "gpu": {"total_mb": 24576, "loaded": True}}
@@ -332,8 +350,6 @@ def test_parse_health_reads_the_resident_contract() -> None:
 
 
 def test_parse_health_reads_shapes_off_the_contract() -> None:
-    from argus_iris.broker.adapters.http import parse_health
-
     # imagegen Miso (smk762/imagegen#26): busy is an object while working, null when idle. Busy must not read as idle.
     miso = {"status": "ok", "model_state": "gpu", "idle_s": None, "gpu": {"allocated_mb": 8.1, "reserved_mb": 2004.0}}
     r = parse_health({**miso, "busy": {"request_id": "r1", "endpoint": "stream", "busy_s": 3.2}})
@@ -357,8 +373,8 @@ def test_parse_health_reads_shapes_off_the_contract() -> None:
 
 
 async def test_off_contract_is_logged_once_per_change(monkeypatch) -> None:
-    from argus_iris.broker.adapters import http as http_adapter
-    from argus_iris.broker.config import ServiceConfig
+    from vramstoker.broker.adapters import http as http_adapter
+    from vramstoker.broker.config import ServiceConfig
 
     bodies = iter([{"busy": None}, {"busy": None}, {"model_state": "unloaded", "busy": False}])
     client = httpx.AsyncClient(transport=httpx.MockTransport(lambda _: httpx.Response(200, json=next(bodies))))
@@ -420,8 +436,8 @@ def test_route_paths_must_be_absolute(path: str) -> None:
 
 
 def test_a_node_carries_what_its_agent_cannot_read(monkeypatch) -> None:
-    from argus_iris.broker.config import NodeConfig  # noqa: PLC0415
-    from argus_iris.broker.state import compose_node  # noqa: PLC0415
+    from vramstoker.broker.config import NodeConfig  # noqa: PLC0415
+    from vramstoker.broker.state import compose_node  # noqa: PLC0415
 
     snap = NodeSnapshot(
         node="gpu0",
@@ -437,3 +453,78 @@ def test_a_node_carries_what_its_agent_cannot_read(monkeypatch) -> None:
     assert state.docker_error.startswith("docker unreachable") and state.error == state.nvml_error
     gone = compose_node("gpu0", NodeConfig(agent_url="http://a:9110"), [], None, agent_error="ConnectError: refused")
     assert (gone.error, gone.nvml_error, gone.docker_error) == ("ConnectError: refused", None, None)
+
+
+@pytest.mark.parametrize("adapter", ["comfyui", "ollama", "argus-http", "external", "llama-cpp", "vllm", "sglang"])
+@pytest.mark.parametrize("url", ["http://rtx3090:81x", "http://rtx3090:99999999"])
+async def test_a_service_with_a_bad_port_does_not_stop_the_round(adapter: str, url: str) -> None:
+    bad = {"id": "bad", "node": "rtx3090", "adapter": adapter, "base_url": url}
+    config = BrokerConfig.model_validate({**CONFIG, "services": [*CONFIG["services"], bad]})
+    # A real transport refuses a port out of range only when it connects; MockTransport never does, so raise for it.
+    inner = network()._transport  # noqa: SLF001
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.port == 99999999:
+            raise OverflowError("port must be 0-65535")
+        return inner.handler(request)
+
+    broker = Broker(config, client=httpx.AsyncClient(transport=httpx.MockTransport(handler)))
+    await broker.poll_once()
+    assert broker.polls == 1
+    assert all(n.reachable for n in broker.nodes.values())
+    assert broker.nodes["rtx4060"].ledger is not None
+    services = {s.id: s for s in broker.nodes["rtx3090"].services}
+    assert not services["bad"].up and services["comfyui"].up
+
+
+@pytest.mark.parametrize(
+    "health",
+    [
+        httpx.Response(200, json={"resident_version": "2.0", "model_state": "gpu", "busy": False}),
+        httpx.Response(200, text="[" * 200_000),
+        httpx.Response(200, json={"model_state": ["gpu"], "busy": False}),
+        httpx.Response(200, json={"model_state": {"a": 1}}),
+        httpx.Response(200, text='{"idle_s": 1' + "0" * 400 + "}"),
+    ],
+    ids=["newer-contract", "deep-json", "list-state", "object-state", "huge-idle"],
+)
+async def test_a_strange_health_body_does_not_stop_the_round(health: httpx.Response) -> None:
+    inner = network()._transport  # noqa: SLF001
+    rule = {"residents": [{"match": {"resident": "rtx3090/lens"}, "idle_kill": "1s"}]}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if str(request.url) == "http://rtx3090:8101/health":
+            return httpx.Response(health.status_code, content=health.content)
+        return inner.handler(request)
+
+    broker = Broker(
+        BrokerConfig.model_validate(CONFIG),
+        client=httpx.AsyncClient(transport=httpx.MockTransport(handler)),
+        policy=Policy.model_validate(rule),
+    )
+    await broker.poll_once()
+    assert broker.polls == 1
+    assert all(n.reachable for n in broker.nodes.values())
+
+
+async def test_a_token_no_header_can_carry_fails_its_service_only_and_is_logged_once(monkeypatch) -> None:
+    monkeypatch.setenv("LENS_TOKEN", "abc\u201dd")
+    config = BrokerConfig.model_validate(CONFIG)
+    next(s for s in config.services if s.id == "lens").token_env = "LENS_TOKEN"
+    broker = Broker(config, client=network())
+    logged: list[dict] = []
+    monkeypatch.setattr(
+        "vramstoker.broker.state.log.warning", lambda event, **kw: logged.append({"event": event, **kw})
+    )
+    await broker.poll_once()
+    await broker.poll_once()
+    assert broker.polls == 2 and all(n.reachable for n in broker.nodes.values())
+    lens = next(s for s in broker.nodes["rtx3090"].services if s.id == "lens")
+    assert not lens.up and "abc" not in (lens.error or "")
+    assert [e["service"] for e in logged if e["event"] == "service_read_failed"] == ["lens"]
+
+
+def test_a_newer_resident_contract_is_off_contract_not_down() -> None:
+    reading = parse_health({"resident_version": "2.0", "model_state": "gpu", "busy": True})
+    assert reading.up and reading.busy
+    assert reading.detail["model_state"] == "gpu" and "2.0" in reading.detail["off_contract"]

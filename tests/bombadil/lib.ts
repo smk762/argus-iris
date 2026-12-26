@@ -11,7 +11,7 @@ export {
 // serve.py's fixture tokens: the spec signs in with them, and checks the page never shows them.
 export const CALLER_TOKEN = "bombadil-caller-7f3a9c";
 export const OPERATOR_TOKEN = "bombadil-operator-2d8e41";
-const TOKEN_KEYS = { caller: "iris-broker-token", operator: "iris-operator-token" };
+const TOKEN_KEYS = { caller: "vramstoker-broker-token", operator: "vramstoker-operator-token" };
 
 // What the broker was started as (run.sh passes it as a cookie; the broker never reads cookies).
 export type Mode = "full" | "locked" | "report-only";
@@ -21,8 +21,7 @@ function parseSize(text: string): { mb: number; slack: number } | null {
   const m = /([\d.]+)\s*(GB|MB)/.exec(text);
   if (!m) return null;
   if (m[2] === "MB") return { mb: Number(m[1]), slack: 0.5 };
-  const decimals = m[1].includes(".") ? m[1].split(".")[1].length : 0;
-  return { mb: Number(m[1]) * 1024, slack: decimals ? 51.2 : 512 };
+  return { mb: Number(m[1]) * 1024, slack: m[1].includes(".") ? 51.2 : 512 };
 }
 
 function visible(el: Element | null): boolean {
@@ -33,7 +32,7 @@ export const page = extract((state) => {
   const doc = state.document;
   const win = state.window;
   const onDashboard = win.location.pathname.startsWith("/ui");
-  const cookie = /(?:^|;\s*)iris-fixture=([^;]+)/.exec(doc.cookie)?.[1] ?? "full";
+  const cookie = /(?:^|;\s*)vramstoker-fixture=([^;]+)/.exec(doc.cookie)?.[1] ?? "full";
   const all = (sel: string) => [...doc.querySelectorAll(sel)];
   let stored = { caller: null as string | null, operator: null as string | null };
   try {

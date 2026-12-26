@@ -10,19 +10,19 @@ from fastapi.testclient import TestClient
 from test_broker import CONFIG, network
 from typer.testing import CliRunner
 
-import argus_iris
-from argus_iris.broker import advertise
-from argus_iris.broker.advertise import Advertisement, Advertiser, plan, txt_records
-from argus_iris.broker.config import BrokerConfig
-from argus_iris.broker.state import Broker
-from argus_iris.cli import app as cli
-from argus_iris.read_surface import READ_SURFACE_VERSION
-from argus_iris.server.app import create_app
+import vramstoker
+from vramstoker.broker import advertise
+from vramstoker.broker.advertise import Advertisement, Advertiser, plan, txt_records
+from vramstoker.broker.config import BrokerConfig
+from vramstoker.broker.state import Broker
+from vramstoker.cli import app as cli
+from vramstoker.read_surface import READ_SURFACE_VERSION
+from vramstoker.server.app import create_app
 
 SECRETS = {
     "ARGUS_GPU_BROKER_TOKEN": "caller-secret-value",
-    "IRIS_OPERATOR_TOKEN": "operator-secret-value",
-    "IRIS_AGENT_TOKEN": "agent-secret-value",
+    "VRAMSTOKER_OPERATOR_TOKEN": "operator-secret-value",
+    "VRAMSTOKER_AGENT_TOKEN": "agent-secret-value",
 }
 
 
@@ -60,23 +60,23 @@ def fake(monkeypatch: pytest.MonkeyPatch) -> type[FakeZeroconf]:
 
 
 def test_off_unless_asked_for(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.delenv("IRIS_ZEROCONF", raising=False)
+    monkeypatch.delenv("VRAMSTOKER_ZEROCONF", raising=False)
     assert plan("0.0.0.0", 8120) is None  # noqa: S104
-    monkeypatch.setenv("IRIS_ZEROCONF", "0")
+    monkeypatch.setenv("VRAMSTOKER_ZEROCONF", "0")
     assert plan("0.0.0.0", 8120) is None  # noqa: S104
 
 
 @pytest.mark.parametrize("host", ["127.0.0.1", "127.0.0.53", "localhost", "::1"])
 def test_never_on_a_loopback_address(monkeypatch: pytest.MonkeyPatch, host: str) -> None:
-    monkeypatch.setenv("IRIS_ZEROCONF", "1")
+    monkeypatch.setenv("VRAMSTOKER_ZEROCONF", "1")
     assert plan(host, 8120) is None
 
 
 def test_the_name_is_the_host_name_unless_one_is_set(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("IRIS_ZEROCONF", "1")
+    monkeypatch.setenv("VRAMSTOKER_ZEROCONF", "1")
     monkeypatch.setattr("socket.gethostname", lambda: "gpubox.lan")
     assert plan("192.0.2.7", 8121) == Advertisement(name="gpubox", port=8121, host="192.0.2.7")
-    monkeypatch.setenv("IRIS_ZEROCONF_NAME", "garage")
+    monkeypatch.setenv("VRAMSTOKER_ZEROCONF_NAME", "garage")
     assert plan("0.0.0.0", 8120).name == "garage"  # noqa: S104
 
 
@@ -85,7 +85,7 @@ def test_the_txt_records_are_three_and_carry_no_token(monkeypatch: pytest.Monkey
         monkeypatch.setenv(name, value)
     records = txt_records("garage")
     assert records == {
-        "version": argus_iris.__version__,
+        "version": vramstoker.__version__,
         "read_surface_version": READ_SURFACE_VERSION,
         "name": "garage",
     }
@@ -99,18 +99,19 @@ async def test_what_reaches_the_network_is_the_port_and_those_records(
     advertiser = Advertiser(Advertisement(name="garage", port=8120, host="0.0.0.0"))  # noqa: S104
     await advertiser.start()
     (zc,) = fake.made
-    (info,) = zc.registered
-    assert info.type == "_argus-iris._tcp.local."
-    assert info.name == "garage._argus-iris._tcp.local."
-    assert info.port == 8120
-    assert info.parsed_addresses() == ["192.0.2.7"]  # the default route's, not every Docker bridge
+    # Under its own type, and under the one it had as argus-iris for clients that still browse for that (ADR-0033).
+    assert [info.name for info in zc.registered] == ["garage._vramstoker._tcp.local.", "garage._argus-iris._tcp.local."]
     assert zc.kwargs == {"interfaces": ["192.0.2.7"]}
-    assert info.decoded_properties == txt_records("garage")
-    sent = repr((info.name, info.server, info.text, info.properties))
-    assert not any(value in sent for value in SECRETS.values())
+    for info in zc.registered:
+        assert info.name == f"garage.{info.type}"
+        assert info.port == 8120
+        assert info.parsed_addresses() == ["192.0.2.7"]  # the default route's, not every Docker bridge
+        assert info.decoded_properties == txt_records("garage")
+        sent = repr((info.name, info.server, info.text, info.properties))
+        assert not any(value in sent for value in SECRETS.values())
 
     await advertiser.stop()
-    assert zc.unregistered == [info] and zc.closed
+    assert zc.unregistered == zc.registered and zc.closed
 
 
 async def test_one_address_is_advertised_on_that_interface_only(fake: type[FakeZeroconf]) -> None:
@@ -174,7 +175,7 @@ def test_the_broker_advertises_while_it_runs(fake: type[FakeZeroconf]) -> None:
     with TestClient(create_app(broker=broker, poll=False, advertise=ad)) as client:
         assert client.get("/health").status_code == 200
         (zc,) = fake.made
-        assert len(zc.registered) == 1 and not zc.closed
+        assert len(zc.registered) == 2 and not zc.closed
     assert zc.unregistered == zc.registered and zc.closed
 
 
@@ -187,25 +188,28 @@ def test_a_broker_not_asked_to_advertises_nothing(fake: type[FakeZeroconf]) -> N
 
 @pytest.mark.parametrize(
     ("env", "host", "advertised"),
-    [({}, "0.0.0.0", False), ({"IRIS_ZEROCONF": "1"}, "127.0.0.1", False), ({"IRIS_ZEROCONF": "1"}, "0.0.0.0", True)],  # noqa: S104
+    [
+        ({}, "0.0.0.0", False),
+        ({"VRAMSTOKER_ZEROCONF": "1"}, "127.0.0.1", False),
+        ({"VRAMSTOKER_ZEROCONF": "1"}, "0.0.0.0", True),
+    ],  # noqa: S104
 )
 def test_serve_advertises_only_when_asked_and_reachable(
     tmp_path, monkeypatch: pytest.MonkeyPatch, env: dict[str, str], host: str, advertised: bool
 ) -> None:
-    config = tmp_path / "iris.yaml"
+    config = tmp_path / "vramstoker.yaml"
     config.write_text("nodes: {}\n")
-    monkeypatch.delenv("IRIS_ZEROCONF", raising=False)
+    monkeypatch.delenv("VRAMSTOKER_ZEROCONF", raising=False)
     for name, value in env.items():
         monkeypatch.setenv(name, value)
     seen: list = []
-    monkeypatch.setattr("argus_iris.server.app.create_app", lambda *_a, **kwargs: seen.append(kwargs.get("advertise")))
+    monkeypatch.setattr("vramstoker.server.app.create_app", lambda *_a, **kwargs: seen.append(kwargs.get("advertise")))
     monkeypatch.setattr("uvicorn.run", lambda *_a, **_k: None)
     result = CliRunner().invoke(cli, ["serve", "--config", str(config), "--host", host, "--port", "8123"])
     assert result.exit_code == 0, result.output
     assert (seen[0] is not None) is advertised
     if advertised:
         assert seen[0].port == 8123 and seen[0].host == host
-    assert advertise.SERVICE_TYPE == "_argus-iris._tcp.local."
 
 
 def test_a_failing_advertiser_still_closes_the_broker(monkeypatch: pytest.MonkeyPatch) -> None:

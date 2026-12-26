@@ -1,47 +1,47 @@
-# argus-iris broker, on one host. `docker compose -f deploy/broker.compose.yaml up -d`
+# vramstoker broker, on one host. `docker compose -f deploy/broker.compose.yaml up -d`
 services:
-  argus-iris:
-    image: ghcr.io/smk762/argus-iris:${IRIS_TAG:-latest}
+  vramstoker:
+    image: ghcr.io/smk762/vramstoker:${VRAMSTOKER_TAG:-latest}
     build: ..                     # `docker compose build`: the repo root (hatch-vcs needs its .git)
-    container_name: argus-iris
-    command: ["argus-iris", "serve"]
+    container_name: vramstoker
+    command: ["vramstoker", "serve"]
     restart: unless-stopped
     # The broker writes its state volume and nothing else, and needs no capability.
     read_only: true
     tmpfs: [/tmp]
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
-    # How the suite finds this service: iris's own directory lists containers by these labels (argus-cortex#212).
+    # How the suite finds this service: vramstoker's own directory lists containers by these labels (argus-cortex#212).
     labels:
-      argus.peer: iris
-      argus.service: argus-iris
+      argus.peer: vramstoker
+      argus.service: vramstoker
       argus.health: /health
       argus.port: "8120"
     ports:
       - "${HOST_IP:-127.0.0.1}:8120:8120"
     volumes:
-      - ${IRIS_CONFIG_FILE:-./iris.yaml}:/etc/argus-iris/iris.yaml:ro
+      - ${VRAMSTOKER_CONFIG_FILE:-./vramstoker.yaml}:/etc/vramstoker/vramstoker.yaml:ro
       # Residency policy. The default is the shipped example, which only reports (no rule enforces).
-      - ${IRIS_POLICY_FILE:-./policy.example.yaml}:/etc/argus-iris/policy.yaml:ro
+      - ${VRAMSTOKER_POLICY_FILE:-./policy.example.yaml}:/etc/vramstoker/policy.yaml:ro
       # Registrations (tenant manifests, the admin tokens they came with, announced nodes) across restarts.
-      - iris-state:/var/lib/argus-iris
+      - vramstoker-state:/var/lib/vramstoker
       # The broker's tokens (ADR-0011): one broker-only env file, not the suite file. The broker takes the tokens its
       # config names (caller_token_env, agent_token_env, each token_env) from it, and nothing else; none sits in the
       # container's environment, where `docker inspect` would show it. The host file is broker.env, root:argus
-      # (gid 8120), mode 640, in a directory of its own (default /etc/argus/iris; Octopus writes it under
-      # IRIS_DEPLOY_ROOT). The directory is mounted, not the file, so a replaced file is the one read at the next
+      # (gid 8120), mode 640, in a directory of its own (default /etc/vramstoker/secrets; Octopus writes it under
+      # VRAMSTOKER_DEPLOY_ROOT). The directory is mounted, not the file, so a replaced file is the one read at the next
       # start, and a host without it still starts with every token route closed.
-      - ${IRIS_SECRETS_DIR:-/etc/argus/iris}:/etc/argus/iris:ro
+      - ${VRAMSTOKER_SECRETS_DIR:-/etc/vramstoker/secrets}:/etc/vramstoker/secrets:ro
     group_add:
       - "8120"                    # broker.env's group, argus (the image's own user is already in it)
     environment:
-      # DNS names iris also answers to, besides IP addresses, localhost and private names (SECURITY.md).
-      IRIS_ALLOWED_HOSTS: ${IRIS_ALLOWED_HOSTS:-}
-      IRIS_CONFIG: /etc/argus-iris/iris.yaml
-      IRIS_POLICY: /etc/argus-iris/policy.yaml
-      IRIS_STATE_DIR: /var/lib/argus-iris
-      ARGUS_PEER: iris            # the argus.peer label above, repeated for /health (a process cannot read its labels)
-      ARGUS_ENV_FILE: /etc/argus/iris/broker.env
+      # DNS names vramstoker also answers to, besides IP addresses, localhost and private names (SECURITY.md).
+      VRAMSTOKER_ALLOWED_HOSTS: ${VRAMSTOKER_ALLOWED_HOSTS:-}
+      VRAMSTOKER_CONFIG: /etc/vramstoker/vramstoker.yaml
+      VRAMSTOKER_POLICY: /etc/vramstoker/policy.yaml
+      VRAMSTOKER_STATE_DIR: /var/lib/vramstoker
+      ARGUS_PEER: vramstoker            # the argus.peer label above, repeated for /health (a process cannot read its labels)
+      ARGUS_ENV_FILE: /etc/vramstoker/secrets/broker.env
 
 volumes:
-  iris-state: {}
+  vramstoker-state: {}

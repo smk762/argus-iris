@@ -1,7 +1,7 @@
 """The broker behind a path-prefix proxy (Home Assistant ingress, #156, ADR-0017).
 
 The proxy here does what the Supervisor's does: it strips its prefix and passes ``Host``, ``Origin`` and
-``Authorization`` through unchanged. ``IRIS_INGRESS`` is the opt-in; without it nothing differs from before.
+``Authorization`` through unchanged. ``VRAMSTOKER_INGRESS`` is the opt-in; without it nothing differs from before.
 """
 
 from __future__ import annotations
@@ -14,13 +14,13 @@ import pytest
 from fastapi.testclient import TestClient
 from test_broker import CONFIG, network
 
-from argus_iris.broker.config import BrokerConfig
-from argus_iris.broker.state import Broker
-from argus_iris.server.app import create_app
+from vramstoker.broker.config import BrokerConfig
+from vramstoker.broker.state import Broker
+from vramstoker.server.app import create_app
 
 PREFIX = "/api/hassio_ingress/abc123"
 HA = "http://homeassistant.local:8123"
-UI = resources.files("argus_iris") / "ui"
+UI = resources.files("vramstoker") / "ui"
 
 
 def behind_prefix(app):  # noqa: ANN001, ANN201
@@ -36,11 +36,11 @@ def behind_prefix(app):  # noqa: ANN001, ANN201
 
 def client(monkeypatch: pytest.MonkeyPatch, *, ingress: bool) -> TestClient:
     monkeypatch.setenv("ARGUS_GPU_BROKER_TOKEN", "tok")
-    monkeypatch.setenv("IRIS_OPERATOR_TOKEN", "op")
+    monkeypatch.setenv("VRAMSTOKER_OPERATOR_TOKEN", "op")
     if ingress:
-        monkeypatch.setenv("IRIS_INGRESS", "1")
+        monkeypatch.setenv("VRAMSTOKER_INGRESS", "1")
     else:
-        monkeypatch.delenv("IRIS_INGRESS", raising=False)
+        monkeypatch.delenv("VRAMSTOKER_INGRESS", raising=False)
     broker = Broker(BrokerConfig.model_validate(CONFIG), client=network())
     return TestClient(behind_prefix(create_app(broker=broker, poll=False)), base_url=HA)
 
@@ -68,7 +68,7 @@ def test_the_dashboard_and_every_route_it_reads_stay_under_the_prefix(monkeypatc
 
 def test_the_scripts_name_no_absolute_path() -> None:
     """A fetch or link to "/x" would leave the prefix. Paths in prose (help text, comments) are not requests."""
-    for script in ("app.js", "manage.js", "token.js"):
+    for script in ("app.js", "manage.js", "token.js", "address.js", "pair.js", "bench.js"):
         src = (UI / script).read_text()
         assert not re.findall(
             r"""(?:fetch|EventSource|new URL|XMLHttpRequest\.open|Request|window\.open)\(\s*["'`]/""", src
@@ -135,12 +135,11 @@ def test_without_ingress_nothing_changed(monkeypatch: pytest.MonkeyPatch) -> Non
 )
 def test_health_tells_the_dashboard_the_pairing_address(monkeypatch: pytest.MonkeyPatch, value, told) -> None:
     if value is None:
-        monkeypatch.delenv("IRIS_PAIRING_URL", raising=False)
+        monkeypatch.delenv("VRAMSTOKER_PAIRING_URL", raising=False)
     else:
-        monkeypatch.setenv("IRIS_PAIRING_URL", value)
+        monkeypatch.setenv("VRAMSTOKER_PAIRING_URL", value)
     with client(monkeypatch, ingress=True) as c:
         body = c.get(f"{PREFIX}/health").json()
         assert body["pairing_url"] == told
         dumped = str(body)
         assert "secret" not in dumped
-        assert "user:secret" not in dumped

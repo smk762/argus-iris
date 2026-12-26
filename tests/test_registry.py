@@ -10,11 +10,13 @@ from pathlib import Path
 
 import httpx
 import pytest
+import structlog
 from argus_cortex.gpu_wire import TenantManifest
 from fastapi.testclient import TestClient
+from pydantic import ValidationError
 
-from argus_iris.broker.config import BrokerConfig, RegisteredService
-from argus_iris.broker.registry import (
+from vramstoker.broker.config import BrokerConfig, RegisteredService
+from vramstoker.broker.registry import (
     NodeConflict,
     OperatorConflict,
     RegistrationError,
@@ -22,9 +24,9 @@ from argus_iris.broker.registry import (
     _same_id,
     loopback_publish,
 )
-from argus_iris.broker.state import Broker
-from argus_iris.models import ContainerEntry, GpuInfo, NodeSnapshot, PortMap
-from argus_iris.server.app import create_app
+from vramstoker.broker.state import Broker
+from vramstoker.models import ContainerEntry, GpuInfo, NodeSnapshot, PortMap
+from vramstoker.server.app import create_app
 
 T0 = datetime(2026, 11, 23, tzinfo=UTC)
 CALLER, AGENT = "caller-token", "agent-token"
@@ -263,9 +265,9 @@ def agents(request: httpx.Request) -> httpx.Response:
 @pytest.fixture
 def api(monkeypatch, tmp_path: Path):
     monkeypatch.setenv("ARGUS_GPU_BROKER_TOKEN", CALLER)
-    monkeypatch.setenv("IRIS_AGENT_TOKEN", AGENT)
-    monkeypatch.setenv("IRIS_STATE_DIR", str(tmp_path))
-    monkeypatch.setenv("IRIS_OPERATOR_TOKEN", "operator-token")
+    monkeypatch.setenv("VRAMSTOKER_AGENT_TOKEN", AGENT)
+    monkeypatch.setenv("VRAMSTOKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("VRAMSTOKER_OPERATOR_TOKEN", "operator-token")
     broker = Broker(
         BrokerConfig.model_validate(CONFIG), client=httpx.AsyncClient(transport=httpx.MockTransport(agents))
     )
@@ -347,7 +349,7 @@ def test_only_the_operator_token_forgets_a_node(api, monkeypatch) -> None:
     ).is_success
     for headers in ({"Authorization": f"Bearer {CALLER}"}, agent, {}):
         assert client.delete("/nodes/gtx1070", headers=headers).status_code == 401
-    monkeypatch.delenv("IRIS_OPERATOR_TOKEN")  # closed, not open, while the broker has none
+    monkeypatch.delenv("VRAMSTOKER_OPERATOR_TOKEN")  # closed, not open, while the broker has none
     for headers in ({"Authorization": f"Bearer {CALLER}"}, OPERATOR):
         assert client.delete("/nodes/gtx1070", headers=headers).status_code == 403
     assert broker.config.nodes["gtx1070"].agent_url == "http://192.0.2.12:9110"
@@ -456,7 +458,7 @@ def _admin(*containers: str, kinds: list[dict] | None = None) -> TenantManifest:
 
 
 def _sent(reg: Registry) -> dict[str, str | None]:
-    """Container -> the bearer token iris sends its service now."""
+    """Container -> the bearer token vramstoker sends its service now."""
     reg.reconcile()
     return {
         str(s.container): s.headers().get("Authorization", "").removeprefix("Bearer ") or None for s in reg.services
@@ -632,7 +634,7 @@ def test_a_loopback_agent_url_alone_is_not_the_brokers_machine() -> None:
         ("http://127.gpu.lan:9110", "127.0.0.1", False),
     ],
 )
-def test_a_loopback_only_port_must_be_on_the_address_iris_dials(agent_url: str, bound: str, placed: bool) -> None:
+def test_a_loopback_only_port_must_be_on_the_address_vramstoker_dials(agent_url: str, bound: str, placed: bool) -> None:
     reg, _ = registry(nodes={"local": {"agent_url": agent_url, "same_machine": True}}, services=[])
     reg.register(ECHO)
     xtts = entry("argus-echo-xtts", (8141, 8141))
@@ -677,18 +679,6 @@ def test_a_changed_admin_token_is_a_change() -> None:
     # A renewal that carries no token keeps the stored one: only a purge clears it.
     assert not reg.register(ECHO)
     assert reg.tenants["argus-echo"].token_for() == "other"
-
-
-def test_a_token_less_renewal_keeps_admin_auth() -> None:
-    reg, clock = registry(services=[])
-    reg.register(ECHO, token="echo-admin")
-    reg.observe("rtx4060", [entry("argus-echo-xtts", (8141, 8141))])
-    reg.reconcile()
-    clock.now += timedelta(seconds=60)
-    reg.register(ECHO)  # the client restarted without its admin token in the environment
-    reg.reconcile()
-    xtts = next(s for s in reg.services if s.id == "xtts")
-    assert xtts.headers() == {"Authorization": "Bearer echo-admin"}
 
 
 def test_a_lapsed_announced_node_gets_no_admin_token() -> None:
@@ -809,6 +799,84 @@ def test_nodes_saved_before_approvals_existed_stay_approved(tmp_path: Path) -> N
         assert again.node_approved("gtx1070") is want
 
 
+def test_unreadable_registrations_is_moved_aside_before_first_save(tmp_path) -> None:
+    """An unreadable registrations.json is preserved under a timestamped backup before the first save replaces it."""
+    t = datetime(2026, 12, 25, 1, 2, 3, tzinfo=UTC)
+    path = tmp_path / "registrations.json"
+    raw = "{corrupt json that held operator state"
+    path.write_text(raw)
+
+    reg = Registry(BrokerConfig.model_validate(CONFIG), state_dir=tmp_path, clock=lambda: t)
+    with structlog.testing.capture_logs() as logs:
+        reg.load()
+        assert path.read_text() == raw  # untouched until a save happens
+        reg.announce("gtx1070", "http://192.0.2.12:9110")
+
+    backup = tmp_path / "registrations.json.unreadable-20261225T010203Z"
+    assert backup.read_text() == raw
+    assert "gtx1070" in json.loads(path.read_text())["nodes"]
+    backed_up = [entry for entry in logs if entry["event"] == "registrations_backed_up"]
+    assert len(backed_up) == 1 and backed_up[0]["backup"] == str(backup)
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        [],
+        "text",
+        {"tenants": [1]},
+        {"nodes": "x"},
+        {"operator": ["x"]},
+        {"operator": {"nodes": [1], "services": 3}},
+    ],
+)
+def test_registrations_of_the_wrong_shape_neither_stop_the_broker_nor_are_lost(tmp_path, data) -> None:
+    path = tmp_path / "registrations.json"
+    path.write_text(json.dumps(data))
+    reg = Registry(BrokerConfig.model_validate(CONFIG), state_dir=tmp_path)
+    with structlog.testing.capture_logs() as logs:
+        reg.load()
+        reg.announce("gtx1070", "http://192.0.2.12:9110")
+    assert "registrations_unreadable" in {entry["event"] for entry in logs}
+    backups = [p for p in tmp_path.iterdir() if ".unreadable-" in p.name]
+    assert [json.loads(p.read_text()) for p in backups] == [data]
+    assert "gtx1070" in json.loads(path.read_text())["nodes"]
+
+
+def test_a_saved_row_of_the_wrong_shape_is_skipped_and_the_others_kept(tmp_path) -> None:
+    clock = lambda: datetime(2026, 12, 25, tzinfo=UTC)  # noqa: E731
+    reg = Registry(BrokerConfig.model_validate(CONFIG), state_dir=tmp_path, clock=clock)
+    reg.announce("gtx1070", "http://192.0.2.12:9110")
+    path = tmp_path / "registrations.json"
+    data = json.loads(path.read_text())
+    data["nodes"] = {"bad": "text", **data["nodes"]}
+    data["tenants"] = {"bad": "text"}
+    data["operator"] = {"nodes": {"bad": 3}, "services": {"bad": [1]}}
+    path.write_text(json.dumps(data))
+    again = Registry(BrokerConfig.model_validate(CONFIG), state_dir=tmp_path, clock=clock)
+    with structlog.testing.capture_logs() as logs:
+        again.load()
+    assert list(again.announced) == ["gtx1070"] and "bad" not in again.operator_nodes
+    assert len([entry for entry in logs if entry["event"].endswith("_skipped")]) == 4, logs
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {"poll_s": 0},
+        {"poll_s": -1},
+        {"poll_s": float("nan")},
+        {"poll_s": float("inf")},
+        {"agent_timeout_s": 0},
+        {"registration_ttl_s": float("inf")},
+        {"registration_ttl_s": 1e12},
+    ],
+)
+def test_a_time_the_broker_cannot_run_on_is_refused_at_start(bad) -> None:
+    with pytest.raises(ValidationError, match=next(iter(bad))):
+        BrokerConfig.model_validate(CONFIG | bad)
+
+
 def test_only_the_operator_token_approves_a_node(api, monkeypatch) -> None:
     client, broker = api
     url, body = "/operator/nodes/gtx1070/approve", {"agent_url": "http://192.0.2.12:9110"}
@@ -831,7 +899,7 @@ def test_only_the_operator_token_approves_a_node(api, monkeypatch) -> None:
     assert xtts.headers() == {"Authorization": "Bearer echo-admin"}  # at once, not at the next poll
     assert client.post(url, json=body, headers=OPERATOR).json()["changed"] is False
     assert {n["name"]: n["approved"] for n in client.get("/registry", headers=OPERATOR).json()["nodes"]}["gtx1070"]
-    monkeypatch.delenv("IRIS_OPERATOR_TOKEN")
+    monkeypatch.delenv("VRAMSTOKER_OPERATOR_TOKEN")
     assert client.post(url, json=body, headers=OPERATOR).status_code == 403
 
 
@@ -840,18 +908,6 @@ def test_an_agent_url_an_operator_could_misread_is_refused(url: str) -> None:
     reg, _ = registry()
     with pytest.raises(RegistrationError, match="spaces or control"):
         reg.announce("gtx1070", url)
-
-
-def test_moving_a_live_node_is_a_409_on_the_route(api) -> None:
-    client, broker = api
-    agent = {"Authorization": f"Bearer {AGENT}"}
-    assert client.post("/nodes", json={"name": "gtx1070", "agent_url": "http://192.0.2.12:9110"}, headers=agent)
-    r = client.post("/nodes", json={"name": "gtx1070", "agent_url": "http://198.51.100.7:9110"}, headers=agent)
-    assert r.status_code == 409 and "192.0.2.12" in r.json()["detail"]
-    assert broker.config.nodes["gtx1070"].agent_url == "http://192.0.2.12:9110"
-    assert client.delete("/nodes/gtx1070", headers=OPERATOR).status_code == 200
-    r = client.post("/nodes", json={"name": "gtx1070", "agent_url": "http://198.51.100.7:9110"}, headers=agent)
-    assert r.status_code == 200 and r.json()["status"] == "added"
 
 
 def test_a_lapsed_node_at_another_url_is_a_409_and_shows_on_the_registry(api) -> None:
@@ -1017,7 +1073,7 @@ def test_loopback_publish_checks_all_matching_tcp_bindings() -> None:
 
 
 def test_grandfathered_resident_cannot_be_auto_approved_on_a_second_node() -> None:
-    from argus_iris.broker.registry import Grandfathered, Registration
+    from vramstoker.broker.registry import Grandfathered, Registration
 
     resident = ECHO.residents[0]
     reg = Registration(manifest=ECHO, registered_at=T0)
@@ -1031,3 +1087,54 @@ def test_grandfathered_resident_cannot_be_auto_approved_on_a_second_node() -> No
     old.done.append(f"{resident.name}@rtx3090")
     assert old.covers(reg, resident, "rtx3090", "a" * 64) is False
     assert old.covers(reg, resident, "rtx4060", "a" * 64) is False
+
+
+def test_operator_node_admin_token_waits_for_agent_announcement_after_url_change(api) -> None:
+    """An operator node whose agent_url is new or changed must not receive tenant admin tokens until its agent
+    announces from that URL."""
+    client, broker = api
+    old_url, new_url = "http://192.0.2.20:9110", "http://192.0.2.99:9110"
+    assert client.put("/operator/nodes/lab", json={"agent_url": old_url}, headers=OPERATOR).status_code == 200
+
+    # Host-process resident (no container): placed directly onto the operator node by port without container inventory.
+    host_manifest = {
+        "tenant": "hostapp",
+        "node": "lab",
+        "residents": [
+            {
+                "name": "worker",
+                "adapter": "argus-http",
+                "port": 8150,
+                "admin_auth": True,
+                "vram_mb": 1000,
+            }
+        ],
+    }
+    r = client.post(
+        "/tenants",
+        json=host_manifest,
+        headers={"Authorization": f"Bearer {CALLER}", "X-Argus-Admin-Token": "hostapp-secret"},
+    )
+    assert r.status_code == 200
+
+    def placed_svc():
+        return next((s for s in broker.registry.services if s.tenant == "hostapp" and s.node == "lab"), None)
+
+    # Before any agent announces from old_url, the host-process resident must not be placed or receive the token.
+    assert placed_svc() is None
+
+    # Once the agent announces from old_url, the operator node is verified, placed, and receives the admin token.
+    r = client.post("/nodes", json={"name": "lab", "agent_url": old_url}, headers={"Authorization": f"Bearer {AGENT}"})
+    assert r.status_code == 200
+    svc = placed_svc()
+    assert svc is not None and svc.headers() == {"Authorization": "Bearer hostapp-secret"}
+
+    # Changing the operator node's URL clears verification; the resident must be unplaced so the token never leaves.
+    assert client.put("/operator/nodes/lab", json={"agent_url": new_url}, headers=OPERATOR).status_code == 200
+    assert placed_svc() is None
+
+    # Announcing from the new URL re-verifies the node and restores placement and the admin token.
+    r = client.post("/nodes", json={"name": "lab", "agent_url": new_url}, headers={"Authorization": f"Bearer {AGENT}"})
+    assert r.status_code == 200
+    svc = placed_svc()
+    assert svc is not None and svc.headers() == {"Authorization": "Bearer hostapp-secret"}

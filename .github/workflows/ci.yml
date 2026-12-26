@@ -15,16 +15,18 @@ permissions:
 
 jobs:
   ci:
-    uses: smk762/argus-ci/.github/workflows/python-ci.yml@02cc7ae59c58c1136a4e460f4baca9957fd49ff2 # v1.4.0
+    uses: smk762/argus-ci/.github/workflows/python-ci.yml@dede893964d6c0406293986960d6100953e4a984 # v1.5.0
     with:
       python-versions: '["3.12", "3.13"]'
+      test-workers: 4
       ruff-version: "0.15.16"
       test-extras: "dev"
+      post-test: "make env-example ENV_EXAMPLE_ARGS=--check" # .env.example matches src/vramstoker/declared.py
 
   suite-rules:
     # argus-ci suite rules: lint rules that each eliminate a finding class. New violations fail;
     # existing ones are in .suite-rules-baseline.json, which may only shrink.
-    uses: smk762/argus-ci/.github/workflows/suite-rules.yml@02cc7ae59c58c1136a4e460f4baca9957fd49ff2 # v1.4.0
+    uses: smk762/argus-ci/.github/workflows/suite-rules.yml@dede893964d6c0406293986960d6100953e4a984 # v1.5.0
 
   # python-ci.yml already runs ruff, but as ``uvx "$RUFF"``, which the readiness scan does not see.
   # This job is the same ``make lint`` a person runs, named so that scan can see it.
@@ -38,9 +40,9 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - run: make lint
 
-  # src/argus_iris/ui/vendor/dh is dh-shared, copied from dragonhound-site/shared
+  # src/vramstoker/ui/vendor/dh is dh-shared, copied from dragonhound-site/shared
   # (scripts/sync-shared.mjs is the checker). Fails if a pinned file was edited.
-  # Iris vendors dh-tokens.css and dh-theme.js at 1.2.8 and leaves the rest of
+  # Vramstoker vendors dh-tokens.css and dh-theme.js at 1.2.8 and leaves the rest of
   # that release in .dh-shared.json "omitted". A newer published release is a
   # warning (--allow-outdated), not a failure; re-sync is its own change.
   # The checker is the vendored copy, run only if its sha256 matches the one
@@ -62,11 +64,11 @@ jobs:
         with:
           node-version: "22"
       - run: |
-          checker=src/argus_iris/ui/vendor/dh/sync-shared.mjs
+          checker=src/vramstoker/ui/vendor/dh/sync-shared.mjs
           echo "$DH_SHARED_CHECKER_SHA256  $checker" | sha256sum --check --strict -
           node "$checker" --check . --against https://dragonhound.dev/brand/v1/manifest.json --allow-outdated
 
-  # src/argus_iris/ui/brand is the dashboard copy of argus-cortex brand/packages/iris.
+  # src/vramstoker/ui/brand is the dashboard copy of argus-cortex brand/packages/vramstoker.
   # scripts/sync_brand.py is the same lock as .dh-shared.json (per-file sha256 plus a
   # set checksum), for this second directory: the vendored sync-shared.mjs stays the
   # dh checker, pinned inside vendor/dh. Fails if a file was added, removed or edited.
@@ -76,7 +78,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     env:
-      BRAND_CHECKER_SHA256: 3996f37975ac5f6a5409865a8a3e540cdc40d1cbf33f3a0c14af1feb71154395
+      BRAND_CHECKER_SHA256: e198540e381cbc39e7150d92805f8bad9c9a11db46da768707933730a9235445
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -97,11 +99,11 @@ jobs:
         with:
           fetch-depth: 0 # hatch-vcs reads the version from git history
           persist-credentials: false # .git is in the build context
-      - run: docker build --quiet -t ghcr.io/smk762/argus-iris:ci .
+      - run: docker build --quiet -t ghcr.io/smk762/vramstoker:ci .
       - name: The standalone broker starts and serves the dashboard
         working-directory: deploy/standalone
         env:
-          IRIS_TAG: ci
+          VRAMSTOKER_TAG: ci
         run: |
           docker compose up -d --pull never broker
           trap 'docker compose logs broker; docker compose down -v' EXIT
@@ -109,7 +111,7 @@ jobs:
           for _ in $(seq 30); do curl -fsS http://127.0.0.1:8120/health && break; sleep 2; done
           curl -fsS http://127.0.0.1:8120/health | python3 -c 'import json,sys; h=json.load(sys.stdin); assert h["caller_token"] and h["operator_token"], h'
           curl -fsS -o /dev/null http://127.0.0.1:8120/ui/
-          docker compose exec -T broker argus-iris token | grep -q .
+          docker compose exec -T broker vramstoker token | grep -q .
 
   # Bombadil explores the dashboard on a seeded broker (tests/bombadil/serve.py: fake agents and services, nothing
   # leaves the runner) once per broker mode, checking dashboard.spec.ts in every state it reaches (#110). On a
@@ -117,6 +119,10 @@ jobs:
   ui-properties:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    strategy:
+      fail-fast: false # each mode reports its own violations
+      matrix:
+        mode: [full, locked, report-only]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -130,10 +136,12 @@ jobs:
       - run: npm ci --no-audit --no-fund
         working-directory: tests/bombadil
       - name: Bombadil
+        env:
+          MODES: ${{ matrix.mode }}
         run: CHROME="$(command -v google-chrome || command -v chromium)" TIME_LIMIT=90s BOMBADIL_ARGS=--no-sandbox tests/bombadil/run.sh
       - if: failure()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: bombadil-output
+          name: bombadil-output-${{ matrix.mode }}
           path: tests/bombadil/out
           retention-days: 7

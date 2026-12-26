@@ -1,63 +1,63 @@
-# argus-iris on one machine: the broker, its dashboard and an agent for this machine's GPU, from the published image.
-# Nothing to clone or build. In a directory holding this file, iris.yaml and policy.yaml:
+# vramstoker on one machine: the broker, its dashboard and an agent for this machine's GPU, from the published image.
+# Nothing to clone or build. In a directory holding this file, vramstoker.yaml and policy.yaml:
 #
 #   docker compose up -d          # then open http://localhost:8120/ui/
 #   docker compose logs -f        # what the broker and agent say
 #   docker compose down           # stop (add -v to forget registrations and make new tokens)
-#   docker compose exec broker argus-iris token              # the caller token: dashboard warm/evict, leases
-#   docker compose exec broker argus-iris token --operator   # the operator token: the dashboard's Manage tab
+#   docker compose exec broker vramstoker token              # the caller token: dashboard warm/evict, leases
+#   docker compose exec broker vramstoker token --operator   # the operator token: the dashboard's Manage tab
 #
-# Tokens: the broker makes both on its first start and keeps them in the iris-state volume (mode 600), so they survive
+# Tokens: the broker makes both on its first start and keeps them in the vramstoker-state volume (mode 600), so they survive
 # restarts and upgrades; `down -v` deletes them with the volume. Never put a token in this file or in an env_file: the
-# container environment is what `docker inspect` shows (ADR-0011). Settings such as IRIS_BIND, IRIS_PORT and IRIS_TAG
+# container environment is what `docker inspect` shows (ADR-0011). Settings such as VRAMSTOKER_BIND, VRAMSTOKER_PORT and VRAMSTOKER_TAG
 # go in a .env file beside this one, which compose reads for the ${...} below.
 #
-# Both containers use the host's network, so "localhost" in iris.yaml is this machine: an Ollama or ComfyUI listening on
-# 127.0.0.1 is reachable as it is. Both listen on 127.0.0.1 only. IRIS_BIND=0.0.0.0 opens the broker to your network, and
+# Both containers use the host's network, so "localhost" in vramstoker.yaml is this machine: an Ollama or ComfyUI listening on
+# 127.0.0.1 is reachable as it is. Both listen on 127.0.0.1 only. VRAMSTOKER_BIND=0.0.0.0 opens the broker to your network, and
 # only the broker: the agent holds the Docker socket, which is root on this machine, so it always stays on 127.0.0.1,
-# where iris.yaml has it. Read SECURITY.md before setting it.
+# where vramstoker.yaml has it. Read SECURITY.md before setting it.
 #
 # Needs an NVIDIA GPU, its driver and the NVIDIA Container Toolkit (Linux), or Docker Desktop with the WSL 2 backend
 # and host networking turned on (Windows). README.md "Platforms" says what each OS gets.
 
-name: iris
+name: vramstoker
 
-x-image: &image ghcr.io/smk762/argus-iris:${IRIS_TAG:-latest}
+x-image: &image ghcr.io/smk762/vramstoker:${VRAMSTOKER_TAG:-latest}
 
 services:
   broker:  # nosemgrep: service-peer-label standalone install outside the suite: no peer looks it up
     image: *image
-    command: ["argus-iris", "serve"]
+    command: ["vramstoker", "serve"]
     restart: unless-stopped
     read_only: true
     tmpfs: [/tmp]
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
-    # Host network so "localhost" in iris.yaml reaches an Ollama or ComfyUI on the host's 127.0.0.1. The broker listens
-    # on IRIS_BIND, 127.0.0.1 by default, so nothing is published off loopback unless that is changed.
-    network_mode: host  # nosemgrep: compose-loopback listens on ${IRIS_BIND:-127.0.0.1}, not every interface
+    # Host network so "localhost" in vramstoker.yaml reaches an Ollama or ComfyUI on the host's 127.0.0.1. The broker listens
+    # on VRAMSTOKER_BIND, 127.0.0.1 by default, so nothing is published off loopback unless that is changed.
+    network_mode: host  # nosemgrep: compose-loopback listens on ${VRAMSTOKER_BIND:-127.0.0.1}, not every interface
     volumes:
-      - ./iris.yaml:/etc/argus-iris/iris.yaml:ro
-      - ./policy.yaml:/etc/argus-iris/policy.yaml:ro
-      - iris-state:/var/lib/argus-iris        # registrations, the Manage tab's entries and the tokens
+      - ./vramstoker.yaml:/etc/vramstoker/vramstoker.yaml:ro
+      - ./policy.yaml:/etc/vramstoker/policy.yaml:ro
+      - vramstoker-state:/var/lib/vramstoker        # registrations, the Manage tab's entries and the tokens
     environment:
-      IRIS_ALLOWED_HOSTS: ${IRIS_ALLOWED_HOSTS:-}   # extra DNS names to answer to (SECURITY.md)
-      IRIS_HOST: ${IRIS_BIND:-127.0.0.1}
-      IRIS_PORT: ${IRIS_PORT:-8120}
-      IRIS_CONFIG: /etc/argus-iris/iris.yaml
-      IRIS_POLICY: /etc/argus-iris/policy.yaml
-      IRIS_STATE_DIR: /var/lib/argus-iris
-      # A switch, not a token: make the caller and operator tokens in IRIS_STATE_DIR when none is set (ADR-0014).
+      VRAMSTOKER_ALLOWED_HOSTS: ${VRAMSTOKER_ALLOWED_HOSTS:-}   # extra DNS names to answer to (SECURITY.md)
+      VRAMSTOKER_HOST: ${VRAMSTOKER_BIND:-127.0.0.1}
+      VRAMSTOKER_PORT: ${VRAMSTOKER_PORT:-8120}
+      VRAMSTOKER_CONFIG: /etc/vramstoker/vramstoker.yaml
+      VRAMSTOKER_POLICY: /etc/vramstoker/policy.yaml
+      VRAMSTOKER_STATE_DIR: /var/lib/vramstoker
+      # A switch, not a token: make the caller and operator tokens in VRAMSTOKER_STATE_DIR when none is set (ADR-0014).
       # Without them every route that changes something answers 403 (ADR-0013). See "Tokens" above.
-      IRIS_GENERATE_CALLER_TOKEN: "1"
-      # Set IRIS_ZEROCONF=1 in .env to advertise the broker on the LAN (it needs IRIS_BIND=0.0.0.0 too),
+      VRAMSTOKER_GENERATE_CALLER_TOKEN: "1"
+      # Set VRAMSTOKER_ZEROCONF=1 in .env to advertise the broker on the LAN (it needs VRAMSTOKER_BIND=0.0.0.0 too),
       # so Home Assistant finds it. Off by default.
-      IRIS_ZEROCONF: ${IRIS_ZEROCONF:-}
+      VRAMSTOKER_ZEROCONF: ${VRAMSTOKER_ZEROCONF:-}
       ARGUS_ENV_FILE: "off"     # no broker.env here: the generated tokens take its place
 
   agent:  # nosemgrep: service-peer-label standalone install outside the suite: no peer looks it up
     image: *image
-    command: ["argus-iris", "agent"]
+    command: ["vramstoker", "agent"]
     user: root                    # it reads the Docker socket, whose group differs from host to host
     restart: unless-stopped
     read_only: true
@@ -70,15 +70,15 @@ services:
     volumes:
       # Names the containers GPU processes run in. Holding the socket is root on this machine, and mounting it `:ro`
       # would not change that: it protects the file, not the Docker API behind it. What keeps the agent from acting is
-      # the agent: it starts and stops nothing without an IRIS_AGENT_TOKEN, and none is set here.
+      # the agent: it starts and stops nothing without an VRAMSTOKER_AGENT_TOKEN, and none is set here.
       - /var/run/docker.sock:/var/run/docker.sock
       - /sys/fs/cgroup:/sys/fs/cgroup:ro
     environment:
-      IRIS_ALLOWED_HOSTS: ${IRIS_ALLOWED_HOSTS:-}   # extra DNS names to answer to (SECURITY.md)
-      IRIS_AGENT_HOST: 127.0.0.1  # never IRIS_BIND; iris.yaml's agent_url is this address too
-      IRIS_AGENT_PORT: ${IRIS_AGENT_PORT:-9110}
-      IRIS_AGENT_NODE: gpu0       # must match the node name in iris.yaml
-      IRIS_AGENT_GPU: "0"         # only for self-announcing; this agent samples every GPU on the host
+      VRAMSTOKER_ALLOWED_HOSTS: ${VRAMSTOKER_ALLOWED_HOSTS:-}   # extra DNS names to answer to (SECURITY.md)
+      VRAMSTOKER_AGENT_HOST: 127.0.0.1  # never VRAMSTOKER_BIND; vramstoker.yaml's agent_url is this address too
+      VRAMSTOKER_AGENT_PORT: ${VRAMSTOKER_AGENT_PORT:-9110}
+      VRAMSTOKER_AGENT_NODE: gpu0       # must match the node name in vramstoker.yaml
+      VRAMSTOKER_AGENT_GPU: "0"         # only for self-announcing; this agent samples every GPU on the host
       NVIDIA_DRIVER_CAPABILITIES: utility,compute
     deploy:
       resources:
@@ -89,4 +89,4 @@ services:
               capabilities: [gpu, utility, compute]
 
 volumes:
-  iris-state: {}
+  vramstoker-state: {}

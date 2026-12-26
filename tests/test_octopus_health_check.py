@@ -86,3 +86,17 @@ def test_extract_block_skips_a_nested_block_with_the_same_header() -> None:
 def test_extract_block_ends_a_string_after_an_escaped_backslash() -> None:
     text = 'policy {\n    path = "C:\\\\"\n}\n\nother {\n    note = "}"\n}\n'
     assert _extract_block(text, "policy") == '\n    path = "C:\\\\"\n'
+
+
+def test_no_runbook_that_acts_on_a_target_succeeds_without_one() -> None:
+    """Evict, warm and restart too: a run that reached no machine did nothing, and must not read as done."""
+    paths = sorted(HEALTH_CHECK_OCL.parent.glob("*.ocl"))
+    assert paths, f"no runbooks found in {HEALTH_CHECK_OCL.parent}"
+    checked = 0
+    for path in paths:
+        text = path.read_text(encoding="utf-8")
+        if "Octopus.Action.TargetRoles" in text:
+            policy = _parse_assignments(_extract_block(text, "connectivity_policy"))
+            assert policy.get("allow_deployments_to_no_targets") == "false", path.name
+            checked += 1
+    assert checked > 0, "no runbook with Octopus.Action.TargetRoles was checked"
