@@ -140,6 +140,13 @@ def test_a_machine_with_an_agent_is_left_alone(run):
     assert "run -d" not in docker and "rm -f" not in docker
 
 
+def test_cli_token_flag_warns_to_prefer_token_file_or_env(run):
+    done, _ = run(*AGENT)
+    assert done.returncode == 0, done.stderr
+    assert "--token puts the pairing token in argv" in done.stderr
+    assert "--token-file" in done.stderr
+
+
 def _flags_are_arguments(command: str, flags: str) -> bool:
     """True when every shell word of flags is its own argument of command.
 

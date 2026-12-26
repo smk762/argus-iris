@@ -458,9 +458,15 @@ main() {
         --lan) expose=yes ;;
         --local) expose=no ;;
         --broker-only) broker_only=yes ;;
-        --dir | --broker | --token | --node | --address)
+        --dir | --broker | --node | --address)
             [ $# -ge 2 ] || die "$1 needs a value"
             eval "${1#--}=\$2"
+            shift
+            ;;
+        --token)
+            [ $# -ge 2 ] || die "$1 needs a value"
+            printf 'install: warning: --token puts the pairing token in argv and shell history; prefer --token-file or VRAMSTOKER_AGENT_TOKEN\n' >&2
+            token=$2
             shift
             ;;
         --token-file)

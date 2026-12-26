@@ -166,8 +166,20 @@ def test_a_compose_file_sets_only_declared_variables(rel: str) -> None:
         assert own <= BY_NAME.keys(), f"{rel} {name}"
 
 
+# Variables documented in deploy/.env.example as intentionally NOT set in .env (e.g. bearer credentials).
+_DEPLOY_ENV_EXCLUDED = frozenset({"VRAMSTOKER_AGENT_READ_TOKEN"})
+
+
+def _deploy_example_keys(text: str) -> set[str]:
+    """Variable names declared as KEY=... (active or commented) in deploy/.env.example."""
+    return set(re.findall(r"^(?:#\s*)?([A-Z0-9_]+)\s*=", text, re.M))
+
+
 def test_the_deploy_example_documents_what_its_compose_files_take() -> None:
     documented = (ROOT / "deploy" / ".env.example").read_text(encoding="utf-8")
+    keys = _deploy_example_keys(documented)
     for rel in ("broker.compose.yaml", "agent.compose.yaml", "broker.staging.compose.yaml"):
         taken = re.findall(r"\$\{([A-Z0-9_]+)", (ROOT / "deploy" / rel).read_text(encoding="utf-8"))
-        assert not [n for n in taken if n not in documented], rel
+        assert not [n for n in taken if n not in keys and n not in _DEPLOY_ENV_EXCLUDED], rel
+    # Substring or prose mentions must not satisfy the check.
+    assert "TOKEN" not in _deploy_example_keys("# mentions TOKEN in prose\nTOKEN_SECRET=1\n")

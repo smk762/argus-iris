@@ -114,8 +114,10 @@ sudo -E scripts/deploy/deploy-broker.sh
 ```
 
 `render-config.sh` prints the diff against the deployed files and an `approval` list: read it before you run
-`deploy-broker.sh`. Tokens can be exported with the rest: `deploy-broker.sh` writes the ones it is given to
-`secrets/broker.env` in the deploy directory ([Tokens](#tokens)) and never passes them to compose. Tokens it is not
+`deploy-broker.sh`. Tokens can be exported with the rest: `deploy-broker.sh` defaults `VRAMSTOKER_SECRETS_DIR` to
+`$VRAMSTOKER_DEPLOY_ROOT/secrets`, writes the tokens it is given to `$VRAMSTOKER_SECRETS_DIR/broker.env`
+([Tokens](#tokens)), and exports `VRAMSTOKER_SECRETS_DIR` for compose (which mounts it at `/etc/vramstoker/secrets`
+inside the container) without passing any token in the container environment. Tokens it is not
 given stay in that file as they are: to remove one, delete its line and restart the broker. On each GPU host:
 
 ```bash
@@ -351,7 +353,7 @@ sudo install -m 0640 -g 8120 /dev/null /etc/vramstoker/secrets/broker.env   # th
 
 The file must be root-owned, group `argus` (gid 8120), mode 640, or the broker ignores it (and logs why). The broker
 copies the tokens in at start, so restart it after editing the file. A host without the directory still starts, with
-every token route closed. `deploy-broker.sh` can write it for you ([Deploying a fleet by hand](#deploying-a-fleet-by-hand)), and does under Octopus. The staging
+every token route closed. `deploy-broker.sh` can write it for you ([Deploying a fleet by hand](#deploying-a-fleet-by-hand)) — it defaults `VRAMSTOKER_SECRETS_DIR` to `$VRAMSTOKER_DEPLOY_ROOT/secrets` and exports it for compose so the same directory is mounted at `/etc/vramstoker/secrets` — and does under Octopus. The staging
 broker reads no file.
 
 A standalone broker can make its caller token itself ([ADR-0014](adr/0014-a-standalone-broker-generates-its-own-caller-token.md)).

@@ -228,10 +228,16 @@ def test_a_token_written_into_the_brokers_own_file_counts_as_generated_after_a_r
 @needs_node
 def test_pair_command_rejects_shell_unsafe_token():
     for bad in ("tok;id", "tok$(id)", "tok`id`", "tok\nid", "tok with space", "tok'quote"):
-        save, _ = js(
+        out = js(
             f"pairCommand({json.dumps({'name': 'gpu1', 'broker': 'http://192.0.2.10:8120', 'token': bad, 'version': '0.4.0'})})"
-        ).split("\n")
-        assert "PASTE-THE-AGENT-TOKEN" in save and bad not in save
+        )
+        lines = out.split("\n")
+        assert len(lines) == 2
+        save, cmd = lines
+        assert "PASTE-THE-AGENT-TOKEN" in save
+        assert bad not in out
+        assert bad not in cmd
+        assert "PASTE-THE-AGENT-TOKEN" not in cmd
 
 
 @needs_node
