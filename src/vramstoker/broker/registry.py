@@ -278,14 +278,15 @@ class Registry:
 
     def put_operator_service(self, svc: OperatorService, *, token: str | None = None, keep_token: bool = True) -> str:
         """Add or change an operator service. *token* replaces its token; with ``keep_token`` and no *token*, a
-        changed service keeps the one it had. :class:`OperatorConflict` for an id the config file holds or a node
-        vramstoker does not know."""
+        changed service keeps the one it had only while its ``node`` and ``base_url`` are unchanged (an existing
+        secret is never forwarded to a different host, ADR-0015). :class:`OperatorConflict` for an id the config file
+        holds or a node vramstoker does not know."""
         if any(s.id == svc.id for s in self.file_services):
             raise OperatorConflict(f"service {svc.id!r} is in the config file")
         if svc.node not in self.config.nodes:
             raise OperatorConflict(f"no node {svc.node!r}: add the node first")
         old = self.operator_services.get(svc.id)
-        if token is None and keep_token and old is not None:
+        if token is None and keep_token and old is not None and old.node == svc.node and old.base_url == svc.base_url:
             token = old._token  # noqa: SLF001 - the same class
         self.operator_services[svc.id] = svc.with_token(token or None)
         self._combine()
