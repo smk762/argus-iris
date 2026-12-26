@@ -312,9 +312,9 @@ class Broker:
     async def aclose(self) -> None:
         await self._client.aclose()
 
-    def _read_headers(self, name: str) -> dict[str, str]:
+    def _read_headers(self, name: str, agent_url: str | None = None) -> dict[str, str]:
         """The read token for node *name*'s agent (ADR-0024), sent only where the agent token may go (ADR-0015)."""
-        if not self.registry.agent_token_allowed(name):
+        if not self.registry.agent_token_allowed(name, agent_url):
             return {}
         token = declared.AGENT_READ_TOKEN.get()
         if not token and (agent_token := declared.named(self.config.agent_token_env)):
@@ -323,7 +323,7 @@ class Broker:
 
     async def _fetch_snapshot(self, name: str, cfg: NodeConfig) -> tuple[NodeSnapshot | None, str | None]:
         try:
-            headers = self._read_headers(name)
+            headers = self._read_headers(name, cfg.agent_url)
             resp = await self._client.get(f"{cfg.agent_url}/snapshot", headers=headers)
             if resp.status_code == 401:
                 how = (
