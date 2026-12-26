@@ -91,9 +91,9 @@ vramstoker = "vramstoker.cli:app"
 argus-iris = "vramstoker.cli:app"
 
 [project.urls]
-Homepage = "https://dragonhound.dev/packages/iris/"
-Documentation = "https://docs.dragonhound.dev/packages/iris/"
-Demo = "https://iris.dragonhound.dev/"
+Homepage = "https://dragonhound.dev/packages/vramstoker/"
+Documentation = "https://docs.dragonhound.dev/packages/vramstoker/"
+Demo = "https://vramstoker.dragonhound.dev/"
 Repository = "https://github.com/smk762/vramstoker"
 Issues = "https://github.com/smk762/vramstoker/issues"
 Changelog = "https://github.com/smk762/vramstoker/blob/dev/CHANGELOG.md"

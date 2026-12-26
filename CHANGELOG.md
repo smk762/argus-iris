@@ -26,6 +26,9 @@ Entries up to 0.7.0 use the names of their time (`argus-iris`, `IRIS_*`, `iris.y
 - `/health` still reports `"service": "argus-iris"`, which the Home Assistant integration checks.
 - No `argus_iris` import alias: the Python module is `vramstoker`. The `argus-iris` package on PyPI gets no further
   releases.
+- The project page, the docs and the guided demo have new addresses (`dragonhound.dev/packages/vramstoker/`,
+  `docs.dragonhound.dev/packages/vramstoker/`, `vramstoker.dragonhound.dev`), and the README's picture shows the renamed
+  dashboard.
 - Set `VRAMSTOKER_LEGACY_METRICS=0` to stop serving the `iris_*` metric names once nothing reads them.
 
 ### Added
